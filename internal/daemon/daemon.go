@@ -1103,6 +1103,7 @@ func (d *daemon) handleFrame(fr []byte, paired bool) {
 	// After the answer: the report takes its 2.05 before the zone writes.
 	defer d.takeWindowReports(d.emu)
 	defer d.takeOverlayReports(d.emu)
+	defer d.logTimerRefusals(d.emu)
 	defer d.logFallbackEvents(d.emu)
 	defer d.logZoneStateReports(d.emu)
 	defer d.saveLearned(d.emu)
@@ -2680,6 +2681,13 @@ func (d *daemon) logZoneStateReports(e *tado.EmuState) {
 			note = " (member has not taken the device overlay, setpoint not taken)"
 		}
 		log.Printf("zone %d z/s from %s: %s%s", r.Zone, r.Device, tado.ZoneStateSummary(r.Body), note)
+	}
+}
+
+// logTimerRefusals logs each overlay timer a node refused with 4.00 or 4.02.
+func (d *daemon) logTimerRefusals(e *tado.EmuState) {
+	for _, r := range e.TakeTimerRefusals() {
+		log.Printf("warning: %s", r)
 	}
 }
 
