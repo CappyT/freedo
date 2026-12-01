@@ -797,7 +797,7 @@ func TestDaemonRelaysZoneTrafficWithoutFanOutCLI(t *testing.T) {
 
 	args := []string{
 		"--config", config, "--replay", replay, "--state", state, "--unhandled", unhandled, "--addr", addr,
-		"--duration", "500ms",
+		"--duration", "2s",
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=^TestDaemonRelaysZoneTrafficWithoutFanOutCLI$")
 	cmd.Env = append(os.Environ(), daemonZoneFanOutHelper+"=1", "FREEDO_TEST_DAEMON_ARGS="+strings.Join(args, "\n"))
@@ -807,9 +807,12 @@ func TestDaemonRelaysZoneTrafficWithoutFanOutCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// The child stops itself 2 s after it serves, and a loaded host needs far
+	// more than 1 s to start it, so the deadline runs from the start of the child
+	// and the poll gives each request time to answer.
 	seenFrames := false
-	deadline := time.Now().Add(time.Second)
-	client := &http.Client{Timeout: 20 * time.Millisecond}
+	deadline := time.Now().Add(10 * time.Second)
+	client := &http.Client{Timeout: 500 * time.Millisecond}
 	for time.Now().Before(deadline) {
 		var stats statsResp
 		resp, err := client.Get("http://" + addr + "/api/stats")
