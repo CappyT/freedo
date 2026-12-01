@@ -579,11 +579,7 @@ func (d *daemon) run(ctx context.Context) {
 			}
 			d.handleFrame(fr, true)
 		case completion := <-cslCompletions:
-			d.handleCSLCompletion(completion)
-			for _, frame := range completion.Frames {
-				d.handleFrame(frame, false)
-			}
-			d.chainQueuedDispatch(completion)
+			d.processCSLCompletion(completion)
 		case <-ctx.Done():
 			close(d.done)
 			return
@@ -625,6 +621,35 @@ func (d *daemon) noteAnswersEnded(ended []tado.Action, acked bool) {
 			d.emu.NoteAnswerEnded(a.Bytes[3:11], a.AnswerMID, acked)
 		}
 	}
+}
+
+// processCSLCompletion takes one completion of the radio queue: the job, the
+// frames of its ACK and follow windows, the end of a zone measure that got no
+// answer, and the dispatch of the next queued downlink.
+func (d *daemon) processCSLCompletion(completion radio.CSLCompletion) {
+	d.handleCSLCompletion(completion)
+	for _, frame := range completion.Frames {
+		d.handleFrame(frame, false)
+	}
+	if completion.Result != nil && completion.Result.Ack != nil {
+		d.settleZoneMeasure(completion.Action)
+	}
+	d.chainQueuedDispatch(completion)
+}
+
+// settleZoneMeasure ends the round of a zone measure that the device acked at
+// MAC level, once the follow window had its chance to carry the answer. The
+// next round carries the new value: a retry would send an old one.
+func (d *daemon) settleZoneMeasure(action tado.Action) {
+	if !action.QueueAttempt || len(action.Bytes) < 11 || action.JobKind() != "measure" {
+		return
+	}
+	if !d.emu.SettleZoneMeasure(action.Bytes[3:11], action.QueueMID, action.Bytes[2]) {
+		return
+	}
+	target := d.queueTarget(action)
+	delete(d.retryAt, target)
+	delete(d.retryMID, target)
 }
 
 func (d *daemon) handleCSLCompletion(completion radio.CSLCompletion) {
@@ -1214,6 +1239,9 @@ func (d *daemon) dispatchQueued(e *tado.EmuState, target string) {
 	}
 	for _, ack := range result.Acks {
 		d.handleFrame(ack, false)
+	}
+	for _, sent := range result.Delivered {
+		d.settleZoneMeasure(sent)
 	}
 	after := e.Pending(target)
 	if after == 0 {
@@ -2526,6 +2554,9 @@ func (d *daemon) healthEngine(e *tado.EmuState, txArmed bool) map[string]any {
 			"sent":      stats.DownlinksSent,
 			"delivered": stats.DownlinksDelivered,
 			"dropped":   stats.DownlinksDropped,
+			"measure": map[string]any{
+				"ackedNoAnswer": stats.ZoneMeasureUnanswered,
+			},
 		},
 		"queue": map[string]any{
 			"pending":     pending,

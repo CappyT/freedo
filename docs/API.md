@@ -901,6 +901,10 @@ at least one alarm. `/api/nodes` shows the same data as `LowBattery`, `Fault`, `
   above `budgetMs`. See [Airtime budget](OPERATION.md#airtime-budget).
   The daemon stores the per-minute count of the firmware in its database, so that the count
   survives a restart of the bridge.
+- `downlink.measure` in `GET /api/health` counts how the zone measure pushes of the coordinator ended
+  without a confirmed answer. `ackedNoAnswer` is the number of rounds that a device acknowledged at
+  MAC level and did not answer in the follow window. The daemon does not repeat such a push: the
+  next round carries the new value. Each of them also counts in `downlink.dropped`.
 - `downlink.kinds` in `GET /api/health` exists in live mode. It counts the traffic that the radio put
   on air since the daemon started, by kind of job: `measure` (zone measure push), `notify` (zone
   notification to an observer), `zone_relay`, `reply` (answer to a device request), `ra` (Router

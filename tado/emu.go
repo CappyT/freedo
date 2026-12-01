@@ -429,6 +429,9 @@ type EmuStats struct {
 	// PairingKeyFrames counts the frames that failed the network key and
 	// verified under PairingKey while the pair window was open.
 	PairingKeyFrames int
+	// ZoneMeasureUnanswered counts the zone measures that a device acked at MAC
+	// level and did not answer in the follow window.
+	ZoneMeasureUnanswered int
 }
 
 // queuedDownlink is one pending command to a device. The CoAP datagram is built
