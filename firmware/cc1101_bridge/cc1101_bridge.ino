@@ -231,6 +231,8 @@ static const uint8_t CSL_NEIGHBOR_DEPTH = 32;  // one fragmented datagram batch
 static const uint8_t CSL_JOB_POOL = 128;
 static const uint8_t CSL_JOB_NONE = 0xFF;
 static const uint8_t CSL_COMPLETE_DEPTH = 8;
+// The length byte of an Enhanced ACK: a device that sent one was awake at the sample.
+static const uint8_t CSL_ACK_LEN_BYTE = 29;
 static const uint8_t CSL_INBOUND_DEPTH = 32;
 
 // A batch of CSL_NEIGHBOR_DEPTH jobs for one neighbour has to be admitted while
@@ -414,6 +416,7 @@ struct CslTxn {
   uint8_t outcome;
   uint8_t sent;
   bool sawInvalid;
+  bool sawAckLen;  // an invalid frame in the ACK window had the Enhanced ACK length byte
   bool targetStored;
   bool anchored;     // the train is timed on an anchor, so its end is fixed
   bool lbtPending;   // the listen before the first frame is not done yet
@@ -1537,7 +1540,7 @@ static void cslQueueClear() {
 // -------------------------------------------------------------- CSL validation
 
 static bool cslAckValid(const uint8_t *raw, size_t rawLen, const uint8_t *data) {
-  if (rawLen != 32 || raw[0] != 29) return false;
+  if (rawLen != 32 || raw[0] != CSL_ACK_LEN_BYTE) return false;
   const uint8_t *ack = raw + 1;
   if (ack[0] != 0x42 || ack[1] != 0xEE || ack[2] != data[2]) return false;
   if (memcmp(ack + 3, data + 11, 5) || ack[8] != 0xC5 || ack[9] != 0x1B || ack[10] != 0x00) return false;
@@ -1801,7 +1804,9 @@ static void cslStepWake(uint64_t now) {
 
 static void cslStepAck(uint64_t now) {
   if (now >= txn.windowEndUs) {
-    anchorMiss(txn.job.shortAddr);
+    // A damaged frame of the Enhanced ACK length shows that the device was awake at the
+    // predicted sample. The anchor is right and bit errors cost the ACK.
+    if (!txn.sawAckLen) anchorMiss(txn.job.shortAddr);
     cslCompleteNow(txn.sawInvalid ? OUT_BADACK : OUT_NOACK);
     return;
   }
@@ -1815,7 +1820,10 @@ static void cslStepAck(uint64_t now) {
     // Only a frame that can be a damaged Enhanced ACK turns NOACK into BADACK:
     // a CRC failure or the Enhanced ACK frame control. An uplink of another
     // node says nothing about this Data frame.
-    if (!rxCrcOk(raw, rawLen) || (raw[1] == 0x42 && raw[2] == 0xEE)) txn.sawInvalid = true;
+    if (!rxCrcOk(raw, rawLen) || (raw[1] == 0x42 && raw[2] == 0xEE)) {
+      txn.sawInvalid = true;
+      if (raw[0] == CSL_ACK_LEN_BYTE) txn.sawAckLen = true;
+    }
     // No auto-ACK in this window: its TX would cover the Enhanced ACK of the
     // target. The other node retransmits an uplink it sees unacknowledged.
     cslStoreInbound(raw, rawLen, nullptr, 0, freqest);

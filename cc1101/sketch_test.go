@@ -25,3 +25,22 @@ func TestSketchClocksTheUARTFromAPB(t *testing.T) {
 		t.Fatalf("the sketch does not say %q: the host and the firmware disagree on the rate", want)
 	}
 }
+
+// The sketch has no host harness, so this pins the guard that keeps a damaged
+// Enhanced ACK from counting as an anchor miss.
+func TestSketchDamagedAckIsNoAnchorMiss(t *testing.T) {
+	sketch, err := os.ReadFile("../firmware/cc1101_bridge/cc1101_bridge.ino")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(sketch)
+	for _, want := range []string{
+		"if (!txn.sawAckLen) anchorMiss(txn.job.shortAddr);",
+		"if (raw[0] == CSL_ACK_LEN_BYTE) txn.sawAckLen = true;",
+		"CSL_ACK_LEN_BYTE = 29;",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the sketch does not say %q", want)
+		}
+	}
+}

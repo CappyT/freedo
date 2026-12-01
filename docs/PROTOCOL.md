@@ -2459,7 +2459,10 @@ Enhanced ACK phase.
   `0x1b`, which v2.8 never sends.
 - Anchor life. The commercial coordinator keeps a neighbour until 4 missed
   Enhanced ACKs. The bridge has no age limit and keeps the anchor until 4
-  misses in a row.
+  misses in a row. An ACK window that ends with an invalid frame of length byte 29, the length
+  of an Enhanced ACK, is not a miss: the device builds the ACK in a fixed layout, so it sampled
+  the channel at the predicted instant and the frame arrived damaged. The job still ends with
+  `0x17`.
 - Drift. The bridge measures none and follows the nominal period of 1 s. The commercial rule
   (two samples at least 60 periods apart, error above 480 us per period discarded) divides
   the error of samples that are stamped to 32 us. The bridge stamps a sample on the GDO0 edge
