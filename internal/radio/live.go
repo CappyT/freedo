@@ -1326,12 +1326,16 @@ func formatCSLTx(action tado.Action, bootstrap bool, result *cc1101.CSLTxResult,
 		follow = len(result.Follow)
 		dropped = result.Dropped
 	}
-	if err != nil {
-		return fmt.Sprintf("node=%s short=%s queue=%t bootstrap=%t sent=%d ack=%t follow=%d dropped=%d reason=%q error=%v",
-			action.Node, cslShort(action.Bytes), action.QueueAttempt, bootstrap, sent, ack, follow, dropped, action.Reason, err)
+	mid := "-"
+	if action.QueueAttempt {
+		mid = fmt.Sprintf("%04x", action.QueueMID)
 	}
-	return fmt.Sprintf("node=%s short=%s queue=%t bootstrap=%t sent=%d ack=%t follow=%d dropped=%d reason=%q",
-		action.Node, cslShort(action.Bytes), action.QueueAttempt, bootstrap, sent, ack, follow, dropped, action.Reason)
+	if err != nil {
+		return fmt.Sprintf("node=%s short=%s queue=%t bootstrap=%t sent=%d ack=%t follow=%d dropped=%d reason=%q error=%v mid=%s",
+			action.Node, cslShort(action.Bytes), action.QueueAttempt, bootstrap, sent, ack, follow, dropped, action.Reason, err, mid)
+	}
+	return fmt.Sprintf("node=%s short=%s queue=%t bootstrap=%t sent=%d ack=%t follow=%d dropped=%d reason=%q mid=%s",
+		action.Node, cslShort(action.Bytes), action.QueueAttempt, bootstrap, sent, ack, follow, dropped, action.Reason, mid)
 }
 
 // cslBootstrapWanted applies the bootstrap cooldowns to one CSL action. An

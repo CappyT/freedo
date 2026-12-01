@@ -1143,8 +1143,14 @@ func TestLiveRadioSetsNoHostCSLNeighborCap(t *testing.T) {
 }
 
 func TestLogCSLTxIncludesActionMetadata(t *testing.T) {
-	got := formatCSLTx(tado.Action{Node: "kitchen", Bytes: []byte{0x69, 0xec, 0, 0x06, 0x0a}, QueueAttempt: true, Reason: "downlink active GET d/fw/state seq=d0 try=1"}, true,
+	got := formatCSLTx(tado.Action{Node: "kitchen", Bytes: []byte{0x69, 0xec, 0, 0x06, 0x0a}, QueueAttempt: true, QueueMID: 0x0a1f, Reason: "downlink active GET d/fw/state seq=d0 try=1"}, true,
 		&cc1101.CSLTxResult{Sent: 255}, errors.New("CSLTX has no target sample anchor"))
+	if !strings.HasSuffix(got, " mid=0a1f") {
+		t.Fatalf("summary=%q, want the request MID as the last field", got)
+	}
+	if plain := formatCSLTx(tado.Action{Node: "kitchen", Bytes: []byte{0x69, 0xec, 0, 0x06, 0x0a}}, false, &cc1101.CSLTxResult{Sent: 23}, nil); !strings.HasSuffix(plain, " mid=-") {
+		t.Fatalf("summary=%q, want mid=- for a job that is no queued downlink", plain)
+	}
 
 	for _, want := range []string{
 		"node=kitchen", "short=0a06", "queue=true", "bootstrap=true", "sent=255", "ack=false",

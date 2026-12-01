@@ -788,11 +788,13 @@ for each valid frame that comes back in the follow window of a job that waits fo
 
 - `csl tx` has `node`, `short`, `queue`, `bootstrap`, `sent` (frames sent), `ack` (an Enhanced ACK
   came back), `follow` (frames in the follow window), `dropped` (frames with a bad PHY CRC in
-  that window), `reason` and, when the job failed, `error`. The error "invalid Enhanced ACK" is an
+  that window), `reason`, `error` (only when the job failed) and, last, `mid`: the CoAP MID of the
+  queued downlink, `-` for a job that is no queued downlink. The error "invalid Enhanced ACK" is an
   ACK that arrived with bit errors: the device had the frame, and a downlink that waits for no CoAP
   answer counts as delivered.
 - `csl follow` has `node`, `request` (the URI of the job), `response` (the URI of the answer), `code`,
-  `mid`, `mid-match` and `token-match` (the answer carries the MID and the token of the request),
+  `mid` (the MID of the answer), `mid-match` and `token-match` (the answer carries the MID and the
+  token of the request; compare `mid` with the `mid` of the `csl tx` line),
   `tlv` and, last, `src`: the label, the serial or the short address of the node that sent the frame.
   A frame that is no CoAP answer shows `non-coap` and the class of the frame, and `src` when the
   frame has a readable source. An answer whose `mid-match` is false and whose `src` is another node
