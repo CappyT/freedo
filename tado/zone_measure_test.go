@@ -54,7 +54,7 @@ func (r *measureRig) attempt() *queuedDownlink {
 // TestSettleZoneMeasureAckedNoAnswer: a measure attempt that the member acked
 // at MAC level and did not answer ends its round. The next round carries the
 // new value, so a retry would cost airtime for an old one. The outcome has its
-// own reason, and the delivery counters do not count it as delivered.
+// own reason and its own counter. It is neither delivered nor dropped.
 func TestSettleZoneMeasureAckedNoAnswer(t *testing.T) {
 	r := newMeasureRig(t)
 	d := r.push(18.25)
@@ -65,8 +65,8 @@ func TestSettleZoneMeasureAckedNoAnswer(t *testing.T) {
 		t.Errorf("pending = %d, want 0: the round ended", n)
 	}
 	s := r.e.Stats()
-	if s.ZoneMeasureUnanswered != 1 || s.DownlinksDropped != 1 || s.DownlinksDelivered != 0 {
-		t.Errorf("unanswered=%d dropped=%d delivered=%d, want 1 1 0", s.ZoneMeasureUnanswered, s.DownlinksDropped, s.DownlinksDelivered)
+	if s.ZoneMeasureUnanswered != 1 || s.DownlinksDropped != 0 || s.DownlinksDelivered != 0 {
+		t.Errorf("unanswered=%d dropped=%d delivered=%d, want 1 0 0: the round counts in its own outcome only", s.ZoneMeasureUnanswered, s.DownlinksDropped, s.DownlinksDelivered)
 	}
 	h := r.e.history[r.key]
 	if len(h) != 1 || h[0].Result != "dropped" || h[0].Reason != "acked-no-answer" || h[0].Tries != 1 {
@@ -149,6 +149,12 @@ func TestLateZoneMeasureAnswerIsDelivered(t *testing.T) {
 			if after.DownlinksDelivered != before.DownlinksDelivered+1 || after.ZoneMeasureLate != 1 {
 				t.Errorf("delivered %d -> %d, late = %d, want one more and 1", before.DownlinksDelivered, after.DownlinksDelivered, after.ZoneMeasureLate)
 			}
+			if after.DownlinksDropped != 0 {
+				t.Errorf("dropped = %d after the late answer, want 0: the push counts once", after.DownlinksDropped)
+			}
+			if after.DownlinksDelivered+after.DownlinksDropped > after.DownlinksSent {
+				t.Errorf("delivered %d + dropped %d > sent %d", after.DownlinksDelivered, after.DownlinksDropped, after.DownlinksSent)
+			}
 			if h := r.e.history[r.key][0]; h.Result != "delivered" || h.Reason != "late-answer" || h.MID != mid {
 				t.Errorf("history = %+v, want delivered late-answer under %04x", h, mid)
 			}
@@ -209,9 +215,11 @@ func TestLateZoneMeasureAnswerKeepsEightMeasures(t *testing.T) {
 	}
 }
 
-// TestLateZoneMeasureAnswerSuperseded: a late answer to a measure that a newer
-// one replaced updates the counters only. The newer measure stays queued.
-func TestLateZoneMeasureAnswerSuperseded(t *testing.T) {
+// TestLateZoneMeasureAnswerOfAReplacedPush: a late answer to a push that a newer
+// one of the same zone replaced still counts as delivered for that push. A
+// delivered measure updates no state, so nothing regresses. The newer push
+// stays queued.
+func TestLateZoneMeasureAnswerOfAReplacedPush(t *testing.T) {
 	r := newMeasureRig(t)
 	old := r.push(18.25)
 	oldMID := old.mid
@@ -223,15 +231,139 @@ func TestLateZoneMeasureAnswerSuperseded(t *testing.T) {
 	histLen := len(r.e.history[r.key])
 	r.answer("VA0000000001", oldMID, []byte{}, "2.05")
 	after := r.e.Stats()
-	if after.ZoneMeasureLate != before.ZoneMeasureLate+1 || after.DownlinksDelivered != before.DownlinksDelivered {
-		t.Errorf("late %d -> %d, delivered %d -> %d, want late +1 and delivered unchanged",
+	if after.ZoneMeasureLate != before.ZoneMeasureLate+1 || after.DownlinksDelivered != before.DownlinksDelivered+1 {
+		t.Errorf("late %d -> %d, delivered %d -> %d, want both +1",
 			before.ZoneMeasureLate, after.ZoneMeasureLate, before.DownlinksDelivered, after.DownlinksDelivered)
 	}
-	if got := len(r.e.history[r.key]); got != histLen {
-		t.Errorf("history grew from %d to %d, want the counters only", histLen, got)
+	if h := r.e.history[r.key]; len(h) != histLen+1 || h[0].Result != "delivered" || h[0].Reason != "late-answer" || h[0].MID != oldMID {
+		t.Errorf("history = %+v, want one more row: delivered late-answer under %04x", h, oldMID)
 	}
 	if n := r.e.Pending("VA0000000001"); n != 1 {
 		t.Errorf("pending = %d, want the newer measure still queued", n)
+	}
+}
+
+// TestZoneMeasureCountersNeverExceedSent: delivered + dropped stays within sent
+// whatever way a push ends: a late answer after a settle, after the retry
+// limit and after a 5.03.
+func TestZoneMeasureCountersNeverExceedSent(t *testing.T) {
+	r := newMeasureRig(t)
+	check := func(what string) {
+		t.Helper()
+		if s := r.e.Stats(); s.DownlinksDelivered+s.DownlinksDropped > s.DownlinksSent {
+			t.Errorf("%s: delivered %d + dropped %d > sent %d", what, s.DownlinksDelivered, s.DownlinksDropped, s.DownlinksSent)
+		}
+	}
+	a := r.push(18.25)
+	r.e.SettleZoneMeasure(r.wire, a.mid, a.seq)
+	check("settled")
+	r.answer("VA0000000001", a.mid, []byte{}, "2.05")
+	check("settled then late")
+	b := r.push(18.5)
+	answerQueued(t, r.e, r.wire, "5.03")
+	check("busy")
+	r.answer("VA0000000001", b.mid, []byte{}, "2.05")
+	check("busy then late")
+	c := r.push(18.75)
+	for range maxDownlinkTries - 1 {
+		r.attempt()
+	}
+	r.e.NextQueuedDownlink(r.key)
+	check("retry limit")
+	r.answer("VA0000000001", c.mid, []byte{}, "2.05")
+	check("retry limit then late")
+	if s := r.e.Stats(); s.DownlinksDelivered != 3 || s.DownlinksDropped != 0 {
+		t.Errorf("delivered=%d dropped=%d, want 3 0: each push counts once", s.DownlinksDelivered, s.DownlinksDropped)
+	}
+}
+
+// TestRemintedZoneMeasureIsTracked: a 5.xx other than 5.03 makes the daemon
+// stamp the push with a new MID. A late 2.05 under the new MID counts. The
+// answer under the old MID was the 5.xx, so a second answer under it does not.
+func TestRemintedZoneMeasureIsTracked(t *testing.T) {
+	r := newMeasureRig(t)
+	a := r.push(18.25)
+	old := a.mid
+	r.answer("VA0000000001", old, []byte{}, "5.00")
+	d := r.e.queue[r.key][0]
+	if d.mid == old {
+		t.Fatal("the 5.00 did not remint the MID")
+	}
+	mid := d.mid
+	*r.now = r.now.Add(3 * time.Second)
+	r.attempt()
+	r.e.SettleZoneMeasure(r.wire, mid, d.seq)
+	r.answer("VA0000000001", old, []byte{}, "2.05")
+	if got := r.e.Stats().ZoneMeasureLate; got != 0 {
+		t.Errorf("late = %d after an answer under the old MID, want 0", got)
+	}
+	r.answer("VA0000000001", mid, []byte{}, "2.05")
+	if s := r.e.Stats(); s.ZoneMeasureLate != 1 || s.DownlinksDelivered != 1 {
+		t.Errorf("late=%d delivered=%d under the new MID, want 1 1", s.ZoneMeasureLate, s.DownlinksDelivered)
+	}
+	if n := len(r.e.sentMeasures[r.key]); n != 2 {
+		t.Errorf("tracked measures = %d, want the old and the new MID", n)
+	}
+}
+
+// silentRounds settles n rounds of a member that acks and never answers.
+func (r *measureRig) silentRounds(n int) {
+	r.t.Helper()
+	for i := range n {
+		d := r.push(18 + float64(i)/100)
+		r.e.SettleZoneMeasure(r.wire, d.mid, d.seq)
+		*r.now = r.now.Add(time.Minute)
+	}
+}
+
+// TestMeasureSilenceReportsStateChangesOnly: a member that acks 10 zone
+// measures in a row with no answer shows once, and once more when it answers
+// again. A round between does not show.
+func TestMeasureSilenceReportsStateChangesOnly(t *testing.T) {
+	r := newMeasureRig(t)
+	r.silentRounds(9)
+	if got := r.e.TakeMeasureSilence(); len(got) != 0 {
+		t.Fatalf("events after 9 rounds = %+v, want none", got)
+	}
+	r.silentRounds(1)
+	got := r.e.TakeMeasureSilence()
+	if len(got) != 1 || !got[0].Silent || got[0].Zone != 4 || got[0].Rounds != 10 || got[0].Device == "" {
+		t.Fatalf("events after 10 rounds = %+v, want one silent event for zone 4", got)
+	}
+	r.silentRounds(5)
+	if got := r.e.TakeMeasureSilence(); len(got) != 0 {
+		t.Errorf("events after 15 rounds = %+v, want none: one line per change", got)
+	}
+	last := r.e.sentMeasures[r.key][len(r.e.sentMeasures[r.key])-1]
+	r.answer("VA0000000001", last.mid, []byte{}, "2.05")
+	got = r.e.TakeMeasureSilence()
+	if len(got) != 1 || got[0].Silent || got[0].Zone != 4 || got[0].Rounds != 15 {
+		t.Errorf("events after the answer = %+v, want one answered event after 15 rounds", got)
+	}
+	r.silentRounds(9)
+	if got := r.e.TakeMeasureSilence(); len(got) != 0 {
+		t.Errorf("events 9 rounds after the answer = %+v, want none: the count starts again", got)
+	}
+}
+
+// TestMeasureSilenceStopsOnAnswerInTheWindow: an answer in the follow window
+// and a 5.03 both show a member that talks, so they reset the count.
+func TestMeasureSilenceStopsOnAnswerInTheWindow(t *testing.T) {
+	r := newMeasureRig(t)
+	r.silentRounds(10)
+	r.e.TakeMeasureSilence()
+	r.push(19)
+	answerQueued(t, r.e, r.wire, "2.05")
+	got := r.e.TakeMeasureSilence()
+	if len(got) != 1 || got[0].Silent {
+		t.Errorf("events after an answer in the window = %+v, want one answered event", got)
+	}
+	r.silentRounds(10)
+	r.e.TakeMeasureSilence()
+	r.push(19)
+	answerQueued(t, r.e, r.wire, "5.03")
+	if got := r.e.TakeMeasureSilence(); len(got) != 1 || got[0].Silent {
+		t.Errorf("events after a 5.03 = %+v, want one answered event", got)
 	}
 }
 

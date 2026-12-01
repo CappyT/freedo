@@ -1176,11 +1176,17 @@ func (d *daemon) handleFrame(fr []byte, paired bool) {
 			log.Printf("immediate tx: %v", err)
 			d.pacedLogAt = d.retryNow()
 		}
+		for _, sent := range result.Delivered {
+			d.settleZoneMeasure(sent)
+		}
 		d.retryPaced(batch, result, err)
 		return
 	}
 	for _, ack := range result.Acks {
 		d.handleFrame(ack, false)
+	}
+	for _, sent := range result.Delivered {
+		d.settleZoneMeasure(sent)
 	}
 }
 

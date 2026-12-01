@@ -1419,8 +1419,14 @@ Rules of the coordinator:
   `acked-no-answer` in the downlink history. A missing or invalid Enhanced ACK keeps the
   retries of the queue: the member may not have the frame.
 - A `2.05` ACK with an empty token and the MID of one of the last 8 pushes to the node within 5
-  minutes counts as delivered for that push. When a newer push to the same zone exists, the late
-  answer moves the counter `downlink.measure.late` only. The answer closes no other write.
+  minutes counts as delivered for that push, also when a newer push to the same zone exists. A
+  delivered measure updates no state, so the late answer changes the counters and the history
+  only. The answer closes no other write. A push that counted as dropped counts as delivered
+  after such an answer, so one push never counts twice.
+- A round that ended on the MAC ACK alone counts in `downlink.measure.ackedNoAnswer` and not in
+  `downlink.dropped`. A `5.xx` answer other than `5.03` makes the coordinator stamp the push with
+  a new MID and track it. The coordinator logs one line when a member acks 10 rounds in a row with
+  no answer, and one line when it answers again.
 - A `5.03` answer ends the round for that node, with no retry and no new MID: a retry meets the
   same gate. The next round sends a new push.
 - The member watchdog is 1800 s and the firmware owner pushes on a change of more than 0.10 C on

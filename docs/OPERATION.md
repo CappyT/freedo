@@ -704,12 +704,20 @@ while it reads its zone documents. The daemon ends a push round early in three c
 - The member answers `5.03`. The daemon sends no retry and no new message id to that member until
   the next minute.
 - The member answers `2.05` late, under the message id of one of its last 8 pushes within 5
-  minutes. The daemon counts the push as delivered.
+  minutes. The daemon counts the push as delivered, also when a newer push to the zone went out
+  since.
 
 `downlink.measure` in `GET /api/health` counts these ends: `ackedNoAnswer`, `busy` and `late`.
-Each `ackedNoAnswer` and `busy` push also counts in `downlink.dropped`. The downlink history of a
-node shows the reasons `acked-no-answer`, `coap-5.03` and `late-answer`. A rise of `busy` after a
+Each `busy` push also counts in `downlink.dropped`. An `ackedNoAnswer` round counts only in its
+own counter. A late answer counts the push as delivered and takes it out of `downlink.dropped`, so
+`downlink.delivered` plus `downlink.dropped` never exceeds `downlink.sent`. The downlink history of
+a node shows the reasons `acked-no-answer`, `coap-5.03` and `late-answer`. A rise of `busy` after a
 change of the flow limit shows members that re-read their config.
+
+A member that acks 10 rounds in a row with no answer shows in the daemon log as `zone N: <label>
+acked 10 zone measures in a row with no answer`. The daemon logs one line more when the member
+answers again: `zone N: <label> answered a zone measure again after M in a row with no answer`. It
+logs no line for the rounds between. Use these lines to find the members that never answer.
 
 The zone option `measure_push` is experimental. Set `change` on one zone to test it: the daemon
 pushes only when the zone temperature moved by more than 0.10 C or the demand by more than 10

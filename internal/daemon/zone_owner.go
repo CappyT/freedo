@@ -142,6 +142,13 @@ func (x *zoneOwner) reset() {
 // tickZoneOwners steps the controller of every owned zone and logs the
 // zone-plane requests the members addressed to us.
 func (d *daemon) tickZoneOwners(e *tado.EmuState) {
+	for _, s := range e.TakeMeasureSilence() {
+		if s.Silent {
+			log.Printf("zone %d: %s acked %d zone measures in a row with no answer", s.Zone, s.Device, s.Rounds)
+			continue
+		}
+		log.Printf("zone %d: %s answered a zone measure again after %d in a row with no answer", s.Zone, s.Device, s.Rounds)
+	}
 	for _, r := range e.TakeOwnerRequests() {
 		body := ""
 		if r.Body != "" {

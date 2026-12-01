@@ -703,7 +703,11 @@ type EmuState struct {
 	// sentMeasures keeps the recent zone measures of each node, to take a late
 	// answer (zone_measure.go).
 	sentMeasures map[string][]sentMeasure
-	ownerSeen    []OwnerRequest
+	// measureStreaks counts the rounds in a row that a member acked with no
+	// answer. measureSilence holds the changes that the daemon has not taken.
+	measureStreaks map[measureStreak]int
+	measureSilence []MeasureSilence
+	ownerSeen      []OwnerRequest
 	// zoneObservers holds the observe registrations of the z/p of each owned
 	// zone, keyed by the wire EUI hex of the requester.
 	zoneObservers map[int]map[string]*zoneObserver
@@ -5309,7 +5313,7 @@ func (e *EmuState) QueueHistory(target string) []DownlinkOutcome {
 
 func (e *EmuState) recordDownlinkOutcome(key string, d *queuedDownlink, result, reason string) {
 	if d.kind == zoneMeasureKind {
-		e.noteMeasureOutcome(key, d.mid, result)
+		e.noteMeasureOutcome(key, d.mid, d.zone, result, reason)
 	}
 	if d.kind == fwKind && result != "delivered" {
 		e.fwReply[key] = FwReply{MID: d.mid, Block1: -1, Result: result, Reason: reason}
@@ -5678,8 +5682,11 @@ func (e *EmuState) confirmByMID(srcEUI []byte, m *CoAPMessage) {
 			case d.kind == zoneMeasureKind && m.Code == "5.03":
 				e.endBusyMeasure(key, d)
 			case strings.HasPrefix(m.Code, "5."):
+				old := d.mid
 				if err := e.remintDownlink(d, srcEUI); err != nil {
 					e.log.Log("Data", "self", e.name(srcEUI), rsnBuildFail+" "+err.Error(), "")
+				} else if d.kind == zoneMeasureKind {
+					e.noteMeasureReminted(key, old, d.mid, d.zone)
 				}
 				// A busy device answers a resend in the same rendezvous 5.xx
 				// again, so the retry waits: each attempt costs one of the

@@ -906,10 +906,11 @@ at least one alarm. `/api/nodes` shows the same data as `LowBattery`, `Fault`, `
   without a confirmed answer. `ackedNoAnswer` is the number of rounds that a device acknowledged at
   MAC level and did not answer in the follow window. The daemon does not repeat such a push: the
   next round carries the new value. `busy` is the number of pushes that a device answered `5.03`: the
-  daemon ends that round for the node, with no retry and no new message id. Each of these also counts
-  in `downlink.dropped`. `late` is the
+  daemon ends that round for the node, with no retry and no new message id. A `busy` push also counts
+  in `downlink.dropped`, and an `ackedNoAnswer` round does not. `late` is the
   number of answers that came after the round ended, under the message id of one of the last 8 pushes
-  to the node within 5 minutes. The newest push of a zone then also counts in `downlink.delivered`.
+  to the node within 5 minutes. Each of them counts the push in `downlink.delivered` and, when the push counted as dropped, takes it out
+  of `downlink.dropped`, whether or not a newer push of the zone went out.
 - `downlink.kinds` in `GET /api/health` exists in live mode. It counts the traffic that the radio put
   on air since the daemon started, by kind of job: `measure` (zone measure push), `notify` (zone
   notification to an observer), `zone_relay`, `reply` (answer to a device request), `ra` (Router

@@ -3,6 +3,7 @@ package daemon
 import (
 	"errors"
 	"io"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -188,5 +189,65 @@ func TestHealthCountsAckedZoneMeasures(t *testing.T) {
 	r.d.handleFrame(uplinkFrame(t, r.in, earlyValve, true, tado.CoAPReq{Type: "ACK", Code: "2.05", MID: a.QueueMID, Token: []byte{}}), false)
 	if m := measure(); m["late"] != 1 {
 		t.Errorf("downlink.measure = %v, want late 1", m)
+	}
+	downlink, _ := r.d.healthEngine(r.emu, true)["downlink"].(map[string]any)
+	sent, delivered, dropped := downlink["sent"].(int), downlink["delivered"].(int), downlink["dropped"].(int)
+	if delivered != 1 || dropped != 0 || delivered+dropped > sent {
+		t.Errorf("downlink sent=%d delivered=%d dropped=%d, want the push counted once: delivered 1, dropped 0, delivered+dropped <= sent", sent, delivered, dropped)
+	}
+}
+
+// TestZoneMeasureUplinkPathSettles: on a radio with no CSL queue, a queued
+// measure that an uplink of the member carries ends the same way as one that
+// the dispatch sends: the member acked it and the round ends.
+func TestZoneMeasureUplinkPathSettles(t *testing.T) {
+	r := newMeasureRig(t, false)
+	if err := r.emu.EnqueueZoneMeasure(earlyValve, 3, 18.25, 40, 500); err != nil {
+		t.Fatal(err)
+	}
+	r.d.handleFrame(uplinkFrame(t, r.in, earlyValve, true, tado.CoAPReq{Type: "NON", Code: "0.03", MID: 0x7777, Token: []byte{1}, Path: []string{"d", "x"}}), true)
+	if got := len(r.rad.queuedAttempts()); got != 1 {
+		t.Fatalf("attempts = %d, want the measure sent once", got)
+	}
+	if q := r.queue(); len(q) != 0 {
+		t.Errorf("queue = %+v, want the round ended", q)
+	}
+	if s := r.emu.Stats(); s.ZoneMeasureUnanswered != 1 {
+		t.Errorf("unanswered = %d, want 1", s.ZoneMeasureUnanswered)
+	}
+}
+
+// TestZoneMeasureSilentMemberIsLogged: a member that acks 10 zone measures in a
+// row with no answer gets one log line, not one per round, and one more line
+// when it answers again.
+func TestZoneMeasureSilentMemberIsLogged(t *testing.T) {
+	r := newMeasureRig(t, true)
+	logs := captureLog(t)
+	round := func() tado.Action {
+		a := r.send(18.25)
+		r.d.processCSLCompletion(radio.CSLCompletion{Action: a, Result: &cc1101.CSLTxResult{Sent: 23, Ack: macAck()}})
+		*r.now = r.now.Add(time.Minute)
+		r.d.tickZoneOwners(r.emu)
+		return a
+	}
+	silent := regexp.MustCompile(`zone 3: \S+ acked 10 zone measures in a row with no answer`)
+	for range 9 {
+		round()
+	}
+	if silent.MatchString(logs.String()) {
+		t.Fatalf("a line after 9 rounds:\n%s", logs)
+	}
+	var last tado.Action
+	for range 4 {
+		last = round()
+	}
+	if n := len(silent.FindAllString(logs.String(), -1)); n != 1 {
+		t.Errorf("silent lines after 13 rounds = %d, want 1:\n%s", n, logs)
+	}
+	r.d.handleFrame(uplinkFrame(t, r.in, earlyValve, true, tado.CoAPReq{Type: "ACK", Code: "2.05", MID: last.QueueMID, Token: []byte{}}), false)
+	r.d.tickZoneOwners(r.emu)
+	again := regexp.MustCompile(`zone 3: \S+ answered a zone measure again after 13 in a row with no answer`)
+	if n := len(again.FindAllString(logs.String(), -1)); n != 1 {
+		t.Errorf("answered lines = %d, want 1:\n%s", n, logs)
 	}
 }
