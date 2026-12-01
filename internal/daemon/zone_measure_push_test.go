@@ -186,3 +186,17 @@ func TestZoneMeasurePushPatch(t *testing.T) {
 		t.Errorf("stored measure_push = %v, want none: minute is the default", got)
 	}
 }
+
+// TestZoneDeleteDropsItsOwnerAndPushMode: a zone that is deleted leaves no
+// owner and no push mode behind. A key for a zone that is no longer declared
+// fails the validation of the installation, so the delete itself was refused.
+func TestZoneDeleteDropsItsOwnerAndPushMode(t *testing.T) {
+	a := newInstallAPI(t)
+	a.mutate(http.MethodPost, "/api/install/zones", map[string]any{"number": 3, "kind": "heating"})
+	a.mutate(http.MethodPatch, "/api/install/zones/3", map[string]any{"owner": "coordinator", "measure_push": "change"})
+	a.mutate(http.MethodDelete, "/api/install/zones/3", nil)
+	stored := loadStored(t, a)
+	if len(stored.Options.ZoneOwners) != 0 || len(stored.Options.ZoneMeasurePushes) != 0 {
+		t.Errorf("after the delete: owners %v, push modes %v, want none", stored.Options.ZoneOwners, stored.Options.ZoneMeasurePushes)
+	}
+}

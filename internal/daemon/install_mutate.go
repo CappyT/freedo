@@ -1088,6 +1088,9 @@ func (s *stateStore) DeleteZone(ctx context.Context, number int, expect *uint64)
 		if err := clearInstallValue(ctx, tx, install.ZonePIDKey(number)); err != nil {
 			return err
 		}
+		if err := clearInstallValue(ctx, tx, install.ZoneOwnerKey(number)); err != nil {
+			return err
+		}
 		if err := clearInstallValue(ctx, tx, install.ZoneMeasurePushKey(number)); err != nil {
 			return err
 		}
