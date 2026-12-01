@@ -14,7 +14,8 @@ export type AlertKey =
 	| 'deviceFault'
 	| 'deviceWarning'
 	| 'windowUndelivered'
-	| 'setInterfaceModule';
+	| 'setInterfaceModule'
+	| 'boilerFault';
 
 export interface ZoneState {
 	state: StateKey;

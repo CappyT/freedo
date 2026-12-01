@@ -40,6 +40,16 @@ describe('device rows', () => {
 		expect(rows[3]).toMatchObject({ warnings: ['notMounted', 'noConfigAnswer'], alerts: [] });
 	});
 
+	it('mark the heat source that the daemon alerts for a boiler fault', () => {
+		const health = {
+			devices: [device({ short: '0301', kind: 'thermostat' }), device({ short: '0302', kind: 'thermostat' })],
+			alerts: [{ device: 'RU1', short: '0301', label: 'Hall', alerts: ['boilerFault'], faultCodes: [10], diagnosticCode: null }]
+		} as unknown as Health;
+		const rows = buildDevices([], health, []);
+		expect(rows[0]!.alerts).toEqual(['boilerFault']);
+		expect(rows[1]!.alerts).toEqual([]);
+	});
+
 	it('let a wall thermostat of a zone identify itself', () => {
 		const models = buildZones([zone()], [demand()], [], null, false);
 		const rows = buildDevices([], { devices: [device({ kind: 'thermostat', batteryMV: 0 })] } as unknown as Health, models);

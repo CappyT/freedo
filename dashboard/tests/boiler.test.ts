@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { boilerFaults, burnerHours, burnerState, canSetFlow, flowDrivers, flowInRange, outsideTemp } from '../src/lib/boiler.ts';
-import type { Boiler, FlowCircuit } from '../src/lib/types.ts';
+import { boilerFaultAlert, boilerFaultLine, boilerFaults, burnerHours, burnerState, canSetFlow, flowDrivers, flowInRange, outsideTemp } from '../src/lib/boiler.ts';
+import type { Boiler, FlowCircuit, Health } from '../src/lib/types.ts';
 
 describe('flow limit drivers', () => {
 	const circuit = (over: Partial<FlowCircuit> = {}): FlowCircuit => ({
@@ -92,6 +92,37 @@ describe('the fault of the boiler', () => {
 
 	it('is a fault without a code when the boiler names none', () => {
 		expect(boilerFaults({ Fault: true, FaultCodes: [] })).toEqual({ state: 'fault', codes: [] });
+	});
+});
+
+describe('the boiler fault alert of the health report', () => {
+	const alerts = (list: Health['alerts']) => ({ alerts: list });
+	const raised = { device: 'RU1', short: '0301', label: 'Hall', alerts: ['boilerFault'] };
+
+	it('is null while no device raises it', () => {
+		expect(boilerFaultAlert(null)).toBeNull();
+		expect(boilerFaultAlert(alerts([]))).toBeNull();
+		expect(boilerFaultAlert(alerts([{ ...raised, alerts: ['offline'] }]))).toBeNull();
+	});
+
+	it('carries the fault codes and the diagnostic code', () => {
+		expect(boilerFaultAlert(alerts([{ ...raised, faultCodes: [10], diagnosticCode: 1234 }]))).toEqual({ codes: [10], diagnosticCode: 1234 });
+	});
+
+	it('is a fault with no code when the report names none', () => {
+		expect(boilerFaultAlert(alerts([{ ...raised, faultCodes: [], diagnosticCode: null }]))).toEqual({ codes: [], diagnosticCode: null });
+	});
+});
+
+describe('the boiler fault line', () => {
+	const diagnostic = (code: number) => `diagnostic code ${code}`;
+
+	it('names the codes and the diagnostic code', () => {
+		expect(boilerFaultLine({ codes: [10, 12], diagnosticCode: 1234 }, 'Boiler fault', diagnostic)).toBe('Boiler fault: 10, 12 (diagnostic code 1234)');
+	});
+
+	it('names a fault with no code and no diagnostic code', () => {
+		expect(boilerFaultLine({ codes: [], diagnosticCode: null }, 'Boiler fault', diagnostic)).toBe('Boiler fault');
 	});
 });
 

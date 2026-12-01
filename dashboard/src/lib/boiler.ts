@@ -1,4 +1,4 @@
-import type { Boiler, FlowCircuit } from './types.ts';
+import type { Boiler, FlowCircuit, Health } from './types.ts';
 
 export type FlowDriver = 'manual' | 'curve' | 'defaultCurve' | 'adapt';
 
@@ -50,6 +50,23 @@ export type FaultState = 'unknown' | 'none' | 'fault';
 export function boilerFaults(boiler: Pick<Boiler, 'Fault' | 'FaultCodes'> | null): { state: FaultState; codes: number[] } {
 	if (!boiler || boiler.Fault === null) return { state: 'unknown', codes: [] };
 	return boiler.Fault ? { state: 'fault', codes: boiler.FaultCodes ?? [] } : { state: 'none', codes: [] };
+}
+
+export interface BoilerFaultAlert {
+	codes: number[];
+	diagnosticCode: number | null;
+}
+
+/** The boiler fault that /api/health raises on the heat source, null while there is none. */
+export function boilerFaultAlert(health: Pick<Health, 'alerts'> | null): BoilerFaultAlert | null {
+	const raised = health?.alerts?.find((a) => a.alerts.includes('boilerFault'));
+	return raised ? { codes: raised.faultCodes ?? [], diagnosticCode: raised.diagnosticCode ?? null } : null;
+}
+
+/** "Boiler fault: 10, 12 (diagnostic code 77)". The caller gives the translated words. */
+export function boilerFaultLine(alert: BoilerFaultAlert, title: string, diagnostic: (code: number) => string): string {
+	const codes = alert.codes.length > 0 ? `: ${alert.codes.join(', ')}` : '';
+	return `${title}${codes}${alert.diagnosticCode === null ? '' : ` (${diagnostic(alert.diagnosticCode)})`}`;
 }
 
 /**

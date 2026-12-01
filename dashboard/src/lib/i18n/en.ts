@@ -33,6 +33,8 @@ export const en = {
 	'alert.deviceWarning': 'Valve warning',
 	'alert.windowUndelivered': 'Window state not delivered',
 	'alert.setInterfaceModule': 'No interface module id: the wall thermostat does not drive the boiler',
+	'alert.boilerFault': 'Boiler fault',
+	'alert.boilerFault.diagnostic': 'diagnostic code {code}',
 
 	'condition.notMounted': 'Not mounted on a radiator',
 	'condition.calibrationNoPinContact': 'Calibration found no valve pin',

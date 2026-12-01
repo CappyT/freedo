@@ -1,3 +1,4 @@
+import { boilerFaultLine, type BoilerFaultAlert } from './boiler.ts';
 import { fmt, t, type Key } from './i18n.svelte.ts';
 import { en } from './i18n/en.ts';
 import type { Overlay, Target } from './types.ts';
@@ -44,8 +45,14 @@ export const alertKeys: Record<AlertKey, Key> = {
 	deviceFault: 'alert.deviceFault',
 	deviceWarning: 'alert.deviceWarning',
 	windowUndelivered: 'alert.windowUndelivered',
-	setInterfaceModule: 'alert.setInterfaceModule'
+	setInterfaceModule: 'alert.setInterfaceModule',
+	boilerFault: 'alert.boilerFault'
 };
+
+/** "Boiler fault: 10 (diagnostic code 77)". The codes are numbers of the boiler maker. */
+export function boilerFaultText(alert: BoilerFaultAlert): string {
+	return boilerFaultLine(alert, t(alertKeys.boilerFault), (code) => t('alert.boilerFault.diagnostic', { code }));
+}
 
 /** The text of a fault or a warning the daemon names. A name with no text shows as it is. */
 export function conditionText(name: string): string {

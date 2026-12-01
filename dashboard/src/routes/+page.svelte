@@ -2,9 +2,9 @@
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { actMany, act, errorText } from '#lib/actions.ts';
-	import { boilerFaults, burnerState } from '#lib/boiler.ts';
+	import { boilerFaultAlert, boilerFaults, burnerState } from '#lib/boiler.ts';
 	import { data } from '#lib/data.svelte.ts';
-	import { alertKeys } from '#lib/describe.ts';
+	import { alertKeys, boilerFaultText } from '#lib/describe.ts';
 	import { fmt, t } from '#lib/i18n.svelte.ts';
 	import Icon, { type IconName } from '#lib/Icon.svelte';
 	import { install } from '#lib/install.svelte.ts';
@@ -144,6 +144,12 @@
 		};
 	});
 
+	// The boiler row of the alert strip: the fault that the daemon raises on the heat source.
+	const boilerProblem = $derived.by(() => {
+		const alert = boilerFaultAlert(data.health);
+		return alert ? boilerFaultText(alert) : null;
+	});
+
 	// The zones that need a look: unreachable, faulty, or with a warning on a device.
 	const problems = $derived(
 		zones
@@ -265,8 +271,20 @@
 			</div>
 		{/if}
 
-		{#if problems.length > 0}
+		{#if problems.length > 0 || boilerProblem}
 			<ul class="list problems" aria-label={t('home.alerts')}>
+				{#if boilerProblem}
+					<li>
+						<a class="list-row" href={resolve('/boiler')} data-testid="boiler-problem">
+							<span class="problem-icon tone-fault"><Icon name="fault" size={18} /></span>
+							<span class="list-main">
+								<span class="list-label">{t('boiler.title')}</span>
+								<span class="list-sub">{boilerProblem}</span>
+							</span>
+							<span class="chevron"><Icon name="chevron" size={18} /></span>
+						</a>
+					</li>
+				{/if}
 				{#each problems as p (p.m.zone.number)}
 					<li>
 						<a class="list-row" href={p.m.zone.kind === 'hotwater' ? resolve('/hot-water') : resolve('/zones/[n]', { n: String(p.m.zone.number) })}>

@@ -2570,12 +2570,14 @@ func (d *daemon) deviceHealth(e *tado.EmuState) ([]map[string]any, []map[string]
 	}
 	now := d.retryNow()
 	stalled := d.noteUnknownModules(e)
+	heat, _ := inst.BoilerTarget()
 	devices := make([]map[string]any, 0, len(inst.Devices))
 	alerts := []map[string]any{}
 	for i := range inst.Devices {
 		dev := &inst.Devices[i]
 		vv := learned[dev.Short()]
 		d.applyAlerts(&vv, dev.Kind, inst.Options, now)
+		isHeat := heat != nil && heat.Ref() == dev.Ref()
 		var lastSeen any
 		if vv.LastSeenUnix != 0 {
 			lastSeen = time.Unix(vv.LastSeenUnix, 0).UTC().Format(time.RFC3339)
@@ -2602,10 +2604,19 @@ func (d *daemon) deviceHealth(e *tado.EmuState) ([]map[string]any, []map[string]
 		if stalled[dev.Ref()] {
 			raised = append(raised, alertSetInterfaceModule)
 		}
+		var boiler map[string]any
+		if isHeat {
+			if f, ok := e.BoilerFault(dev); ok {
+				raised = append(raised, alertBoilerFault)
+				boiler = boilerFaultFields(f)
+			}
+		}
 		if len(raised) > 0 {
-			alerts = append(alerts, map[string]any{
+			alert := map[string]any{
 				"device": name, "short": dev.Short(), "label": dev.Label, "alerts": raised,
-			})
+			}
+			maps.Copy(alert, boiler)
+			alerts = append(alerts, alert)
 		}
 	}
 	return devices, alerts

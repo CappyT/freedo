@@ -33,6 +33,8 @@ export const fr: Record<Key, string> = {
 	'alert.deviceWarning': 'Alerte de la vanne',
 	'alert.windowUndelivered': 'État de la fenêtre non transmis',
 	'alert.setInterfaceModule': 'Pas d’ID de module d’interface : le thermostat mural ne pilote pas la chaudière',
+	'alert.boilerFault': 'Erreur chaudière',
+	'alert.boilerFault.diagnostic': 'code de diagnostic {code}',
 
 	'condition.notMounted': 'Non montée sur un radiateur',
 	'condition.calibrationNoPinContact': 'Le calibrage ne trouve pas la tige de la vanne',

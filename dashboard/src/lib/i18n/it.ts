@@ -33,6 +33,8 @@ export const it: Record<Key, string> = {
 	'alert.deviceWarning': 'Avviso valvola',
 	'alert.windowUndelivered': 'Stato della finestra non consegnato',
 	'alert.setInterfaceModule': 'Nessun ID del modulo di interfaccia: il termostato a muro non comanda la caldaia',
+	'alert.boilerFault': 'Errore caldaia',
+	'alert.boilerFault.diagnostic': 'codice diagnostico {code}',
 
 	'condition.notMounted': 'Non montata su un radiatore',
 	'condition.calibrationNoPinContact': 'La calibrazione non trova lo spillo della valvola',

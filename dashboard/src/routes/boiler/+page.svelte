@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { act } from '#lib/actions.ts';
-	import { boilerFaults, burnerHours, burnerState, canSetFlow, flowDrivers, flowInRange, outsideTemp } from '#lib/boiler.ts';
+	import { boilerFaultAlert, boilerFaults, burnerHours, burnerState, canSetFlow, flowDrivers, flowInRange, outsideTemp } from '#lib/boiler.ts';
+	import { boilerFaultText } from '#lib/describe.ts';
 	import { data } from '#lib/data.svelte.ts';
 	import { fmt, t, type Key } from '#lib/i18n.svelte.ts';
 	import GasMeter from '#lib/GasMeter.svelte';
@@ -12,6 +13,7 @@
 
 	const boiler = $derived(data.boiler);
 	const faults = $derived(boilerFaults(boiler));
+	const faultAlert = $derived(boilerFaultAlert(data.health));
 	const burner = $derived(boiler ? burnerState(boiler) : 'unknown');
 	// The screen takes the colour of what the boiler does: fault first, then a running burner.
 	const fill = $derived(faults.state === 'fault' ? 'fault' : burner === 'on' ? 'heating' : 'off');
@@ -89,6 +91,9 @@
 			<div class="sheet">
 				{#if !boiler.Present}
 					<p class="notice tone-off" role="status"><Icon name="warning" /><span>{t('boiler.notReported')}</span></p>
+				{/if}
+				{#if faultAlert}
+					<p class="notice tone-fault" role="alert" data-testid="fault-alert"><Icon name="fault" /><span>{boilerFaultText(faultAlert)}</span></p>
 				{/if}
 				<!-- The banner of every page names the fault codes. Here the page says what a code is. -->
 				{#if faults.state === 'fault' && faults.codes.length > 0}

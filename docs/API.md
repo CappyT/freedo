@@ -838,6 +838,14 @@ at least one alarm. `/api/nodes` shows the same data as `LowBattery`, `Fault`, `
 - `commsWarnings` names the two flags for the radio link: `noNeighbour` (`0x02`, no IPv6
   neighbour) and `noConfigAnswer` (`0x80`, no answer to the `d/config` GET for 90 minutes, or
   since start). They do not set `fault` and do not appear in `alerts`.
+- `alerts` lists the heat source thermostat with `boilerFault` while its last `hvac/codes`
+  report holds a fault entry, with or without an OEM code. That entry also carries
+  `faultCodes` (the OEM fault codes, empty for a fault without a code) and `diagnosticCode`
+  (the OEM diagnostic code, `null` when the report holds none). The codes are numbers of the
+  boiler maker: the freedo daemon gives them no meaning. The next report without a fault
+  entry clears the alert. `GET /api/boiler` shows the same values as `Fault`, `FaultCodes`
+  and `DiagnosticCode`. The thermostat reports a fault only when the boiler sets the fault
+  bit of its status. A boiler that shows an error without that bit raises no alert.
 - `low_battery_cell_mv` is the threshold per cell: 2200 mV for a valve (two cells) and
   3300 mV for the wall thermostat or wireless temperature sensor (three cells). The level is the highest `0162` reading of
   the last three hours. `lowBattery` turns on below the threshold and off above the threshold

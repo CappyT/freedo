@@ -39,6 +39,7 @@ export function buildDevices(nodes: NodeView[], health: Health | null, models: Z
 		if (health?.alerts?.some((a) => a.short === h.short && a.alerts.includes('setInterfaceModule'))) {
 			alerts.push('setInterfaceModule');
 		}
+		if (health?.alerts?.some((a) => a.short === h.short && a.alerts.includes('boilerFault'))) alerts.push('boilerFault');
 		return {
 			short: h.short,
 			label: h.label || h.device,

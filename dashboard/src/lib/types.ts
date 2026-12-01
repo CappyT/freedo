@@ -56,6 +56,18 @@ export interface Calibration {
 	want?: number;
 }
 
+/** A device that raises at least one alert. The boiler fault carries its codes on the heat source. */
+export interface HealthAlert {
+	device: string;
+	short: string;
+	label: string;
+	alerts: string[];
+	/** With boilerFault: the OEM fault codes of the boiler. Empty for a fault with no code. */
+	faultCodes?: number[];
+	/** With boilerFault: the OEM diagnostic code, null when the report holds none. */
+	diagnosticCode?: number | null;
+}
+
 export interface Health {
 	ok: boolean;
 	/** The version of the daemon, "dev" on a build with no release stamp. */
@@ -90,7 +102,7 @@ export interface Health {
 	};
 	queue: { pending: number; awaitingCSL: number; flowPending: number; zoneProxies: number };
 	devices: HealthDevice[];
-	alerts: { device: string; short: string; label: string; alerts: string[] }[];
+	alerts: HealthAlert[];
 	zoneFallback: ZoneFallback[];
 	timezone?: TimeZoneInfo;
 	interfaceModuleUnknown?: string[];
