@@ -711,7 +711,11 @@ func (in *Install) checkReporter(c *issues, p string, z *Zone, members []*Device
 				c.warnf(p+".reporter", "heating zone %d elects no demand reporter: its d/config 015e records carry role 0x05 for every member, so the coordinator writes no primary bit", z.Number)
 			} else if len(members) > 0 {
 				d, why := defaultElected(in, z, members)
-				c.warnf(p+".reporter", "heating zone %d elects no demand reporter: the coordinator elects %s by default, because %s; declare a reporter to choose another member", z.Number, d.Ref(), why)
+				hint := ""
+				if len(members) > 1 {
+					hint = "; declare a reporter to choose another member"
+				}
+				c.warnf(p+".reporter", "heating zone %d elects no demand reporter: the coordinator elects %s by default, because %s%s", z.Number, d.Ref(), why, hint)
 			}
 		}
 		if !in.Options.CoordinatorOwns(z.Number) && len(members) > 0 {

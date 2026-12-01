@@ -320,6 +320,13 @@ func TestCheckReporterNamesDefaultElection(t *testing.T) {
 	if !strings.Contains(got, "the coordinator elects VA0000000001 (first) by default, because it is the first member") {
 		t.Errorf("warnings = %s, want the default election named", got)
 	}
+	if !strings.Contains(got, "declare a reporter to choose another member") {
+		t.Errorf("warnings = %s, want the hint to declare a reporter in a room with several members", got)
+	}
+	got = warn(head+"members: [VA0000000001]}\n", "")
+	if !strings.Contains(got, "elects VA0000000001 (first) by default, because it is the only member") || strings.Contains(got, "choose another member") {
+		t.Errorf("warnings = %s, want the lone member named with no hint to choose another", got)
+	}
 	got = warn(head+"members: [VA0000000001, VA0000000002], measuring_device: VA0000000002}\n", "")
 	if !strings.Contains(got, "elects VA0000000002 (second) by default, because it is the measuring device") {
 		t.Errorf("warnings = %s, want the measuring device named", got)
