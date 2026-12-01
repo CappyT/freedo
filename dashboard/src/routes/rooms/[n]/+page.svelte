@@ -25,6 +25,7 @@
 	} from '#lib/roomoptions.ts';
 	import { COORDINATOR_SOURCE, electedDevice, readingUnix, sourceNote, sourceValue, sourceWrites } from '#lib/roomtemp.ts';
 	import { api } from '#lib/session.ts';
+	import { flipSignText } from '#lib/sign.ts';
 	import { toasts } from '#lib/toast.svelte.ts';
 	import type { InstallCircuit, InstallDevice, InstallInfo, InstallZone, Pid, PidSuggestion, Removal } from '#lib/types.ts';
 	import { DEFAULT_PID } from '#lib/pid.ts';
@@ -567,7 +568,10 @@
 							<div class="pair">
 								<label class="field">
 									<span>{t('opt.offset')}</span>
-									<input class="input num" inputmode="decimal" autocomplete="off" bind:value={offsetText} aria-invalid={issues.includes('offset')} />
+									<div class="row">
+										<input class="input num" inputmode="decimal" autocomplete="off" bind:value={offsetText} aria-invalid={issues.includes('offset')} />
+										<button class="btn icon" type="button" aria-label={t('action.flipSign')} title={t('action.flipSign')} onclick={() => (offsetText = flipSignText(offsetText))}>+/-</button>
+									</div>
 								</label>
 							</div>
 							<p class="note">{t('opt.offset.hint')}</p>

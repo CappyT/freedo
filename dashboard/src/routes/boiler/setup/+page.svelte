@@ -25,6 +25,7 @@
 	import Icon from '#lib/Icon.svelte';
 	import { install, manage } from '#lib/install.svelte.ts';
 	import { api } from '#lib/session.ts';
+	import { flipSignNumber } from '#lib/sign.ts';
 	import type { FuelUnit } from '#lib/types.ts';
 
 	const info = $derived(install.info);
@@ -208,7 +209,10 @@
 								<div class="pair">
 									<label class="field">
 										<span>{t('boilerSetup.point.cold')}</span>
-										<input class="input num" type="number" inputmode="decimal" step="0.5" bind:value={curve.coldOutdoor} />
+										<div class="row">
+											<input class="input num" type="number" inputmode="decimal" step="0.5" bind:value={curve.coldOutdoor} />
+											<button class="btn icon" type="button" aria-label={t('action.flipSign')} title={t('action.flipSign')} onclick={() => (curve.coldOutdoor = flipSignNumber(curve.coldOutdoor))}>+/-</button>
+										</div>
 									</label>
 									<label class="field">
 										<span>{t('boilerSetup.point.coldFlow')}</span>
@@ -218,7 +222,10 @@
 								<div class="pair">
 									<label class="field">
 										<span>{t('boilerSetup.point.mild')}</span>
-										<input class="input num" type="number" inputmode="decimal" step="0.5" bind:value={curve.mildOutdoor} />
+										<div class="row">
+											<input class="input num" type="number" inputmode="decimal" step="0.5" bind:value={curve.mildOutdoor} />
+											<button class="btn icon" type="button" aria-label={t('action.flipSign')} title={t('action.flipSign')} onclick={() => (curve.mildOutdoor = flipSignNumber(curve.mildOutdoor))}>+/-</button>
+										</div>
 									</label>
 									<label class="field">
 										<span>{t('boilerSetup.point.mildFlow')}</span>

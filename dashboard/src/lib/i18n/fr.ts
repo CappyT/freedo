@@ -11,6 +11,7 @@ export const fr: Record<Key, string> = {
 	'action.cancel': 'Annuler',
 	'action.dismiss': 'Fermer',
 	'action.retry': 'Réessayer',
+	'action.flipSign': 'Changer le signe',
 
 	'state.loading': 'Chargement...',
 	'state.yes': 'Oui',

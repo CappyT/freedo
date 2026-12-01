@@ -11,6 +11,7 @@ export const en = {
 	'action.cancel': 'Cancel',
 	'action.dismiss': 'Dismiss',
 	'action.retry': 'Try again',
+	'action.flipSign': 'Change sign',
 
 	'state.loading': 'Loading...',
 	'state.yes': 'Yes',
