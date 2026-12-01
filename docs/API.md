@@ -1172,8 +1172,10 @@ session again. Each application closes and opens the session.
   `flow_hysteresis_c` from the served one (default 2 C), and at most once per `flow_min_interval_sec`
   (default 2 h). This keeps a reading near a rounding boundary from moving the limit back and forth.
   The interval spaces the steps of a curve. Three changes do not wait for it: the raise of the
-  adaptation when a room stays cold, the return to `flow_limit_c` when the outdoor reading is stale,
-  and the first change after the daemon starts. The hysteresis still applies to them. Each change
+  adaptation when a room stays cold, the return to `flow_limit_c` when the outdoor reading went
+  stale (another change while it is stale waits), and the first change after the daemon starts. The
+  hysteresis still applies to them. After a start, a circuit with a curve keeps its served limit until
+  the first outdoor push arrives or `outdoor_max_age_sec` passes. Only then the fallback applies. Each change
   moves the ETag of the thermostat config, so the thermostat rereads the whole config and answers
   `5.03` to zone measures for 2 to 9 minutes.
 - A circuit with an active curve of its own refuses `POST /api/boiler/flow` with `409`. An `id` that the

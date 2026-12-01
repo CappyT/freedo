@@ -18,7 +18,14 @@ import (
 // off.
 func newDefaultCurveRig(t *testing.T, edit func(*tado.Install)) *adaptRig {
 	t.Helper()
-	return newAdaptRig(t, nil, func(in *tado.Install) {
+	return newDefaultCurveRigOn(t, nil, edit)
+}
+
+// newDefaultCurveRigOn is newDefaultCurveRig on a state store: a second rig on
+// the same file is a daemon restart.
+func newDefaultCurveRigOn(t *testing.T, store *stateStore, edit func(*tado.Install)) *adaptRig {
+	t.Helper()
+	return newAdaptRig(t, store, func(in *tado.Install) {
 		on := true
 		in.Options.FlowAutoAdapt, in.Options.FlowDefaultCurve = nil, &on
 		if edit != nil {

@@ -275,7 +275,8 @@ draws the curve that the daemon serves, with the outdoor temperature of now. The
 2 C and 2 hours: each change of the served limit makes the wall thermostat reread its config and
 answer `5.03` to zone measures for minutes, so a shorter interval costs room control. The interval
 spaces the steps of a curve. A raise after a room stays cold, the return to the manual limit after a
-stale outdoor reading and the first change after a daemon start apply at once.
+stale outdoor reading and the first change after a daemon start apply at once. After a start, a curve
+circuit keeps its served limit until the first outdoor push arrives or the outdoor max age passes.
 
 A room screen judges the air comfort from the temperature and the humidity of the room. The ranges are
 the heating-season values of EN 16798-1 category II: 20 to 24 C and 30 to 60 % humidity. From 70 % the

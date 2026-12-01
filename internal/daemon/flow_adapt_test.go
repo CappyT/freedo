@@ -64,6 +64,7 @@ func newAdaptRig(t *testing.T, store *stateStore, edit func(*tado.Install)) *ada
 	}
 	d := newDaemon(in, emu, radio.NewMock(nil), true, "mock")
 	d.retryNow = clock.now
+	d.started = clock.now()
 	d.state = store
 	if err := d.restoreFlowAdapt(); err != nil {
 		t.Fatal(err)
