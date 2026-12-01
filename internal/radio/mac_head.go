@@ -29,13 +29,19 @@ type macHead struct {
 // fields (IEEE 802.15.4-2015 section 7.2.1): the sequence number is absent when
 // the version is 2 and bit 8 is set, and the PAN IDs follow the address modes and the
 // PAN ID compression bit (table 7-2 for version 2, intra-PAN for versions 0 and 1).
-// A head with fewer than 2 bytes has no frame control and gives no field.
+// A head with fewer than 2 bytes has no frame control and gives no field. Types 4 to 7 of the
+// frame control (multipurpose, fragment, extended) have another layout: their addresses read as
+// unknown. On a secured frame (bit 3) the bytes from offset secureFrom are ciphertext. An
+// extended source that starts at offset 11, where a Data frame has it, ends in the 3 bytes that
+// every node shares, so the parser gives its first 5 bytes and tado.EUISuffix, as tado.Frame.SrcEUI
+// does. Any other address that reaches the ciphertext reads as unknown.
 func parseMACHead(head []byte) macHead {
 	var h macHead
 	if len(head) < 2 {
 		return h
 	}
 	fcf := uint16(head[0]) | uint16(head[1])<<8
+	secured := fcf&(1<<3) != 0
 	compress := fcf&(1<<6) != 0
 	dstMode := byte(fcf >> 10 & 3)
 	version := byte(fcf >> 12 & 3)
@@ -43,6 +49,9 @@ func parseMACHead(head []byte) macHead {
 	srcMode := byte(fcf >> 14 & 3)
 	h.dst.present = dstMode != 0
 	h.src.present = srcMode != 0
+	if fcf&7 > 3 {
+		return h
+	}
 	var dstPAN, srcPAN bool
 	switch version {
 	case 0, 1:
@@ -87,11 +96,17 @@ func parseMACHead(head []byte) macHead {
 		default:
 			return mode == 0
 		}
-		if len(head) < pos+size {
+		start := pos
+		pos += size
+		if len(head) < pos {
 			return false
 		}
-		a.wire = head[pos : pos+size]
-		pos += size
+		switch {
+		case !secured || pos <= secureFrom:
+			a.wire = head[start:pos]
+		case start == dataSrcAt && size == 8:
+			a.wire = append(append([]byte(nil), head[start:secureFrom]...), tado.EUISuffix...)
+		}
 		return true
 	}
 	if take(&h.dst, dstMode, dstPAN) {
@@ -99,6 +114,14 @@ func parseMACHead(head []byte) macHead {
 	}
 	return h
 }
+
+// secureFrom is the offset of the first ciphertext byte of a secured frame: the header that
+// the CCM* tag covers is 16 bytes long (tado.Frame). dataSrcAt is the offset of the source
+// address of a Data frame with 2 extended addresses and no PAN ID.
+const (
+	secureFrom = 16
+	dataSrcAt  = 11
+)
 
 // macPeer is a node whose address the host knows: the job target and the bridge.
 type macPeer struct {
@@ -119,18 +142,14 @@ func (a macAddr) String() string {
 }
 
 // name returns the name of the peer that has this address. A short address is the first
-// 2 bytes of the EUI of a node and an extended address is 5 bytes of a node
-// plus the 3 bytes that every node shares, which a secured Data frame carries encrypted.
+// 2 bytes of the EUI of a node.
 func (a macAddr) name(peers []macPeer) string {
 	n := len(a.wire)
-	if n == 8 {
-		n = 5
-	}
 	if n == 0 {
 		return ""
 	}
 	for _, p := range peers {
-		if p.name != "" && len(p.eui) >= n && bytes.Equal(p.eui[:n], a.wire[:n]) {
+		if p.name != "" && len(p.eui) >= n && bytes.Equal(p.eui[:n], a.wire) {
 			return p.name
 		}
 	}

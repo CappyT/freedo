@@ -73,7 +73,7 @@ func TestDrainLogsTheAddressesOfAHeadRecord(t *testing.T) {
 		},
 		"data frame of another node": {
 			7, concat([]byte{0x79, 0xec, 0xa8}, testBridge, []byte{1, 2, 3, 4, 5, 6, 7, 8}),
-			"csl ack node=hall: dropped CRC-failed frame len=29 seq=a8 src=0102030405060708 dst=1122334455c51b00 dst_node=bridge rssi=-100.0 lqi=9 freqest=-13 head=79eca8\n",
+			"csl ack node=hall: dropped CRC-failed frame len=29 seq=a8 src=0102030405c51b00 dst=1122334455c51b00 dst_node=bridge rssi=-100.0 lqi=9 freqest=-13 head=79eca8\n",
 		},
 		"damaged header": {
 			7, concat([]byte{0x79, 0xe4, 0xa8}, testBridge),

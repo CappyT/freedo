@@ -2,7 +2,11 @@ package radio
 
 import (
 	"bytes"
+	"encoding/hex"
+	"strings"
 	"testing"
+
+	"freedo/tado"
 )
 
 // Synthetic addresses in air order. Every node ends in the 3 bytes that all nodes share.
@@ -22,11 +26,15 @@ func TestDescribeMACHead(t *testing.T) {
 		want string
 	}{
 		// FCF 0x79ec: Data, secured, AR, PAN ID compression, extended addresses, version 2.
-		// Table 7-2 has no PAN ID here. The last 3 bytes of the source of a secured Data frame
-		// are encrypted, so the node is found by the first 5.
+		// Table 7-2 has no PAN ID here. From offset 16 a secured frame is ciphertext: the last 3
+		// bytes of the source are the shared suffix, which the encrypted payload hides.
 		"data frame to the bridge": {
 			concat([]byte{0x79, 0xec, 0xa8}, testBridge, []byte{0xa1, 0xb2, 0xc3, 0xd4, 0xe5, 0x0d, 0x4e, 0xef}),
-			" seq=a8 src=a1b2c3d4e50d4eef src_node=Camera dst=1122334455c51b00 dst_node=bridge",
+			" seq=a8 src=a1b2c3d4e5c51b00 src_node=Camera dst=1122334455c51b00 dst_node=bridge",
+		},
+		"data frame with a head that ends before the ciphertext": {
+			concat([]byte{0x79, 0xec, 0xa8}, testBridge, []byte{0xa1, 0xb2, 0xc3, 0xd4}),
+			" seq=a8 src=? dst=1122334455c51b00 dst_node=bridge",
 		},
 		"enhanced ack": {
 			concat([]byte{0x42, 0xee, 0x17}, testBridge, testDevice, []byte{0x04, 0x0d}),
@@ -34,7 +42,7 @@ func TestDescribeMACHead(t *testing.T) {
 		},
 		"unknown sender": {
 			concat([]byte{0x79, 0xec, 0x01}, testBridge, []byte{1, 2, 3, 4, 5, 6, 7, 8}),
-			" seq=01 src=0102030405060708 dst=1122334455c51b00 dst_node=bridge",
+			" seq=01 src=0102030405c51b00 dst=1122334455c51b00 dst_node=bridge",
 		},
 		// Version 2, short addresses, compression: the destination PAN ID only.
 		"short addresses of version 2": {
@@ -48,13 +56,27 @@ func TestDescribeMACHead(t *testing.T) {
 		},
 		// Version 2, extended addresses, no compression: the destination PAN ID only.
 		"extended addresses with a PAN ID": {
-			concat([]byte{0x09, 0xec, 0x09, 0x34, 0x12}, testBridge, testDevice),
+			concat([]byte{0x01, 0xec, 0x09, 0x34, 0x12}, testBridge, testDevice),
 			" seq=09 src=a1b2c3d4e5c51b00 src_node=Camera dst=1122334455c51b00 dst_node=bridge",
+		},
+		// The same header on a secured frame puts the source across offset 16.
+		"secured source in the ciphertext": {
+			concat([]byte{0x09, 0xec, 0x09, 0x34, 0x12}, testBridge, testDevice),
+			" seq=09 src=? dst=1122334455c51b00 dst_node=bridge",
 		},
 		// Version 2 with the sequence number suppressed (bit 8).
 		"no sequence number": {
-			concat([]byte{0x69, 0xed}, testBridge, testDevice),
+			concat([]byte{0x41, 0xed}, testBridge, testDevice),
 			" src=a1b2c3d4e5c51b00 src_node=Camera dst=1122334455c51b00 dst_node=bridge",
+		},
+		"secured, no sequence number": {
+			concat([]byte{0x69, 0xed}, testBridge, testDevice),
+			" src=? dst=1122334455c51b00 dst_node=bridge",
+		},
+		// Types 4 to 7 have another frame control layout (multipurpose, fragment, extended).
+		"multipurpose frame type": {
+			concat([]byte{0x7d, 0xec, 0xa8}, testBridge, testDevice),
+			" src=? dst=?",
 		},
 		"only the destination": {
 			concat([]byte{0x69, 0x2c, 0x02}, testBridge),
@@ -91,6 +113,23 @@ func TestDescribeMACHeadNeverReadsPastTheHead(t *testing.T) {
 		full[0], full[1] = byte(fcf), byte(fcf>>8)
 		for n := 0; n <= 25; n++ {
 			describeMACHead(full[:n], nil)
+		}
+	}
+}
+
+// One node gives one src value, whatever the ciphertext of its Data frames holds.
+func TestSecuredSourceIsStable(t *testing.T) {
+	key := bytes.Repeat([]byte{7}, 16)
+	for _, seq := range []byte{1, 2, 3} {
+		plain := append(append([]byte{}, tado.EUISuffix...), 4, seq, 0, 0, 0, 0x50, 0, 0)
+		frame, err := tado.BuildData(key, seq, testBridge, testDevice[:5], plain)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw := frame.Bytes()
+		want := " src=" + hex.EncodeToString(frame.SrcEUI()) + " "
+		if got := describeMACHead(raw[:23], nil); !strings.Contains(got, want) {
+			t.Errorf("seq %d: %q does not hold %q", seq, got, want)
 		}
 	}
 }
