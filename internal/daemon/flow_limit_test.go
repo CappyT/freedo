@@ -93,15 +93,8 @@ func TestFlowCurveFollowsOutdoor(t *testing.T) {
 	served(48, "before any reading")
 	pushOutdoor(t, url, 0) // 53.75 -> 54
 	v := boilerFlow(t, url)
-	if c := v.FlowLimit.Circuits[0]; !c.Curve || c.ComputedC == nil || *c.ComputedC != 54 || c.ServedC != 48 || c.ChangedAt != nil {
-		t.Fatalf("inside the first interval: %+v, want computed 54 and served 48", c)
-	}
-
-	clock.advance(30 * time.Minute)
-	pushOutdoor(t, url, 0)
-	v = boilerFlow(t, url)
-	if c := v.FlowLimit.Circuits[0]; c.ServedC != 54 || c.ChangedAt == nil || c.Fetched {
-		t.Fatalf("after the interval: %+v, want 54 served, changed, not fetched", c)
+	if c := v.FlowLimit.Circuits[0]; !c.Curve || c.ComputedC == nil || *c.ComputedC != 54 || c.ServedC != 54 || c.ChangedAt == nil || c.Fetched {
+		t.Fatalf("first value after the start: %+v, want 54 served at once, changed, not fetched", c)
 	}
 
 	clock.advance(time.Minute)
@@ -145,8 +138,8 @@ func TestFlowCurveFollowsOutdoor(t *testing.T) {
 	}
 }
 
-// TestFlowCurveDefaultTimingHoldsTwoHours: with the default timing a curve moves
-// the served limit after 2 hours, not 30 minutes, and only for a change of 2 C.
+// TestFlowCurveDefaultTimingHoldsTwoHours: with the default timing a curve step
+// after the first value waits 2 hours, not 30 minutes, and needs a change of 2 C.
 func TestFlowCurveDefaultTimingHoldsTwoHours(t *testing.T) {
 	in := windowInstall(t, func(in *tado.Install) {
 		in.Options.FlowCurves = map[int]tado.FlowCurve{1: testCurve}
@@ -156,20 +149,24 @@ func TestFlowCurveDefaultTimingHoldsTwoHours(t *testing.T) {
 	_, url := newWindowDaemon(t, in, clock, nil)
 	served := func() float64 { return boilerFlow(t, url).FlowLimit.Circuits[0].ServedC }
 
-	clock.advance(time.Hour + 59*time.Minute)
 	pushOutdoor(t, url, 0) // 53.75 -> 54
-	if got := served(); got != 48 {
-		t.Fatalf("before 2 hours: served %g, want 48", got)
+	if got := served(); got != 54 {
+		t.Fatalf("first value: served %g, want 54 at once", got)
+	}
+	clock.advance(time.Hour + 59*time.Minute)
+	pushOutdoor(t, url, 3) // 50
+	if got := served(); got != 54 {
+		t.Fatalf("before 2 hours: served %g, want 54", got)
 	}
 	clock.advance(time.Minute)
-	pushOutdoor(t, url, 0)
-	if got := served(); got != 54 {
-		t.Fatalf("after 2 hours: served %g, want 54", got)
+	pushOutdoor(t, url, 3)
+	if got := served(); got != 50 {
+		t.Fatalf("after 2 hours: served %g, want 50", got)
 	}
 	clock.advance(2 * time.Hour)
-	pushOutdoor(t, url, 1) // 52.5 -> 53, 1 C from 54
-	if got := served(); got != 54 {
-		t.Fatalf("a 1 C change: served %g, want 54", got)
+	pushOutdoor(t, url, 2) // 51.25 -> 51, 1.25 C from 50
+	if got := served(); got != 50 {
+		t.Fatalf("a change under 2 C: served %g, want 50", got)
 	}
 }
 

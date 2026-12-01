@@ -38,8 +38,8 @@ func (r *adaptRig) circuit() map[string]any {
 }
 
 // TestFlowDefaultCurveFollowsOutdoor: the circuit is served the manual limit
-// minus the reduction of the outdoor temperature, after the minimum interval
-// and never above the manual limit.
+// minus the reduction of the outdoor temperature, at once for the first value
+// after the start, and never above the manual limit.
 func TestFlowDefaultCurveFollowsOutdoor(t *testing.T) {
 	for _, tc := range []struct {
 		outdoor   float64
@@ -55,10 +55,6 @@ func TestFlowDefaultCurveFollowsOutdoor(t *testing.T) {
 	} {
 		r := newDefaultCurveRig(t, nil)
 		r.outdoor(tc.outdoor)
-		r.run(25*time.Minute, nil)
-		if c := r.circuit(); c["computedC"] != int(tc.served) || c["servedC"] != float64(56) || len(r.writes) != 0 {
-			t.Errorf("outdoor %g, inside the interval: %v, writes %v, want computed %g and 56 served", tc.outdoor, c, r.writes, tc.served)
-		}
 		r.run(5*time.Minute, nil)
 		c := r.circuit()
 		if c["servedC"] != tc.served || c["computedC"] != int(tc.served) || c["defaultCurve"] != true || c["curve"] != false || c["reductionC"] != tc.reduction {
@@ -276,9 +272,9 @@ func TestFlowDefaultCurveAPI(t *testing.T) {
 	if code := postJSON(t, http.MethodPost, a.base+"/api/outdoor", map[string]any{"tempC": 10}, &body); code != http.StatusOK {
 		t.Fatalf("POST /api/outdoor: %d %v", code, body)
 	}
-	// The daemon has just started, so the minimum interval keeps the served value.
-	if c := circuit(); c["defaultCurve"] != true || c["curve"] != false || c["reductionC"] != float64(7) || c["computedC"] != float64(49) || c["servedC"] != float64(56) {
-		t.Errorf("on: %v, want a reduction of 7, 49 computed and the manual 56 served", c)
+	// The first value after the start does not wait for the minimum interval.
+	if c := circuit(); c["defaultCurve"] != true || c["curve"] != false || c["reductionC"] != float64(7) || c["computedC"] != float64(49) || c["servedC"] != float64(49) {
+		t.Errorf("on: %v, want a reduction of 7 and 49 computed and served", c)
 	}
 	var refused map[string]any
 	if code := postJSON(t, http.MethodPost, a.base+"/api/boiler/flow", map[string]any{"tempC": 50}, &refused); code != http.StatusConflict {

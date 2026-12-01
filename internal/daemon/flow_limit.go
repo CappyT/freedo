@@ -10,6 +10,8 @@ package daemon
 // With options.flow_auto_adapt the room feedback trims that limit, see
 // flow_adapt.go. The thermostat applies a new value only by re-opening its
 // OpenTherm session, so a change needs a minimum step and a minimum interval.
+// Each change also moves the ETag of the thermostat config: the thermostat then
+// rereads all of it, which costs minutes of 5.03 on zone measures.
 // The step is measured on the value before its rounding to whole degrees, so a
 // reading near a rounding boundary does not move the served limit.
 
@@ -120,8 +122,9 @@ func (d *daemon) flowWantedExact(o tado.Options, id int, now time.Time) (exact f
 // tickFlowLimits serves the target of each managed circuit, rounded to whole
 // degrees, when the target before the rounding differs from the served value
 // by the hysteresis and the last change is older than the minimum interval.
-// The engine start opens the interval, so a restart does not change a value at
-// once. It reports whether a served value changed.
+// Three cases pass the interval: a raise of the adaptation, the fall back to
+// the manual limit when the outdoor reading is stale, and the first change
+// after the engine starts. It reports whether a served value changed.
 func (d *daemon) tickFlowLimits(e *tado.EmuState) bool {
 	inst := d.inst.Load()
 	if inst == nil {
@@ -131,8 +134,9 @@ func (d *daemon) tickFlowLimits(e *tado.EmuState) bool {
 	changed := false
 	for i := range inst.Circuits {
 		c := &inst.Circuits[i]
+		raised := false
 		if inst.Options.FlowAutoAdaptEnabled() {
-			d.adaptFlow(e, inst, c.ID, now)
+			raised = d.adaptFlow(e, inst, c.ID, now)
 		}
 		exact, trimmed, ok := d.flowWantedExact(inst.Options, c.ID, now)
 		if !ok {
@@ -158,11 +162,12 @@ func (d *daemon) tickFlowLimits(e *tado.EmuState) bool {
 			d.flowTrimmed[c.ID] = trimmed
 			continue
 		}
-		last, ok := d.flowChanged[c.ID]
-		if !ok {
-			last = d.flowEpoch
-		}
-		if now.Sub(last) < inst.Options.FlowMinInterval() {
+		// The interval spaces the steps of a curve. A room that stays cold, a
+		// stale outdoor reading and the first value after a start do not wait.
+		last, changedBefore := d.flowChanged[c.ID]
+		_, curved := inst.Options.EnabledFlowCurve(c.ID)
+		stale := (curved || flowDefaultCurve(inst.Options, c.ID)) && d.freshOutdoor(inst.Options, now) == nil
+		if changedBefore && !raised && !stale && now.Sub(last) < inst.Options.FlowMinInterval() {
 			continue
 		}
 		src, err := inst.Resolve(c.HeatSource)

@@ -20,7 +20,7 @@ package daemon
 // 044c) are reported as changes and read 0 when a call ends, so they decide
 // nothing. A stale zone report or a zone with no target blocks the lowering
 // and never raises. The writes go through tickFlowLimits: its hysteresis and
-// minimum interval bound the rate. The limit is tag 2040, the OpenTherm
+// minimum interval bound the rate of the lowering. A raise skips the interval. The limit is tag 2040, the OpenTherm
 // MaxTSet of central heating; hot water has its own TdhwSet write.
 
 import (
@@ -105,7 +105,8 @@ func (d *daemon) zoneTargetC(e *tado.EmuState, z *tado.Zone) (float64, bool) {
 }
 
 // adaptFlow runs the room feedback of circuit id and moves its adapted limit.
-func (d *daemon) adaptFlow(e *tado.EmuState, inst *tado.Install, id int, now time.Time) {
+// It reports whether this call raised the limit.
+func (d *daemon) adaptFlow(e *tado.EmuState, inst *tado.Install, id int, now time.Time) (raised bool) {
 	o := inst.Options
 	ceiling := d.flowCeiling(o, id, now)
 	a := d.flowAdapt[id]
@@ -120,7 +121,7 @@ func (d *daemon) adaptFlow(e *tado.EmuState, inst *tado.Install, id int, now tim
 	}
 	dt := now.Sub(a.evalAt)
 	if dt < flowAdaptEvery && !a.evalAt.IsZero() {
-		return
+		return false
 	}
 	a.evalAt = now
 	if dt > flowAdaptMaxStep {
@@ -180,6 +181,7 @@ func (d *daemon) adaptFlow(e *tado.EmuState, inst *tado.Install, id int, now tim
 		a.shortAt = now
 		if next := min(eff+flowAdaptRaiseStepC, ceiling); next > eff {
 			d.moveFlowAdapt(id, a, eff, next, adaptShort, now)
+			raised = true
 		} else {
 			clear(a.rooms)
 		}
@@ -187,6 +189,7 @@ func (d *daemon) adaptFlow(e *tado.EmuState, inst *tado.Install, id int, now tim
 	case now.Sub(quiet) >= flowAdaptLowerAfter && a.heated >= flowAdaptMinHeated:
 		d.moveFlowAdapt(id, a, eff, max(eff-flowAdaptLowerStepC, flowAdaptFloorC), adaptSatisfied, now)
 	}
+	return raised
 }
 
 // moveFlowAdapt sets the adapted limit of circuit id and starts its evidence

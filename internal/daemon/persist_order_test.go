@@ -238,7 +238,7 @@ func TestFailedSaveLeavesEngineUnchanged(t *testing.T) {
 		clock.advance(30 * time.Minute)
 		failWrites(t, store, "meta", "save_seq")
 		var out map[string]any
-		if code := postJSON(t, http.MethodPost, url+"/api/outdoor", map[string]any{"tempC": 0}, &out); code != http.StatusInternalServerError {
+		if code := postJSON(t, http.MethodPost, url+"/api/outdoor", map[string]any{"tempC": 3}, &out); code != http.StatusInternalServerError {
 			t.Errorf("POST /api/outdoor: code=%d %v, want 500", code, out)
 		}
 	})

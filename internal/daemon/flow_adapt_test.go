@@ -68,7 +68,6 @@ func newAdaptRig(t *testing.T, store *stateStore, edit func(*tado.Install)) *ada
 	if err := d.restoreFlowAdapt(); err != nil {
 		t.Fatal(err)
 	}
-	d.flowEpoch = clock.now()
 	r := &adaptRig{t: t, d: d, in: in, clock: clock}
 	r.served, _, _ = emu.ServedFlow(1)
 	return r
@@ -319,26 +318,22 @@ func TestFlowAdaptOneShortRoomStopsTheLowering(t *testing.T) {
 	r.wantAdapted("the room back at its target", 54, 54)
 }
 
-// TestFlowAdaptWritesFollowTheMinimumInterval: the adapted limit moves every
-// hour under a shortage, and the thermostat is served one write per interval.
+// TestFlowAdaptWritesFollowTheMinimumInterval: the adapted limit lowers every
+// 12 hours, and the thermostat is served one write per interval.
 func TestFlowAdaptWritesFollowTheMinimumInterval(t *testing.T) {
 	r := newAdaptRig(t, nil, func(in *tado.Install) {
-		sec := 2 * 60 * 60
+		sec := 20 * 60 * 60
 		in.Options.FlowMinIntervalSec = &sec
 	})
 	r.target(adaptValve3, 3, 21)
-	r.startAt(40)
-	r.run(10*time.Hour, func(time.Duration) { r.report(adaptValve3, 3, 19, 100) })
+	r.satisfied(60 * time.Hour)
 	if len(r.writes) < 2 {
 		t.Fatalf("writes %v, want several", r.writes)
 	}
 	for i := 1; i < len(r.writes); i++ {
-		if gap := r.writes[i].at.Sub(r.writes[i-1].at); gap < 2*time.Hour {
-			t.Errorf("writes %d and %d are %s apart, want 2 hours or more", i-1, i, gap)
+		if gap := r.writes[i].at.Sub(r.writes[i-1].at); gap < 20*time.Hour {
+			t.Errorf("writes %d and %d are %s apart, want 20 hours or more", i-1, i, gap)
 		}
-	}
-	if r.served != 56 {
-		t.Errorf("served %g, want 56", r.served)
 	}
 }
 
@@ -404,7 +399,6 @@ func TestFlowAdaptSurvivesRestart(t *testing.T) {
 
 	again := newAdaptRig(t, newTestStore(t, path), nil)
 	again.clock.advance(r.clock.now().Sub(windowStart))
-	again.d.flowEpoch = again.clock.now()
 	again.target(adaptValve3, 3, 21)
 	again.wantAdapted("restored", 52, 52)
 	if a := again.d.flowAdapt[1]; !a.at.Equal(movedAt) || a.reason != adaptSatisfied {

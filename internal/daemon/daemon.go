@@ -237,14 +237,12 @@ type daemon struct {
 	// warm_state.go. It belongs to the engine goroutine.
 	warmSaved time.Time
 	// outdoor is the last outdoor temperature pushed, flowChanged when a curve
-	// or the adaptation last changed each circuit's flow limit, flowEpoch the
-	// engine start, flowAdapt the adaptation of each circuit and flowTrimmed
-	// whether the last served value of each circuit was a cut of the
-	// adaptation. All five belong to the engine goroutine; see flow_limit.go
-	// and flow_adapt.go.
+	// or the adaptation last changed each circuit's flow limit since the engine
+	// start, flowAdapt the adaptation of each circuit and flowTrimmed whether
+	// the last served value of each circuit was a cut of the adaptation. All
+	// four belong to the engine goroutine; see flow_limit.go and flow_adapt.go.
 	outdoor     *outdoorReading
 	flowChanged map[int]time.Time
-	flowEpoch   time.Time
 	flowAdapt   map[int]*flowAdapt
 	flowTrimmed map[int]bool
 	// thermal holds the heat-up model of each zone, heating the episode each
@@ -501,7 +499,6 @@ func (d *daemon) run(ctx context.Context) {
 		cslCompletions = radio.CSLCompletions()
 	}
 	d.initLinkMaintenance()
-	d.flowEpoch = d.retryNow()
 	maintenance := time.NewTicker(128 * time.Millisecond)
 	defer maintenance.Stop()
 	// Proxied zone GETs expire on wall time, not on received traffic: the member
