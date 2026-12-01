@@ -3334,16 +3334,6 @@ async def test_comms_warning_binary_sensor(hass, client):
     assert (state.state, state.attributes["warnings"]) == ("off", [])
 
 
-async def test_comms_warning_binary_sensor_shows_stale_boiler_data(hass, client):
-    # The daemon raises boilerDataStale on the heat source thermostat. It is a
-    # warning like the link bits: the sensor is on and no fault or alert follows.
-    client.health_json["devices"][0]["commsWarnings"] = ["boilerDataStale"]
-    entry = await setup_entry(hass, client)
-    state = hass.states.get(entity_id(hass, entry, "binary_sensor", "aaaa_commsWarnings"))
-    assert (state.state, state.attributes["warnings"]) == ("on", ["boilerDataStale"])
-    assert hass.states.get(entity_id(hass, entry, "binary_sensor", "aaaa_fault")).state == "off"
-
-
 async def test_valve_warning_binary_sensor(hass, client):
     # A valve off its radiator reports state code 8: a warning, no fault.
     for dev in client.health_json["devices"]:
@@ -4150,18 +4140,40 @@ async def test_boiler_fault_follows_the_fault(hass, client):
     await refresh(hass, entry)
     assert hass.states.get(fault).state == "off"
     assert hass.states.get(fault).attributes["codes"] == []
+    assert hass.states.get(fault).attributes["diagnostic_code"] == 291
     client.boiler_json.update(Fault=True, FaultCodes=[291, 1110])
     await refresh(hass, entry)
     state = hass.states.get(fault)
     assert state.state == "on"
     assert state.attributes["device_class"] == "problem"
     assert state.attributes["codes"] == [291, 1110]
+    assert state.attributes["diagnostic_code"] == 291
     # A fault the boiler did not name: on, with no code.
     client.boiler_json.update(Fault=True, FaultCodes=[])
     await refresh(hass, entry)
     state = hass.states.get(fault)
     assert state.state == "on"
     assert state.attributes["codes"] == []
+
+
+async def test_boiler_data_stale_is_no_communication_warning(hass, client):
+    # The daemon raises DataStale on /api/boiler: a boiler that does not update
+    # under demand. The Communication warning sensors keep the radio link flags.
+    entry = await setup_entry(hass, client)
+    stale = entity_id(hass, entry, "binary_sensor", "boiler_data_stale")
+    assert er.async_get(hass).async_get(stale).entity_category == "diagnostic"
+    # A daemon that does not send the flag: unknown.
+    assert hass.states.get(stale).state == "unknown"
+    client.boiler_json.update(DataStale=False)
+    await refresh(hass, entry)
+    assert hass.states.get(stale).state == "off"
+    client.boiler_json.update(DataStale=True)
+    await refresh(hass, entry)
+    state = hass.states.get(stale)
+    assert (state.state, state.attributes["device_class"]) == ("on", "problem")
+    warning = entity_id(hass, entry, "binary_sensor", "aaaa_commsWarnings")
+    assert "boilerDataStale" not in hass.states.get(warning).attributes["warnings"]
+    assert hass.states.get(entity_id(hass, entry, "binary_sensor", "aaaa_fault")).state == "off"
 
 
 # --- alert event ---
@@ -4189,7 +4201,7 @@ async def test_alert_event_announces_each_new_alert_once(hass, client):
     assert seen == []
 
     health_device(client, "aaaa").update(deviceWarnings=["notMounted"], offline=True)
-    client.boiler_json.update(Fault=True, FaultCodes=[291])
+    client.boiler_json.update(Fault=True, FaultCodes=[291], DiagnosticCode=291)
     await refresh(hass, entry)
     # The alerts of one poll go out one second apart, so the state of the
     # entity, the time of its last event, changes at each one.
@@ -4199,7 +4211,7 @@ async def test_alert_event_announces_each_new_alert_once(hass, client):
         await hass.async_block_till_done()
     events = [(a["event_type"], a["room"], a["device"], a["details"]) for a in seen]
     assert events == [
-        ("boiler_fault", None, None, ["291"]),
+        ("boiler_fault", None, None, ["291", "diagnostic 291"]),
         ("device_offline", "Living", "Living (VA0000000001)", []),
         ("valve_warning", "Living", "Living (VA0000000001)", ["notMounted"]),
     ]

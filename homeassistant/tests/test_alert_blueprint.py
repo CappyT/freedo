@@ -121,6 +121,11 @@ async def settle(hass, freezer, **elapsed):
         # A device in no room.
         (("device_offline", None, "RU0000000001", []), "Device offline: RU0000000001."),
         (("boiler_fault", None, None, ["291", "1110"]), "Boiler fault: codes 291, 1110."),
+        (
+            ("boiler_fault", None, None, ["291", "diagnostic 77"]),
+            "Boiler fault: codes 291 (diagnostic code 77).",
+        ),
+        (("boiler_fault", None, None, ["diagnostic 77"]), "Boiler fault (diagnostic code 77)."),
     ],
 )
 async def test_each_alert_sends_one_notification(hass, freezer, event, message):

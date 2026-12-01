@@ -15,7 +15,16 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import FreedoConfigEntry, FreedoCoordinator
 from .entity import FreedoEntity
-from .model import KIND_BRIDGE, KIND_VALVE, Zone, boiler_fault, boiler_fault_codes, zone_heating
+from .model import (
+    KIND_BRIDGE,
+    KIND_VALVE,
+    Zone,
+    boiler_data_stale,
+    boiler_diagnostic_code,
+    boiler_fault,
+    boiler_fault_codes,
+    zone_heating,
+)
 
 
 async def async_setup_entry(
@@ -25,7 +34,7 @@ async def async_setup_entry(
 ) -> None:
     coordinator = entry.runtime_data.coordinator
     data = coordinator.data
-    entities: list[BinarySensorEntity] = [BoilerFault(coordinator)]
+    entities: list[BinarySensorEntity] = [BoilerFault(coordinator), BoilerDataStale(coordinator)]
     for zone in data.heating_zones():
         entities.append(ZoneWindow(coordinator, zone))
         entities.append(ZoneHeating(coordinator, zone))
@@ -50,8 +59,9 @@ async def async_setup_entry(
 class BoilerFault(FreedoEntity, BinarySensorEntity):
     """GET /api/boiler Fault: on while the last report of the boiler holds a
     fault, unknown before a report. A fault can come without a code. The
-    attribute codes lists the known ones. The codes are those of the boiler
-    maker: the manual of the boiler gives their meaning."""
+    attribute codes lists the known ones and diagnostic_code is the diagnostic
+    code of the report, None when it holds none. The codes are those of the
+    boiler maker: the manual of the boiler gives their meaning."""
 
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
     _attr_entity_category = EntityCategory.DIAGNOSTIC
@@ -67,7 +77,26 @@ class BoilerFault(FreedoEntity, BinarySensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        return {"codes": boiler_fault_codes(self.coordinator.data) or []}
+        data = self.coordinator.data
+        return {"codes": boiler_fault_codes(data) or [], "diagnostic_code": boiler_diagnostic_code(data)}
+
+
+class BoilerDataStale(FreedoEntity, BinarySensorEntity):
+    """GET /api/boiler DataStale: a circuit demands heat and the boiler data of
+    the heat source did not change for 70 minutes. The boiler is silent or frozen.
+    It is no radio link problem and no fault of a device."""
+
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_translation_key = "boiler_data_stale"
+
+    def __init__(self, coordinator: FreedoCoordinator) -> None:
+        super().__init__(coordinator, "boiler_data_stale")
+        self._attr_device_info = self.hub_device()
+
+    @property
+    def is_on(self) -> bool | None:
+        return boiler_data_stale(self.coordinator.data)
 
 
 class ZoneWindow(FreedoEntity, BinarySensorEntity):

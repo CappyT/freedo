@@ -127,7 +127,8 @@
       "valve_warning": {
         "name": "Alerte de la vanne"
       },
-      "boiler_fault": { "name": "Défaut chaudière" }
+      "boiler_fault": { "name": "Défaut chaudière" },
+      "boiler_data_stale": { "name": "Données chaudière figées" }
     },
     "sensor": {
       "flow_temperature": {

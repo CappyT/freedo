@@ -99,7 +99,7 @@
               "device_fault": "Gerätestörung",
               "valve_warning": "Ventilwarnung",
               "device_offline": "Gerät nicht erreichbar",
-              "boiler_fault": "Kesselstörung"
+              "boiler_fault": "Kesselfehler"
             }
           }
         }
@@ -127,7 +127,8 @@
       "valve_warning": {
         "name": "Ventilwarnung"
       },
-      "boiler_fault": { "name": "Kesselstörung" }
+      "boiler_fault": { "name": "Kesselfehler" },
+      "boiler_data_stale": { "name": "Kesseldaten veraltet" }
     },
     "sensor": {
       "flow_temperature": {

@@ -99,7 +99,7 @@
               "device_fault": "Guasto di un dispositivo",
               "valve_warning": "Avviso valvola",
               "device_offline": "Dispositivo non raggiungibile",
-              "boiler_fault": "Guasto caldaia"
+              "boiler_fault": "Errore caldaia"
             }
           }
         }
@@ -127,7 +127,8 @@
       "valve_warning": {
         "name": "Avviso valvola"
       },
-      "boiler_fault": { "name": "Guasto caldaia" }
+      "boiler_fault": { "name": "Errore caldaia" },
+      "boiler_data_stale": { "name": "Dati caldaia scaduti" }
     },
     "sensor": {
       "flow_temperature": {

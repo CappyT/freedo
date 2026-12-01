@@ -269,15 +269,20 @@ actions:
           It is warmer outside ({{ outside }}{{ state_attr(warm_outdoor_sensor, 'unit_of_measurement') or '' }}) than in {{ ns.rooms | join(', ') }}. The heating is on there and is not needed: switch it off or open a window.
         {% else %}
           {% set event = trigger.to_state.attributes %}
-          {% set ns = namespace(details=[]) %}
+          {% set ns = namespace(details=[], diagnostic='') %}
           {% for detail in event.details or [] %}
-            {% set ns.details = ns.details + [detail_texts.get(detail, detail)] %}
+            {% if detail is string and detail.startswith('diagnostic ') %}
+              {% set ns.diagnostic = detail[11:] %}
+            {% else %}
+              {% set ns.details = ns.details + [detail_texts.get(detail, detail)] %}
+            {% endif %}
           {% endfor %}
           {{ alert_texts.get(event.event_type, event.event_type) }}
           {%- if event.device %}: {{ event.device }}{% endif %}
           {%- if event.room %} in {{ event.room }}{% endif %}
           {%- if ns.details %}{{ ': codes ' if event.event_type == 'boiler_fault' else ' (' }}
-          {{- ns.details | join(', ') }}{{ '' if event.event_type == 'boiler_fault' else ')' }}{% endif %}.
+          {{- ns.details | join(', ') }}{{ '' if event.event_type == 'boiler_fault' else ')' }}{% endif %}
+          {%- if ns.diagnostic %} (diagnostic code {{ ns.diagnostic }}){% endif %}.
         {% endif %}
   - if:
       - condition: template

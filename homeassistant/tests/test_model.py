@@ -887,6 +887,8 @@ def test_device_zones():
         ({}, None),
         ({"Fault": False, "FaultCodes": [], "DiagnosticCode": 291}, None),
         ({"Fault": True, "FaultCodes": [42, 133]}, ["42", "133"]),
+        ({"Fault": True, "FaultCodes": [42], "DiagnosticCode": 291}, ["42", "diagnostic 291"]),
+        ({"Fault": True, "FaultCodes": [], "DiagnosticCode": None}, []),
         ({"Fault": True, "FaultCodes": []}, []),
     ],
 )

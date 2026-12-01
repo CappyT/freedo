@@ -113,7 +113,8 @@
       "fault": { "name": "Fault" },
       "comms_warning": { "name": "Communication warning" },
       "valve_warning": { "name": "Valve warning" },
-      "boiler_fault": { "name": "Boiler fault" }
+      "boiler_fault": { "name": "Boiler fault" },
+      "boiler_data_stale": { "name": "Boiler data not updated" }
     },
     "sensor": {
       "flow_temperature": { "name": "Flow temperature" },

@@ -476,6 +476,20 @@ def boiler_fault_codes(data: FreedoData) -> list[int] | None:
     return [int(code) for code in codes] if isinstance(codes, list) else None
 
 
+def boiler_diagnostic_code(data: FreedoData) -> int | None:
+    """GET /api/boiler DiagnosticCode: the diagnostic code of the last report of
+    the boiler, None when it holds none. It is a number of the boiler maker."""
+    code = data.boiler.get("DiagnosticCode")
+    return code if isinstance(code, int) and not isinstance(code, bool) else None
+
+
+def boiler_data_stale(data: FreedoData) -> bool | None:
+    """GET /api/boiler DataStale: the boiler data does not update while a
+    circuit demands heat. None for a daemon that does not send the flag."""
+    stale = data.boiler.get("DataStale")
+    return stale if isinstance(stale, bool) else None
+
+
 # The alerts the integration announces, in the order of ALERTS.
 ALERT_LOW_BATTERY = "low_battery"
 ALERT_DEVICE_FAULT = "device_fault"
@@ -494,7 +508,8 @@ ALERTS = (
 def active_alerts(data: FreedoData) -> dict[tuple[str, str], dict[str, Any]]:
     """The alerts that hold now, by (alert, short address); the boiler fault
     has no address. Each value names the room and the device, and lists the
-    details: the fault names, the warning names or the boiler codes."""
+    details: the fault names, the warning names or the boiler codes. The
+    diagnostic code of the boiler is the last detail, as "diagnostic <code>"."""
     out: dict[tuple[str, str], dict[str, Any]] = {}
     rooms = device_zones(data)
     for short, dev in data.devices.items():
@@ -516,10 +531,11 @@ def active_alerts(data: FreedoData) -> dict[tuple[str, str], dict[str, Any]]:
             if dev.get(field):
                 out[(alert, short)] = {**where, "details": list(dev.get(details) or []) if details else []}
     if boiler_fault(data):
-        out[(ALERT_BOILER_FAULT, "")] = {
-            "room": None, "device": None,
-            "details": [str(code) for code in boiler_fault_codes(data) or []],
-        }
+        details = [str(code) for code in boiler_fault_codes(data) or []]
+        diagnostic = boiler_diagnostic_code(data)
+        if diagnostic is not None:
+            details.append(f"diagnostic {diagnostic}")
+        out[(ALERT_BOILER_FAULT, "")] = {"room": None, "device": None, "details": details}
     return out
 
 

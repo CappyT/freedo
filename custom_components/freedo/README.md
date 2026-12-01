@@ -62,8 +62,9 @@ The integration and the options of the add-on have English, Italian, German and 
 | binary_sensor Fallback | zone | `/api/health` `zoneFallback` |
 | binary_sensor Low battery, Fault, Communication warning, Connectivity | device | `/api/health` `devices[]` (`commsWarnings`) |
 | binary_sensor Valve warning | valve | `/api/health` `devices[]` `deviceWarnings` |
-| binary_sensor Boiler fault | hub | `/api/boiler` `Fault`, `FaultCodes` |
-| event Alert | hub | `/api/health` `devices[]` `lowBattery`, `fault`, `deviceWarnings`, `offline`, `/api/boiler` `Fault`, `FaultCodes` |
+| binary_sensor Boiler fault | hub | `/api/boiler` `Fault`, `FaultCodes`, `DiagnosticCode` |
+| binary_sensor Boiler data not updated | hub | `/api/boiler` `DataStale` |
+| event Alert | hub | `/api/health` `devices[]` `lowBattery`, `fault`, `deviceWarnings`, `offline`, `/api/boiler` `Fault`, `FaultCodes`, `DiagnosticCode` |
 | sensor Battery, Battery voltage | device | `/api/nodes` `BatteryPct`, `/api/health` `batteryMV` |
 | sensor Firmware version, Temperature, Humidity | device | `/api/nodes` `Telemetry` `fw_run_version`, `TempC`, `HumidityPct` |
 | sensor Heating demand | heating zone | `/api/zones` `demand` `DemandPct` |
@@ -307,11 +308,9 @@ hub, so both do not record the same reading.
   `GET /api/zones`.
 - Binary sensor Communication warning is on while the device shows a radio link
   warning. The attribute `warnings` lists them: `noNeighbour` and
-  `noConfigAnswer`, the link bits of the fault word, and `boilerDataStale` on
-  the heat source thermostat, which the daemon raises when the boiler data has
-  not updated for 70 minutes. They clear when the link or the data recovers and
-  are not a Fault. A daemon that sends no
-  `commsWarnings` gets no sensor.
+  `noConfigAnswer`, the link bits of the fault word. They clear when the link
+  recovers and are not a Fault. A daemon that sends no `commsWarnings` gets no
+  sensor.
 - Binary sensor Fault is on while the device reports a fault. The attribute
   `faults` lists the names the daemon gives, for example `stall`, and
   `fault_word` holds the raw word. `docs/API.md` lists the names.
@@ -491,12 +490,20 @@ the devices with their kind, label and serial.
 - Binary sensor Boiler fault is on while the last report of the boiler holds a
   fault (`Fault` of `GET /api/boiler`), and unknown before a report. A fault can
   come without a code. The attribute `codes` lists the known codes
-  (`FaultCodes`). They are the codes of the boiler maker: the manual of the
-  boiler gives their meaning, and freedo gives none.
+  (`FaultCodes`) and the attribute `diagnostic_code` holds the diagnostic code
+  of the report (`DiagnosticCode`, none when the report holds none). They are
+  the codes of the boiler maker: the manual of the boiler gives their meaning,
+  and freedo gives none.
+- Binary sensor Boiler data not updated is on while a circuit demands heat and
+  the boiler data did not change for 70 minutes (`DataStale` of
+  `GET /api/boiler`). The boiler is silent or frozen: check the boiler. It is
+  unknown for a daemon that does not send the flag. It is no radio link
+  problem: the Communication warning sensors do not show it.
 - Event Alert, on the hub device, raises one event when an alert starts:
   `low_battery`, `device_fault`, `valve_warning`, `device_offline` or
   `boiler_fault`. The event attributes are `room`, `device` and `details` (the
-  fault names, the warning names or the boiler codes).
+  fault names, the warning names or the boiler codes, the last one as
+  `diagnostic <code>` when the report holds a diagnostic code).
 - The alerts that hold when the integration starts raise no event, and an alert
   raises no second event while it holds. So a restart or a reload repeats
   nothing. The alerts of one poll go out one second apart, because a trigger on
