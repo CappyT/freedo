@@ -37,26 +37,25 @@ func roomSetpointErr(name string, c float64) error {
 	return nil
 }
 
-// errNoZoneWriter marks a zone that elects no demand reporter and has several
-// members: no one member is the writer.
-var errNoZoneWriter = errors.New("zone elects no demand reporter")
+// errNoZoneWriter marks a zone that elects no device and has several members:
+// the coordinator owns it, so no one member is the writer.
+var errNoZoneWriter = errors.New("zone elects no device")
 
 // zoneWriter returns the member the coordinator writes a zone command to: the
-// wall thermostat of the hot-water zone, else the demand reporter, else the
-// only member of the zone.
+// wall thermostat of the hot-water zone, else the elected device (the declared
+// reporter or the default election), else the only member of the zone.
 func zoneWriter(inst *tado.Install, z *tado.Zone) (*tado.Device, error) {
 	if z.Kind == tado.ZoneHotWater {
 		return inst.HotWaterTarget()
 	}
-	dev, err := inst.DemandReporter(z.Number)
+	dev, err := inst.ElectedDevice(z.Number)
 	if err != nil {
 		members, merr := inst.ZoneMembers(z.Number)
 		if merr != nil {
 			return nil, merr
 		}
 		if len(members) != 1 {
-			return nil, fmt.Errorf("zone %d has %d members and %w: "+
-				"declare its reporter, the member the coordinator writes the zone to", z.Number, len(members), errNoZoneWriter)
+			return nil, fmt.Errorf("zone %d has %d members and %w", z.Number, len(members), errNoZoneWriter)
 		}
 		dev = members[0]
 	}

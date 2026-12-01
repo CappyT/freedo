@@ -737,9 +737,10 @@ func TestWindowWriterOfflineWritesEveryMember(t *testing.T) {
 	wantNoWrites(t, "the close on the relayed member", d, b)
 }
 
-// TestWindowNoWriterWritesEveryMember: a zone of two members that elects no
-// demand reporter has no writer, so every member takes the window write.
-func TestWindowNoWriterWritesEveryMember(t *testing.T) {
+// TestWindowNoDeclaredReporterWritesTheDefaultElected: a zone of two members
+// that declares no demand reporter writes the window to its default elected
+// device alone.
+func TestWindowNoDeclaredReporterWritesTheDefaultElected(t *testing.T) {
 	in := windowInstall(t, func(in *tado.Install) {
 		for i := range in.Zones {
 			if in.Zones[i].Number == 5 {
@@ -749,14 +750,15 @@ func TestWindowNoWriterWritesEveryMember(t *testing.T) {
 	})
 	clock := newTestClock(windowStart)
 	d, url := newWindowDaemon(t, in, clock, nil)
-	a, b := wireOf(t, in, "VA1000000006"), wireOf(t, in, "VA1000000001")
+	elected, other := wireOf(t, in, "VA1000000001"), wireOf(t, in, "VA1000000006")
 	seedBlock(t, d, in, "VA1000000006", 5)
 	seedBlock(t, d, in, "VA1000000001", 5)
 
 	if _, code := postWindow(t, url, 5, true); code != http.StatusOK {
 		t.Fatalf("open: code=%d", code)
 	}
-	wantWindowWrites(t, "the open with no writer", d, in, "01", a, b)
+	wantWindowWrites(t, "the open with no declared reporter", d, in, "01", elected)
+	wantNoWrites(t, "the open on the other member", d, other)
 }
 
 // TestWindowGivesUpAndConverges: a member that never becomes writable is

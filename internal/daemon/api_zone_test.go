@@ -189,10 +189,11 @@ func TestZoneRoutesRejectBadRequests(t *testing.T) {
 	}
 }
 
-// TestZoneWithoutReporterWritesEveryMember: a zone of two members that elects
-// no demand reporter has no writer, so its commands go to both members, as the
-// engine's write targets do, and to no one else.
-func TestZoneWithoutReporterWritesEveryMember(t *testing.T) {
+// TestZoneWithoutReporterWritesTheDefaultElected: a zone of two members that
+// declares no demand reporter still has an elected device, the first member. Its
+// commands go to that device alone, as with a declared reporter, and the other
+// member takes the block from the relayed echo.
+func TestZoneWithoutReporterWritesTheDefaultElected(t *testing.T) {
 	in := windowInstall(t, func(in *tado.Install) {
 		for i := range in.Zones {
 			if in.Zones[i].Number == 5 {
@@ -201,26 +202,47 @@ func TestZoneWithoutReporterWritesEveryMember(t *testing.T) {
 		}
 	})
 	d, url := newWindowDaemon(t, in, newTestClock(windowStart), nil)
+	if _, writer := zoneTargetOf(t, url, 5); writer != wireShort(t, in, "VA1000000001") {
+		t.Fatalf("zone 5 writer = %q, want the default elected VA1000000001", writer)
+	}
+	body, code := postZone(t, url, 5, "setpoint", map[string]any{"setpointC": 21.5})
+	if code != http.StatusOK || body["queued"] != true || body["pending"] != float64(1) {
+		t.Fatalf("setpoint: code=%d body=%v, want 200 with one write queued", code, body)
+	}
+	if target, _ := body["target"].(string); !strings.Contains(target, "VA1000000001") || strings.Contains(target, "VA1000000006") {
+		t.Errorf("target = %q, want the default elected device alone", body["target"])
+	}
+	wantNoWrites(t, "a setpoint on the other member", d, wireOf(t, in, "VA1000000006"))
+	wantTags(t, "VA1000000001 setpoint", deliver(t, d, in, wireOf(t, in, "VA1000000001")),
+		map[string]string{"6240": "02", "6260": "01", "6280": "0866"})
+	wantNoWrites(t, "a setpoint on another zone", d, wireOf(t, in, "VA1000000004"))
+
+	for _, verb := range []string{"auto", "off"} {
+		if body, code := postZone(t, url, 5, verb, map[string]any{}); code != http.StatusOK || body["pending"] != float64(1) {
+			t.Errorf("%s: code=%d body=%v, want 200 with one write queued", verb, code, body)
+		}
+	}
+}
+
+// TestZoneCoordinatorOwnedWithoutReporterWritesEveryMember: a zone that the
+// coordinator owns elects no device, so with several members its commands go to
+// each of them.
+func TestZoneCoordinatorOwnedWithoutReporterWritesEveryMember(t *testing.T) {
+	in := windowInstall(t, func(in *tado.Install) {
+		for i := range in.Zones {
+			if in.Zones[i].Number == 5 {
+				in.Zones[i].Reporter = nil
+			}
+		}
+		in.Options.ZoneOwners = map[int]string{5: tado.ZoneOwnerCoordinator}
+	})
+	_, url := newWindowDaemon(t, in, newTestClock(windowStart), nil)
 	if _, writer := zoneTargetOf(t, url, 5); writer != "" {
 		t.Fatalf("zone 5 writer = %q, want none", writer)
 	}
 	body, code := postZone(t, url, 5, "setpoint", map[string]any{"setpointC": 21.5})
 	if code != http.StatusOK || body["queued"] != true || body["pending"] != float64(2) {
 		t.Fatalf("setpoint: code=%d body=%v, want 200 with a write queued to each member", code, body)
-	}
-	if target, _ := body["target"].(string); !strings.Contains(target, "VA1000000001") || !strings.Contains(target, "VA1000000006") {
-		t.Errorf("target = %q, want both members", body["target"])
-	}
-	for _, member := range []string{"VA1000000001", "VA1000000006"} {
-		wantTags(t, member+" setpoint", deliver(t, d, in, wireOf(t, in, member)),
-			map[string]string{"6240": "02", "6260": "01", "6280": "0866"})
-	}
-	wantNoWrites(t, "a setpoint on another zone", d, wireOf(t, in, "VA1000000004"))
-
-	for _, verb := range []string{"auto", "off"} {
-		if body, code := postZone(t, url, 5, verb, map[string]any{}); code != http.StatusOK || body["pending"] != float64(2) {
-			t.Errorf("%s: code=%d body=%v, want 200 with a write queued to each member", verb, code, body)
-		}
 	}
 }
 
