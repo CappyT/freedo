@@ -393,3 +393,35 @@ pre-release has its notes here.
   ([#35](https://github.com/CappyT/freedo/pull/35), thanks @GrayTheZebra).
 - Dashboard: a schedule block stays in place while its time is typed
   ([#36](https://github.com/CappyT/freedo/pull/36), thanks @aavdiere).
+
+## 0.12.0-beta.12
+
+- Zones: in a room with several devices, only the zone owner gives the room temperature and the
+  demand, as in the device firmware. A room owned by a device always has one elected device: the
+  declared demand reporter, else the declared measuring device, else a wireless sensor, else the
+  wall thermostat, else the first member. The dashboard shows when the device was chosen by default
+  ([#45](https://github.com/CappyT/freedo/issues/45)).
+- Zones: a late report of a replaced zone block from a member that has not taken the newest block
+  no longer undoes a dashboard write, for up to 8 minutes; the member gets the newest block again
+  ([#44](https://github.com/CappyT/freedo/issues/44)).
+- Wall thermostat: `PUT /api/install/devices/{ref}/interface_module` and a dashboard form set the
+  interface module id of a thermostat that lost it. A thermostat with no known id keeps its stored
+  id: freedo no longer sends it a configuration without the id
+  ([#37](https://github.com/CappyT/freedo/issues/37)).
+- Boiler: a boiler fault shows as "Boiler fault" with its code on the home page, the boiler page and
+  in Home Assistant, not as a communication warning. A new "Boiler data not updated" warning shows
+  when the boiler values stop changing while the rooms ask for heat.
+- Boiler: the flow limit changes at most every 2 hours and by at least 2 C, so the wall thermostat
+  reads its configuration again less often. Installations with values set by hand keep them.
+- Wireless temperature sensor SU02 ([#47](https://github.com/CappyT/freedo/pull/47), thanks @crbain).
+- Without a boiler connection, the dashboard hides the heating circuits and the boiler links
+  ([#34](https://github.com/CappyT/freedo/issues/34)).
+- Dashboard: a saved order for the room tiles ([#43](https://github.com/CappyT/freedo/pull/43),
+  thanks @XrobproX), and a +/- button for the fields that take negative values
+  ([#49](https://github.com/CappyT/freedo/issues/49)).
+- Radio: a zone measure that the thermostat refused for a moment is sent again with a new id, not
+  lost. The log lines show the message id and the source of each answer.
+- Bridge firmware (optional, still `v2.11`): with the new option `radio_diagnostics` the log shows
+  the bad radio frames around each transmission, for link problems
+  ([#50](https://github.com/CappyT/freedo/issues/50)). A bridge with the beta.11 firmware works as
+  before.
