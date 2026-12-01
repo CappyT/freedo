@@ -85,10 +85,22 @@ func TestHealthRaisesBoilerFaultOnTheHeatSource(t *testing.T) {
 	}
 }
 
-// staleHealthOf reads the communication warnings of the wall thermostat.
+// staleHealthOf reads DataStale of GET /api/boiler.
 func staleHealthOf(t *testing.T, url string) bool {
 	t.Helper()
-	return slices.Contains(alertHealthOf(t, url).device(t, moduleThermostat).CommsWarnings, tado.WarnBoilerDataStale)
+	var b struct {
+		DataStale bool `json:"DataStale"`
+	}
+	if code := getBounded(t, url+"/api/boiler", &b); code != 200 {
+		t.Fatalf("GET /api/boiler: status %d", code)
+	}
+	return b.DataStale
+}
+
+// demandPut feeds the circuit activity report of circuit id with the demand.
+func demandPut(t *testing.T, d *daemon, in *tado.Install, mid uint16, id string, pct byte) {
+	t.Helper()
+	thermostatPut(t, d, in, mid, []string{"c", id, "act"}, tado.TLV{Tag: "4080", Val: []byte{pct}})
 }
 
 // stay advances the clock in 10 minute steps up to total and keeps the
@@ -107,14 +119,16 @@ func monReport(t *testing.T, d *daemon, in *tado.Install, mid uint16, modulation
 	thermostatPut(t, d, in, mid, []string{"hvac", "mon"}, tado.TLV{Tag: "0452", Val: []byte{0, modulationPct}})
 }
 
-// TestHealthWarnsWhenNoBoilerReportArrives: the warning rises 70 minutes after
-// the last hvac/mon report and clears with the next one.
+// TestHealthWarnsWhenNoBoilerReportArrives: while a circuit demands heat, the
+// warning rises 70 minutes after the last hvac/mon report and clears when a
+// report brings a new value.
 func TestHealthWarnsWhenNoBoilerReportArrives(t *testing.T) {
 	clock := newTestClock(windowStart)
 	in := windowInstall(t, nil)
 	d, url := newAlertDaemon(t, in, clock)
 	mid := uint16(0x7300)
 	monReport(t, d, in, 0x7301, 50)
+	demandPut(t, d, in, 0x7302, "1", 100)
 
 	stay(t, d, in, clock, 70*time.Minute, &mid)
 	if staleHealthOf(t, url) {
@@ -122,11 +136,74 @@ func TestHealthWarnsWhenNoBoilerReportArrives(t *testing.T) {
 	}
 	clock.advance(time.Second)
 	if !staleHealthOf(t, url) {
-		t.Fatal("no warning after 70 minutes and one second without an hvac/mon report")
+		t.Fatal("no warning after 70 minutes and one second without an hvac/mon report under demand")
 	}
-	monReport(t, d, in, 0x7302, 50)
+	monReport(t, d, in, 0x7303, 55)
 	if staleHealthOf(t, url) {
-		t.Error("warning still raised after a new hvac/mon report")
+		t.Error("warning still raised after a new hvac/mon report with a new value")
+	}
+}
+
+// An idle plant sends no hvac/mon report between burns, for hours in summer. The
+// silence is no problem while no circuit demands heat.
+func TestHealthRaisesNoStaleWarningForAnIdlePlant(t *testing.T) {
+	clock := newTestClock(windowStart)
+	in := windowInstall(t, nil)
+	d, url := newAlertDaemon(t, in, clock)
+	mid := uint16(0x7340)
+	monReport(t, d, in, 0x7341, 0)
+	demandPut(t, d, in, 0x7342, "1", 0)
+	stay(t, d, in, clock, 8*time.Hour, &mid)
+	if staleHealthOf(t, url) {
+		t.Error("warning for a plant with no demand and no hvac/mon report for 8 hours")
+	}
+}
+
+// The demand clock belongs to a circuit: a report of circuit 2 that drops its
+// demand must not stop the clock of circuit 1.
+func TestHealthKeepsTheDemandClockOfEachCircuit(t *testing.T) {
+	clock := newTestClock(windowStart)
+	in := windowInstall(t, nil)
+	d, url := newAlertDaemon(t, in, clock)
+	mid := uint16(0x7380)
+	monReport(t, d, in, 0x7381, 40)
+	demandPut(t, d, in, 0x7382, "1", 100)
+	// The reports repeat one value, so only the frozen values rule can fire.
+	for i := range 7 {
+		stay(t, d, in, clock, 10*time.Minute, &mid)
+		monReport(t, d, in, 0x7390+uint16(i), 40)
+		if i == 2 {
+			demandPut(t, d, in, 0x7383, "2", 0)
+		}
+	}
+	clock.advance(time.Second)
+	if !staleHealthOf(t, url) {
+		t.Error("no warning 70 minutes after circuit 1 began to demand heat: a report of circuit 2 stopped its clock")
+	}
+	demandPut(t, d, in, 0x7384, "1", 0)
+	if staleHealthOf(t, url) {
+		t.Error("warning still raised after the demand of circuit 1 fell to 0")
+	}
+}
+
+// The warning is not a communication problem: the flags of /api/health and
+// /api/nodes keep the radio link flags only.
+func TestHealthKeepsTheStaleWarningOutOfTheCommunicationWarnings(t *testing.T) {
+	clock := newTestClock(windowStart)
+	in := windowInstall(t, nil)
+	d, url := newAlertDaemon(t, in, clock)
+	mid := uint16(0x73c0)
+	monReport(t, d, in, 0x73c1, 40)
+	demandPut(t, d, in, 0x73c2, "1", 100)
+	stay(t, d, in, clock, 80*time.Minute, &mid)
+	if !staleHealthOf(t, url) {
+		t.Fatal("no stale warning on /api/boiler")
+	}
+	if got := alertHealthOf(t, url).device(t, moduleThermostat).CommsWarnings; len(got) != 0 {
+		t.Errorf("commsWarnings = %v, want none", got)
+	}
+	if alerts := alertHealthOf(t, url).alerts()[moduleThermostat]; slices.Contains(alerts, "boilerDataStale") {
+		t.Errorf("alerts = %v, want no stale entry", alerts)
 	}
 }
 
@@ -203,7 +280,8 @@ func TestHealthCountsFrozenValuesFromTheStartOfTheDemand(t *testing.T) {
 }
 
 // A restart must not count the time the daemon was down: the stored report time
-// is older than 70 minutes at the start.
+// is older than 70 minutes at the start, and the demand clock starts with the
+// first demand report after it.
 func TestHealthCountsBoilerSilenceFromTheStartOfTheDaemon(t *testing.T) {
 	clock := newTestClock(windowStart)
 	in := windowInstall(t, nil)
@@ -219,13 +297,13 @@ func TestHealthCountsBoilerSilenceFromTheStartOfTheDaemon(t *testing.T) {
 		t.Fatalf("restore: %v %v", restored, err)
 	}
 	mid := uint16(0x7700)
-	heardFrom(t, d, in, 0x7701)
+	demandPut(t, d, in, 0x7701, "1", 100)
 	if staleHealthOf(t, url) {
 		t.Fatal("warning at the start with a stored report of 3 hours ago, want the silence counted from the start")
 	}
 	stay(t, d, in, clock, 80*time.Minute, &mid)
 	if !staleHealthOf(t, url) {
-		t.Error("no warning 80 minutes after the start with no new report")
+		t.Error("no warning 80 minutes after the start with a demand and no new report")
 	}
 }
 

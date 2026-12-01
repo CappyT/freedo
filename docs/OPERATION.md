@@ -782,28 +782,29 @@ What the daemon does with a lost reply:
 ## Boiler data not updated
 
 Symptom: the dashboard shows "Boiler data not updated: check the boiler" on the home page and
-on the boiler page. `GET /api/health` lists `boilerDataStale` in `commsWarnings` of the heat
-source thermostat. The Home Assistant sensor Communication warning of that thermostat is on.
+on the boiler page. `GET /api/boiler` has `DataStale` true. The Home Assistant binary sensor
+Boiler data not updated is on. It is a boiler problem, not a radio link problem: the Communication
+warning sensors stay off.
 
-The daemon raises the warning when the plant has a boiler (`no_boiler` is off), the thermostat is
-reachable, and one of these holds for more than 70 minutes:
-
-- No `hvac/mon` report of the thermostat arrived.
-- The `hvac/mon` values did not change while a circuit demanded heat (`4080` above 0).
+The daemon sets `DataStale` when the plant has a boiler (`no_boiler` is off), the heat source
+thermostat is reachable, a circuit demands heat (`4080` above 0), and no `hvac/mon` report
+changed a value for more than 70 minutes since the demand began or the last change. A plant with
+no demand never raises it: an idle plant sends no `hvac/mon` report for hours.
 
 A thermostat that never sent an `hvac/mon` report and has no OpenTherm interface module id
-raises the alert `setInterfaceModule` instead. The daemon counts the time from its own start, so
-a restart does not raise the warning on the age of a stored report.
+raises the alert `setInterfaceModule` instead. Neither clock survives a restart, so the time the
+daemon was down is not counted. After a restart the demand clock starts with the first demand
+report, which the thermostat sends on a change.
 
 Cause: the thermostat keeps the last boiler values when the OpenTherm link to the boiler is
 lost, and it sends them again unchanged. A boiler that is off, in a fault state with no OpenTherm
 fault bit, or disconnected from the thermostat looks the same from the radio side.
 
-Fix: check the boiler display and the OpenTherm cable. The warning clears at the next `hvac/mon`
-report that arrives, or that changes a value while the circuit demands heat. This is a
-warning, not a fault: the daemon does not change its control because of it. The limit of 70
-minutes is two repeats of the 30 minute report of the thermostat and a margin: see
-[the report repeat](PROTOCOL.md#delta-reports).
+Fix: check the boiler display and the OpenTherm cable. The flag clears at the next `hvac/mon`
+report that changes a value, and when the demand falls to 0. This is a warning, not a fault: the
+daemon does not change its control because of it. During a heating day the longest gap between two
+`hvac/mon` reports was 17.5 minutes: see [the report repeat](PROTOCOL.md#delta-reports). The limit
+of 70 minutes allows two missed 30 minute repeats and a margin.
 
 ## Pairing a device
 

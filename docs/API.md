@@ -837,9 +837,8 @@ at least one alarm. `/api/nodes` shows the same data as `LowBattery`, `Fault`, `
   code.
 - `commsWarnings` names the two flags for the radio link: `noNeighbour` (`0x02`, no IPv6
   neighbour) and `noConfigAnswer` (`0x80`, no answer to the `d/config` GET for 90 minutes, or
-  since start). They do not set `fault` and do not appear in `alerts`. The heat source
-  thermostat adds `boilerDataStale` in the cases that [Boiler data not updated](OPERATION.md#boiler-data-not-updated)
-  describes. It is a warning too: it does not set `fault` and does not appear in `alerts`.
+  since start). They do not set `fault` and do not appear in `alerts`. A boiler problem
+  never appears here: see `DataStale` of `GET /api/boiler`.
 - `alerts` lists the heat source thermostat with `boilerFault` while its last `hvac/codes`
   report holds a fault entry, with or without an OEM code. That entry also carries
   `faultCodes` (the OEM fault codes, empty for a fault without a code) and `diagnosticCode`
@@ -847,7 +846,10 @@ at least one alarm. `/api/nodes` shows the same data as `LowBattery`, `Fault`, `
   boiler maker: the freedo daemon gives them no meaning. The next report without a fault
   entry clears the alert. `GET /api/boiler` shows the same values as `Fault`, `FaultCodes`
   and `DiagnosticCode`. The thermostat reports a fault only when the boiler sets the fault
-  bit of its status. A boiler that shows an error without that bit raises no alert.
+  bit of its status. A boiler that shows an error without that bit raises no alert. The
+  daemon does not store the fault state: after a restart the alert is gone until the next
+  `hvac/codes` report. The thermostat repeats a report group about every 30 minutes (inferred,
+  see [Delta reports](PROTOCOL.md#delta-reports)), so the alert can come back that late.
 - `low_battery_cell_mv` is the threshold per cell: 2200 mV for a valve (two cells) and
   3300 mV for the wall thermostat or wireless temperature sensor (three cells). The level is the highest `0162` reading of
   the last three hours. `lowBattery` turns on below the threshold and off above the threshold
@@ -1308,6 +1310,17 @@ the fault state:
   the boiler maker. Code 0 is a valid maker code.
 - `DiagnosticCode` is the OEM diagnostic code (OpenTherm id 115) of the report, `null` when the
   report holds none. A diagnostic code is no fault, also when it is 0.
+- `DataStale` is `true` while a circuit demands heat (`4080` above 0 on `c/<id>/act`) and no
+  `hvac/mon` report changed a value for more than 70 minutes. A silent boiler and a boiler that
+  repeats frozen values read the same. With no demand it is `false`: an idle plant sends no
+  report for hours. It is also `false` with `no_boiler` on, with no heat source, with the heat
+  source thermostat offline, and for a thermostat that sent no `hvac/mon` report and has no
+  interface module id (the alert `setInterfaceModule` covers it). It is a flag of the boiler, not
+  a radio link flag: it does not appear in `commsWarnings` and it raises no alert. Neither clock
+  survives a restart. After a restart the demand clock starts with the first `c/<id>/act` report
+  that carries a demand above 0. The thermostat sends that report on a change, so a demand that
+  holds across the restart arms the rule only at the next change. The daemon then misses a frozen
+  boiler (no false alarm). See [Boiler data not updated](OPERATION.md#boiler-data-not-updated).
 
 A value that the boiler declares unsupported (tag `0481`) is `null` and listed in `Unsupported`.
 

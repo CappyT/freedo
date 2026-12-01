@@ -7,61 +7,70 @@ import (
 )
 
 // BoilerDataStaleAfter is how long the boiler data of the heat source may stay
-// without a new hvac/mon report, or unchanged while a circuit demands heat,
-// before the daemon warns. The thermostat repeats a report group at least every
-// 30 minutes (firmware static analysis, see docs/PROTOCOL.md), so 70 minutes
-// allow two missed repeats and a margin.
+// unchanged while a circuit demands heat before the daemon warns. A plant that
+// heats sends hvac/mon reports at least every 30 minutes (measured: the longest
+// gap of a heating day was 17.5 minutes), so 70 minutes allow two missed repeats
+// and a margin. An idle plant sends none for hours: with no demand, no limit
+// applies.
 const BoilerDataStaleAfter = 70 * time.Minute
-
-// WarnBoilerDataStale is the name of the boiler data warning. It travels in the
-// communication warnings of the heat source device.
-const WarnBoilerDataStale = "boilerDataStale"
 
 func isHVACMon(uri string) bool {
 	path, _, _ := strings.Cut(uri, "?")
 	return normalizeResource(path) == resHVACMon
 }
 
-// noteCircuitDemand starts the demand clock when the circuit demand rises above
-// 0 and stops it when it falls to 0.
-func (ns *NodeState) noteCircuitDemand(prev, val []byte, at time.Time) {
-	switch {
-	case rawInt(val) == 0:
-		ns.demandSince = time.Time{}
-	case rawInt(prev) == 0:
-		ns.demandSince = at
+// noteCircuitDemand starts the demand clock of circuit id when its demand rises
+// above 0 and stops it when it falls to 0. prev is the demand before the report.
+func (e *EmuState) noteCircuitDemand(id, prev int) {
+	rep := e.circuitRep[id]
+	if rep == nil {
+		return
+	}
+	switch now := rawInt(rep.raw["4080"]); {
+	case now == 0:
+		rep.demandSince = time.Time{}
+	case prev == 0:
+		rep.demandSince = e.cfg.Now()
 	}
 }
 
+// demandSince returns when the oldest call for heat of the circuits began, and
+// false while no circuit demands heat.
+func (e *EmuState) demandSince() (time.Time, bool) {
+	var since time.Time
+	for _, rep := range e.circuitRep {
+		if !rep.demandSince.IsZero() && (since.IsZero() || rep.demandSince.Before(since)) {
+			since = rep.demandSince
+		}
+	}
+	return since, !since.IsZero()
+}
+
 // BoilerDataStale reports whether the boiler data of the heat source dev is
-// stale at now. It is stale when no hvac/mon report arrived for
-// BoilerDataStaleAfter, or when none changed a value for that long while the
-// circuit demanded heat. floor is the time the daemon started listening: the
-// silence of a time before it is not counted. A thermostat that never sent an
-// hvac/mon report and has no interface module id drives no boiler bus, and
-// another alert names that cure.
-func (e *EmuState) BoilerDataStale(dev *Device, now, floor time.Time) bool {
+// stale at now: a circuit demands heat and no hvac/mon report changed a value
+// for BoilerDataStaleAfter since the demand began or the last change, whichever
+// is later. A silent boiler and a boiler that repeats frozen values read the
+// same. With no demand the data is never stale: an idle plant is silent. Neither
+// clock survives a restart, so the time the daemon was down is not counted. A
+// thermostat that never sent an hvac/mon report and has no interface module id
+// drives no boiler bus, and another alert names that cure.
+func (e *EmuState) BoilerDataStale(dev *Device, now time.Time) bool {
 	ns := e.nodes[hexEUI(dev.WireEUI())]
 	if ns == nil || ns.hvacMonAt.IsZero() && e.InterfaceModuleState(dev).Module == nil {
 		return false
 	}
-	if now.Sub(latest(floor, ns.hvacMonAt)) > BoilerDataStaleAfter {
-		return true
-	}
-	if ns.demandSince.IsZero() {
+	since, ok := e.demandSince()
+	if !ok {
 		return false
 	}
-	return now.Sub(latest(floor, ns.hvacChangedAt, ns.demandSince)) > BoilerDataStaleAfter
+	return now.Sub(latest(since, ns.hvacChangedAt)) > BoilerDataStaleAfter
 }
 
-func latest(times ...time.Time) time.Time {
-	out := times[0]
-	for _, t := range times[1:] {
-		if t.After(out) {
-			out = t
-		}
+func latest(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
 	}
-	return out
+	return a
 }
 
 // BoilerFaultState is the fault of the last hvac/codes report of a thermostat.

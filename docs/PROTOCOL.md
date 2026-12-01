@@ -1558,8 +1558,12 @@ The thermostat also sends a report group again when a stopwatch expires, with no
 (static analysis of the nRF52 image: the report pump `FUN_0000e6dc` reloads 0x38400 ticks).
 At 128 Hz that is 30 minutes. The tick rate is an inference, and no capture shows the repeat.
 That the stopwatch covers the `hvac/mon` group as well as `hvac/codes` is also an inference.
-If both hold, two `hvac/mon` frames of a healthy plant are at most 30 minutes apart. The
-daemon warns (`boilerDataStale`) after 70 minutes: two missed repeats and a margin.
+If both hold, two `hvac/mon` frames of a healthy plant are at most 30 minutes apart.
+Measured on the owner's plant in winter, with a continuous demand: 140 `hvac/mon` reports
+from 05:07, longest gap 17.5 minutes. There is no measurement for an idle plant: the repeat
+may not cover `hvac/mon`, and an idle boiler may send none for hours. The daemon sets
+`DataStale` only while a circuit demands heat, after 70 minutes without a changed value: two
+missed repeats and a margin.
 
 ### Flow limit
 

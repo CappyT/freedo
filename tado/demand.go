@@ -40,6 +40,9 @@ type demandReport struct {
 	source  string // short address of the device that last published into it
 	updated time.Time
 	ownerAt map[string]time.Time // per owner-fed tag, when the zone owner last sent it
+	// demandSince is when the demand (tag 4080) of a circuit last rose above 0,
+	// zero while it is 0. A zone report leaves it unset.
+	demandSince time.Time
 }
 
 func (r *demandReport) merge(tlvs []TLV, want map[string]bool) bool {
@@ -67,7 +70,12 @@ func (e *EmuState) observeReports(m *CoAPMessage, ns *NodeState) {
 		return
 	}
 	if id, ok := circuitReportPath(m.Path); ok {
+		prev := 0
+		if rep := e.circuitRep[id]; rep != nil {
+			prev = rawInt(rep.raw["4080"])
+		}
 		e.mergeDemand(e.circuitRep, id, tlvs, circuitDemandTags, ns.Short)
+		e.noteCircuitDemand(id, prev)
 	}
 	if id, ok := e.demandZone(m, ns); ok {
 		e.mergeZoneDemand(id, tlvs, ns.Short)

@@ -2578,9 +2578,6 @@ func (d *daemon) deviceHealth(e *tado.EmuState) ([]map[string]any, []map[string]
 		vv := learned[dev.Short()]
 		d.applyAlerts(&vv, dev.Kind, inst.Options, now)
 		isHeat := heat != nil && heat.Ref() == dev.Ref()
-		if isHeat && !inst.Options.NoBoilerSet() && !vv.Offline && e.BoilerDataStale(dev, now, d.started) {
-			vv.CommsWarnings = append(slices.Clone(vv.CommsWarnings), tado.WarnBoilerDataStale)
-		}
 		var lastSeen any
 		if vv.LastSeenUnix != 0 {
 			lastSeen = time.Unix(vv.LastSeenUnix, 0).UTC().Format(time.RFC3339)
@@ -2781,16 +2778,43 @@ func (d *daemon) getNode(w http.ResponseWriter, r *http.Request) {
 	write(w, v, err)
 }
 
-// getBoiler adds the flow limit state and the energy estimate to the boiler view.
+// getBoiler adds the stale data flag, the flow limit state and the energy
+// estimate to the boiler view.
 func (d *daemon) getBoiler(w http.ResponseWriter, r *http.Request) {
 	v, err := d.doReq(r, func(e *tado.EmuState) (any, error) {
+		now := d.retryNow()
 		return struct {
 			tado.BoilerView
+			// DataStale is true while the boiler data of the heat source does not
+			// update under a call for heat (tado.BoilerDataStale).
+			DataStale bool           `json:"DataStale"`
 			FlowLimit map[string]any `json:"flowLimit"`
 			Energy    map[string]any `json:"energy"`
-		}{e.Snapshot().Boiler, d.flowLimitView(e), d.energyView(d.retryNow())}, nil
+		}{e.Snapshot().Boiler, d.boilerDataStale(e, now), d.flowLimitView(e), d.energyView(now)}, nil
 	})
 	write(w, v, err)
+}
+
+// boilerDataStale rates the boiler data of the heat source. A plant with no
+// boiler, with no heat source and one whose thermostat is offline have none to
+// rate: the offline alert names that problem.
+func (d *daemon) boilerDataStale(e *tado.EmuState, now time.Time) bool {
+	inst := d.inst.Load()
+	if inst == nil || inst.Options.NoBoilerSet() {
+		return false
+	}
+	heat, _ := inst.BoilerTarget()
+	if heat == nil {
+		return false
+	}
+	for _, vv := range e.NodeViews() {
+		if vv.Short != heat.Short() {
+			continue
+		}
+		d.applyAlerts(&vv, heat.Kind, inst.Options, now)
+		return !vv.Offline && e.BoilerDataStale(heat, now)
+	}
+	return false
 }
 
 func (d *daemon) getCircuits(w http.ResponseWriter, r *http.Request) {
