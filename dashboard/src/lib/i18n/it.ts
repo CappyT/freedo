@@ -605,6 +605,7 @@ export const it: Record<Key, string> = {
 	'rooms.deleted': 'Stanza eliminata.',
 	'circuits.title': 'Circuiti di riscaldamento',
 	'circuits.note': 'Un circuito collega le stanze a una fonte di calore: il termostato a parete collegato alla caldaia. Una stanza riscaldata richiede un circuito.',
+	'circuits.hidden': 'I circuiti non sono usati: il collegamento alla caldaia è disattivato.',
 	'circuits.noBoiler': 'Nessun collegamento alla caldaia',
 	'circuits.noBoiler.hint': 'Solo valvole e termostati: nessuna stanza ha bisogno di un circuito.',
 	'circuits.noBoiler.saved': 'Opzione caldaia salvata.',

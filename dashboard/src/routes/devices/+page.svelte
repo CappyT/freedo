@@ -24,6 +24,7 @@
 
 	const devices = $derived(buildDevices(data.nodes, data.health, data.models));
 	const loose = $derived(devices.filter((d) => d.zones.length === 0));
+	const noBoiler = $derived(install.info?.no_boiler ?? false);
 	const thermostats = $derived(devices.filter((d) => d.kind === 'thermostat'));
 
 	const sourceOf = (circuit: Circuit) => shortOf(data.health?.devices ?? [], circuit.HeatSource);
@@ -118,44 +119,52 @@
 				{/if}
 			</section>
 
-			<section class="section" aria-labelledby="circuits-title">
-				<header class="section-head">
-					<h2 id="circuits-title">{t('circuits.title')}</h2>
-					<button class="section-link" aria-expanded={adding === 'circuit'} onclick={() => toggle('circuit')}>
-						{adding === 'circuit' ? t('action.close') : t('circuits.add')}
-					</button>
-				</header>
-				<ul class="list">
-					{#each data.circuits as circuit (circuit.ID)}
-						{@const open = openCircuit === circuit.ID}
-						<li>
-							<button class="list-row" aria-expanded={open} onclick={() => (openCircuit = open ? null : circuit.ID)}>
-								<span class="disc"><Icon name="flame" size={18} /></span>
-								<span class="list-main">
-									<span class="list-label">{circuit.Name || t('boiler.circuit', { id: circuit.ID })}</span>
-									<span class="list-sub">{t('circuits.summary', { source: sourceName(circuit), n: roomsOn(circuit) })}</span>
-								</span>
-								<span class="chevron" class:open><Icon name="chevron" size={18} /></span>
-							</button>
-							{#if open}
-								<div class="circuit row fill">
-									<label class="field inline grow">
-										<span>{t('circuits.heatSource')}</span>
-										<select class="input" value={sourceOf(circuit)} onchange={(e) => setHeatSource(circuit, e.currentTarget)}>
-											{#each thermostats as d (d.short)}<option value={d.short}>{d.label}</option>{/each}
-										</select>
-									</label>
-									<button class="btn danger" onclick={() => askDeleteCircuit(circuit)}><Icon name="trash" size={18} />{t('circuits.delete')}</button>
-								</div>
-							{/if}
-						</li>
-					{/each}
-					{#if adding === 'circuit' || data.circuits.length === 0}
-						<li class="add"><CircuitForm /></li>
-					{/if}
-				</ul>
-				<p class="note">{t('circuits.note')}</p>
-			</section>
+			{#if noBoiler}
+				{#if data.circuits.length > 0}
+					<p class="note" data-testid="circuits-hidden">
+						{t('circuits.hidden')} <a href={resolve('/setup')}>{t('setup.title')}</a>
+					</p>
+				{/if}
+			{:else}
+				<section class="section" aria-labelledby="circuits-title">
+					<header class="section-head">
+						<h2 id="circuits-title">{t('circuits.title')}</h2>
+						<button class="section-link" aria-expanded={adding === 'circuit'} onclick={() => toggle('circuit')}>
+							{adding === 'circuit' ? t('action.close') : t('circuits.add')}
+						</button>
+					</header>
+					<ul class="list">
+						{#each data.circuits as circuit (circuit.ID)}
+							{@const open = openCircuit === circuit.ID}
+							<li>
+								<button class="list-row" aria-expanded={open} onclick={() => (openCircuit = open ? null : circuit.ID)}>
+									<span class="disc"><Icon name="flame" size={18} /></span>
+									<span class="list-main">
+										<span class="list-label">{circuit.Name || t('boiler.circuit', { id: circuit.ID })}</span>
+										<span class="list-sub">{t('circuits.summary', { source: sourceName(circuit), n: roomsOn(circuit) })}</span>
+									</span>
+									<span class="chevron" class:open><Icon name="chevron" size={18} /></span>
+								</button>
+								{#if open}
+									<div class="circuit row fill">
+										<label class="field inline grow">
+											<span>{t('circuits.heatSource')}</span>
+											<select class="input" value={sourceOf(circuit)} onchange={(e) => setHeatSource(circuit, e.currentTarget)}>
+												{#each thermostats as d (d.short)}<option value={d.short}>{d.label}</option>{/each}
+											</select>
+										</label>
+										<button class="btn danger" onclick={() => askDeleteCircuit(circuit)}><Icon name="trash" size={18} />{t('circuits.delete')}</button>
+									</div>
+								{/if}
+							</li>
+						{/each}
+						{#if adding === 'circuit' || data.circuits.length === 0}
+							<li class="add"><CircuitForm /></li>
+						{/if}
+					</ul>
+					<p class="note">{t('circuits.note')}</p>
+				</section>
+			{/if}
 		</div>
 
 		{#if (install.info?.warnings.length ?? 0) > 0}

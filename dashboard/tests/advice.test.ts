@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adviceKeys, adviceLink, adviceParams, clockOf, confidenceTone, rangeText, splitRows, type TextContext } from '../src/lib/advice.ts';
+import { adviceKeys, adviceLink, adviceParams, clockOf, confidenceTone, energyBack, rangeText, splitRows, type TextContext } from '../src/lib/advice.ts';
 import type { Advice, AdviceSplit } from '../src/lib/types.ts';
 
 const est = (value: number, low = value, high = value) => ({ value, low, high });
@@ -59,8 +59,22 @@ describe('adviceLink', () => {
 		expect(adviceLink(advice({ kind: 'short_cycle', zones: [] }))).toEqual({ route: '/boiler' });
 	});
 
+	it('sends short cycles home when the plant has no boiler connection', () => {
+		expect(adviceLink(advice({ kind: 'short_cycle', zones: [] }), true)).toEqual({ route: '/' });
+	});
+
 	it('falls back to the home page for a room kind with no room', () => {
 		expect(adviceLink(advice({ kind: 'window', zones: [] }))).toEqual({ route: '/' });
+	});
+});
+
+describe('energyBack', () => {
+	it('goes back to the boiler page with a boiler', () => {
+		expect(energyBack(false)).toEqual({ route: '/boiler', label: 'boiler.title' });
+	});
+
+	it('goes back to the settings without a boiler', () => {
+		expect(energyBack(true)).toEqual({ route: '/settings', label: 'nav.settings' });
 	});
 });
 

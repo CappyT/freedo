@@ -1052,18 +1052,18 @@ try {
 		await tab.evaluate(`/maker/.test(document.querySelector('[data-testid=fault-meaning]')?.textContent ?? '')`),
 		'the boiler page shows the fault codes as numbers and says that it does not know their meaning'
 	);
-	await open('#/', `[...document.querySelectorAll('main .notice')].some((n) => /fault codes: 133, 28/.test(n.textContent))`);
-	check(true, 'a boiler fault shows as a banner on the home page');
+	await open('#/', `/Boiler fault: 133, 28/.test(document.querySelector('[data-testid=boiler-problem]')?.textContent ?? '')`);
+	check(true, 'a boiler fault shows as a problem row on the home page');
 	boilerPatch = { Present: true, Fault: false, FaultCodes: [] };
 	await open('#/boiler', `document.querySelector('[data-testid=fault-state]')?.textContent.trim() === 'None'`);
 	check(
-		!(await tab.evaluate(`[...document.querySelectorAll('main .notice')].some((n) => /fault codes/.test(n.textContent))`)),
-		'a boiler with no fault code shows None and no banner'
+		!(await tab.evaluate(`document.querySelector('[data-testid=boiler-problem]') !== null`)),
+		'a boiler with no fault code shows None and no problem row'
 	);
 	boilerPatch = { Present: true, Fault: true, FaultCodes: [] };
 	await open('#/boiler', `document.querySelector('[data-testid=fault-state]')?.textContent.trim() === 'Fault, no code reported'`);
-	await open('#/', `[...document.querySelectorAll('main .notice')].some((n) => /fault without a code/.test(n.textContent))`);
-	check(true, 'a boiler fault without a code shows its own text on the boiler page and as a banner');
+	await open('#/', `/Boiler fault/.test(document.querySelector('[data-testid=boiler-problem]')?.textContent ?? '')`);
+	check(true, 'a boiler fault without a code shows its own text on the boiler page and as a problem row');
 	await open('#/boiler', `document.querySelectorAll('.hero dl > div').length === 3`);
 	// The readings under the flow temperature sit on the colour of the hero, not on a tile of the page.
 	check(
@@ -1284,6 +1284,22 @@ try {
 	await tab.waitFor(`document.querySelector('details.table-twin tbody tr')`, 4000);
 	check(await tab.evaluate(`document.documentElement.scrollWidth <= window.innerWidth`), 'on a phone the open table of the consumption page keeps the page width');
 	await tab.viewport(1280, 900);
+
+	// A plant without a boiler connection: no circuits section, a note for circuits that remain, and the consumption page goes back to Settings.
+	const setNoBoiler = (value) =>
+		fetch(`${daemon.base}/api/install/boiler`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ no_boiler: value }) });
+	await setNoBoiler(true);
+	await open('#/devices', `document.querySelector('[data-testid=circuits-hidden]') || document.querySelector('[data-room="none"]')`);
+	await sleep(500);
+	check(await tab.evaluate(`!document.querySelector('#circuits-title')`), 'without a boiler connection the devices page has no circuits section');
+	await open('#/boiler/energy', `document.querySelector('details.table-twin')`);
+	check(
+		await tab.evaluate(`document.querySelector('main .section-link').getAttribute('href') === '#/settings'`),
+		'without a boiler connection the consumption page goes back to Settings'
+	);
+	check(await tab.evaluate(`!document.querySelector('main a[href="#/boiler/setup"]')`), 'without a boiler connection the consumption page has no link to the boiler setup');
+	await setNoBoiler(false);
+	await open('#/devices', `document.querySelector('#circuits-title')`);
 	await open('#/settings', `document.querySelector('[data-testid=history-switch]')?.checked`);
 	await click('[data-testid=history-switch]');
 	await tab.waitFor(`document.querySelector('dialog[open] button.primary')`, 4000);

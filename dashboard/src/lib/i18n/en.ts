@@ -605,6 +605,7 @@ export const en = {
 	'rooms.deleted': 'Room deleted.',
 	'circuits.title': 'Heating circuits',
 	'circuits.note': 'A circuit joins rooms to a heat source: the wall thermostat that is wired to the boiler. A heated room needs a circuit.',
+	'circuits.hidden': 'Circuits are not used: the boiler connection is off.',
 	'circuits.noBoiler': 'No boiler connection',
 	'circuits.noBoiler.hint': 'Only valves and thermostats: no room needs a circuit.',
 	'circuits.noBoiler.saved': 'Boiler option saved.',

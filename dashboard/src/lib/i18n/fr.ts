@@ -605,6 +605,7 @@ export const fr: Record<Key, string> = {
 	'rooms.deleted': 'Pièce supprimée.',
 	'circuits.title': 'Circuits de chauffage',
 	'circuits.note': 'Un circuit relie des pièces à une source de chaleur : le thermostat mural câblé à la chaudière. Une pièce chauffée a besoin d’un circuit.',
+	'circuits.hidden': 'Les circuits ne sont pas utilisés : la liaison avec la chaudière est désactivée.',
 	'circuits.noBoiler': 'Aucune liaison avec la chaudière',
 	'circuits.noBoiler.hint': 'Seulement des vannes et des thermostats : aucune pièce n’a besoin de circuit.',
 	'circuits.noBoiler.saved': 'Option chaudière enregistrée.',

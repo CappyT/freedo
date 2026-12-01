@@ -147,6 +147,7 @@
 	// The boiler row of the alert strip: the fault and the stale data that the daemon raises on the heat source.
 	// Only the stale data is a warning: with a fault the row has the fault tone.
 	const boilerProblem = $derived.by(() => {
+		if (install.info?.no_boiler) return null;
 		const alert = boilerFaultAlert(data.boiler);
 		const texts = [...(alert ? [boilerFaultText(alert)] : []), ...(boilerDataStale(data.boiler) ? [t('boiler.dataStale')] : [])];
 		return texts.length > 0 ? { text: texts.join(' · '), tone: alert ? 'fault' : 'warning', icon: alert ? 'fault' : 'warning' } as const : null;

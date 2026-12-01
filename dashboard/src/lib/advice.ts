@@ -30,16 +30,22 @@ export function rangeText(e: Estimate, format: (v: number) => string): string {
 /** The page that holds the setting behind an advice, as the route and the parameters that resolve() takes. */
 export type AdviceLink = { route: '/' | '/programs' | '/boiler' } | { route: '/rooms/[n]'; params: { n: string } };
 
-export function adviceLink(a: Pick<Advice, 'kind' | 'zones'>): AdviceLink {
+export function adviceLink(a: Pick<Advice, 'kind' | 'zones'>, noBoiler = false): AdviceLink {
 	switch (a.kind) {
 		case 'setpoint':
 		case 'setback':
 			return { route: '/programs' };
 		case 'short_cycle':
-			return { route: '/boiler' };
+			// A plant without a boiler connection has no boiler page to go to.
+			return { route: noBoiler ? '/' : '/boiler' };
 		default:
 			return a.zones.length > 0 ? { route: '/rooms/[n]', params: { n: String(a.zones[0]) } } : { route: '/' };
 	}
+}
+
+/** Where the back link of the consumption page goes: the page it is reached from. */
+export function energyBack(noBoiler: boolean): { route: '/boiler' | '/settings'; label: 'boiler.title' | 'nav.settings' } {
+	return noBoiler ? { route: '/settings', label: 'nav.settings' } : { route: '/boiler', label: 'boiler.title' };
 }
 
 export const confidenceTone: Record<AdviceConfidence, 'idle' | 'warning' | 'off'> = {

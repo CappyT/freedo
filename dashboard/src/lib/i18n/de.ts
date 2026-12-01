@@ -605,6 +605,7 @@ export const de: Record<Key, string> = {
 	'rooms.deleted': 'Raum gelöscht.',
 	'circuits.title': 'Heizkreise',
 	'circuits.note': 'Ein Kreis verbindet Räume mit einer Wärmequelle: dem Wandthermostat, der mit dem Kessel verdrahtet ist. Ein beheizter Raum braucht einen Kreis.',
+	'circuits.hidden': 'Heizkreise werden nicht verwendet: Die Kesselverbindung ist aus.',
 	'circuits.noBoiler': 'Keine Kesselverbindung',
 	'circuits.noBoiler.hint': 'Nur Ventile und Thermostate: Kein Raum braucht einen Kreis.',
 	'circuits.noBoiler.saved': 'Kesseloption gespeichert.',

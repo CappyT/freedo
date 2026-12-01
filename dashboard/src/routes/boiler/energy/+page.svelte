@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { onMount } from 'svelte';
 	import { act, errorText } from '#lib/actions.ts';
 	import {
 		ADVICE_WINDOWS,
@@ -10,6 +11,7 @@
 		adviceLink,
 		adviceParams,
 		confidenceTone,
+		energyBack,
 		rangeText,
 		splitRows,
 		type AdviceWindow
@@ -18,6 +20,7 @@
 	import { data } from '#lib/data.svelte.ts';
 	import { cost, localDay, monthBars, shiftMonth, total, yearBars, type Bar } from '#lib/history.ts';
 	import { fmt, t, type Key } from '#lib/i18n.svelte.ts';
+	import { install } from '#lib/install.svelte.ts';
 	import { prefs } from '#lib/prefs.svelte.ts';
 	import Icon from '#lib/Icon.svelte';
 	import { api } from '#lib/session.ts';
@@ -161,16 +164,21 @@
 	const shareText = (r: (typeof rows)[number], price: number | null) =>
 		[fmt.fuel(r.fuel, adviceUnit), ...(price === null ? [] : [adviceMoney(r.fuel * price)]), fmt.percent(r.fraction * 100)].join(' · ');
 	const hrefOf = (a: Advice) => {
-		const link = adviceLink(a);
+		const link = adviceLink(a, noBoiler);
 		return link.route === '/rooms/[n]' ? resolve(link.route, link.params) : resolve(link.route);
 	};
 	const costRange = (a: Advice) => (a.cost ? rangeText(a.cost, adviceMoney) : null);
 
-	const fuelOff = $derived(data.boiler?.energy.gas.reason ?? null);
+	const noBoiler = $derived(install.info?.no_boiler ?? false);
+	const back = $derived(energyBack(noBoiler));
+	// No boiler, no fuel counter: the warning would send the person to a setup that does not apply.
+	const fuelOff = $derived(noBoiler ? null : (data.boiler?.energy.gas.reason ?? null));
+
+	onMount(() => void install.load());
 </script>
 
 <section class="page">
-	<a class="section-link" href={resolve('/boiler')}><Icon name="back" size={16} />{t('boiler.title')}</a>
+	<a class="section-link" href={resolve(back.route)}><Icon name="back" size={16} />{t(back.label)}</a>
 	<div class="page-head titled">
 		<h1>{t('energy.title')}</h1>
 	</div>
