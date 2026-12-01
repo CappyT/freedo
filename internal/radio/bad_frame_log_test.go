@@ -57,3 +57,46 @@ func TestDrainLogsABadFrameWithTheNodeOfItsJob(t *testing.T) {
 		t.Fatal("the record was read as a completion")
 	}
 }
+
+// A head record names the sender and the receiver of the frame. The job target and the
+// bridge get a node. A header that a bit error damaged still gets its line.
+func TestDrainLogsTheAddressesOfAHeadRecord(t *testing.T) {
+	job := concat([]byte{0x69, 0xec, 0x30}, testDevice, []byte{0x11, 0x22, 0x33, 0x44, 0x55})
+	for name, tc := range map[string]struct {
+		id   uint16
+		head []byte
+		want string
+	}{
+		"enhanced ack": {
+			7, concat([]byte{0x42, 0xee, 0x17}, testBridge, testDevice, []byte{0x04, 0x0d}),
+			"csl ack node=hall: dropped CRC-failed frame len=29 seq=17 src=a1b2c3d4e5c51b00 src_node=hall dst=1122334455c51b00 dst_node=bridge rssi=-100.0 lqi=9 freqest=-13 head=42ee17\n",
+		},
+		"data frame of another node": {
+			7, concat([]byte{0x79, 0xec, 0xa8}, testBridge, []byte{1, 2, 3, 4, 5, 6, 7, 8}),
+			"csl ack node=hall: dropped CRC-failed frame len=29 seq=a8 src=0102030405060708 dst=1122334455c51b00 dst_node=bridge rssi=-100.0 lqi=9 freqest=-13 head=79eca8\n",
+		},
+		"damaged header": {
+			7, concat([]byte{0x79, 0xe4, 0xa8}, testBridge),
+			"csl ack node=hall: dropped CRC-failed frame len=29 seq=a8 src=? dst=? rssi=-100.0 lqi=9 freqest=-13 head=79e4a8\n",
+		},
+		"unknown job": {
+			8, concat([]byte{0x42, 0xee, 0x17}, testBridge, testDevice),
+			"csl ack: dropped CRC-failed frame len=29 seq=17 src=a1b2c3d4e5c51b00 dst=1122334455c51b00 dst_node=bridge rssi=-100.0 lqi=9 freqest=-13 head=42ee17\n",
+		},
+	} {
+		out := captureLog(t)
+		bridge := &queuedLiveBridge{orderedLiveBridge: &orderedLiveBridge{}}
+		radio := &Live{br: bridge, coordinator: testBridge, cslPending: make(map[uint16]liveCSLPending)}
+		radio.cslPending[7] = liveCSLPending{action: tado.Action{Node: "hall", Bytes: job}}
+		bridge.events = []*cc1101.CSLQueueEvent{{BadFrame: &cc1101.CSLBadFrame{
+			ID: tc.id, Window: cc1101.BadFrameACK, Head: true,
+			Frame: &cc1101.RxFrame{Payload: tc.head, RSSIdBm: -100, LQI: 9, FreqEst: -13, HasFreqEst: true, WireLen: 29},
+		}}}
+		if more, err := radio.drainCSL(); err != nil || !more {
+			t.Fatalf("%s: more=%t err=%v", name, more, err)
+		}
+		if !strings.HasSuffix(out.String(), tc.want) {
+			t.Errorf("%s:\n got %q\nwant %q", name, out.String(), tc.want)
+		}
+	}
+}

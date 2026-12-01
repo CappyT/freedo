@@ -923,7 +923,12 @@ func (r *Live) drainCSL() (bool, error) {
 	}
 	if bad := event.BadFrame; bad != nil {
 		// The record comes before the completion of its job, so the job is still pending.
-		LogCRCDrop("csl "+bad.Window.String(), r.cslPending[bad.ID].action.Node, bad.Frame)
+		action := r.cslPending[bad.ID].action
+		addrs := ""
+		if bad.Head {
+			addrs = describeMACHead(bad.Frame.Payload, r.macPeers(action))
+		}
+		logCRCDrop("csl "+bad.Window.String(), action.Node, bad.Frame, addrs)
 		return true, nil
 	}
 	completion := event.Completion
@@ -1047,6 +1052,12 @@ func cslCompletionFrames(result *cc1101.CSLTxResult) [][]byte {
 // queued job (path "csl ack" or "csl follow"). len is the length byte as the
 // chip received it, which a bit error can change.
 func LogCRCDrop(path, node string, frame *cc1101.RxFrame) {
+	logCRCDrop(path, node, frame, "")
+}
+
+// logCRCDrop is LogCRCDrop with the seq and address fields that describeMACHead
+// returns, which sit before rssi.
+func logCRCDrop(path, node string, frame *cc1101.RxFrame, addrs string) {
 	if node != "" {
 		path += " node=" + node
 	}
@@ -1058,8 +1069,8 @@ func LogCRCDrop(path, node string, frame *cc1101.RxFrame) {
 	if frame.HasFreqEst {
 		freqest = fmt.Sprintf(" freqest=%d", frame.FreqEst)
 	}
-	log.Printf("%s: dropped CRC-failed frame len=%d rssi=%.1f lqi=%d%s head=%x",
-		path, length, frame.RSSIdBm, frame.LQI, freqest, frame.Payload[:min(len(frame.Payload), 3)])
+	log.Printf("%s: dropped CRC-failed frame len=%d%s rssi=%.1f lqi=%d%s head=%x",
+		path, length, addrs, frame.RSSIdBm, frame.LQI, freqest, frame.Payload[:min(len(frame.Payload), 3)])
 }
 
 func (r *Live) publishCSLCompletion(completion CSLCompletion) {
