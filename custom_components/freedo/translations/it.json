@@ -128,7 +128,7 @@
         "name": "Avviso valvola"
       },
       "boiler_fault": { "name": "Errore caldaia" },
-      "boiler_data_stale": { "name": "Dati caldaia scaduti" }
+      "boiler_data_stale": { "name": "Dati caldaia fermi" }
     },
     "sensor": {
       "flow_temperature": {
