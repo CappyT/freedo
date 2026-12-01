@@ -3,6 +3,7 @@ package daemon
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -4364,8 +4365,8 @@ func TestFormatCSLFollowReportsCoAPCorrelationWithoutToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := formatCSLFollow(actions[0], defaultInstall.NetworkKey(), follow.Bytes())
-	for _, want := range []string{"request=z/s?id=10", "code=2.05", "mid-match=true", "token-match=true", "tlv=62a0=01"} {
+	got := formatCSLFollow(actions[0], defaultInstall, follow.Bytes())
+	for _, want := range []string{"request=z/s?id=10", "code=2.05", "mid-match=true", "token-match=true", "tlv=62a0=01", "src=" + cmp.Or(device.Label, device.Serial)} {
 		if !strings.Contains(got, want) {
 			t.Errorf("follow=%q missing %q", got, want)
 		}
@@ -4373,11 +4374,21 @@ func TestFormatCSLFollowReportsCoAPCorrelationWithoutToken(t *testing.T) {
 	if strings.Contains(got, hex.EncodeToString(request.Token)) {
 		t.Fatalf("follow log exposed token: %q", got)
 	}
-	nonCoAP := formatCSLFollow(actions[0], defaultInstall.NetworkKey(), tado.BuildEnhAck(requestData.Seq, defaultInstall.CoordinatorEUI(), device.WireEUI(), 0))
-	if !strings.Contains(nonCoAP, "non-coap class=EnhACK") {
+	if !strings.HasSuffix(got, " src="+cmp.Or(device.Label, device.Serial)) {
+		t.Errorf("follow=%q, want the source last, after the existing fields", got)
+	}
+	other, err := tado.BuildData(defaultInstall.NetworkKey(), 0x73, defaultInstall.CoordinatorEUI(), []byte{0x11, 0x22, 0x33, 0x44, 0x55}, tado.WrapAppPayload(ack, 702, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := formatCSLFollow(actions[0], defaultInstall, other.Bytes()); !strings.Contains(got, "mid-match=true") || !strings.HasSuffix(got, " src=2211") {
+		t.Errorf("follow=%q, want the short address of a source outside the installation", got)
+	}
+	nonCoAP := formatCSLFollow(actions[0], defaultInstall, tado.BuildEnhAck(requestData.Seq, defaultInstall.CoordinatorEUI(), device.WireEUI(), 0))
+	if !strings.Contains(nonCoAP, "non-coap class=EnhACK") || !strings.HasSuffix(nonCoAP, " src="+cmp.Or(device.Label, device.Serial)) {
 		t.Fatalf("non-CoAP follow=%q", nonCoAP)
 	}
-	malformed := formatCSLFollow(actions[0], defaultInstall.NetworkKey(), []byte{0x69, 0xec})
+	malformed := formatCSLFollow(actions[0], defaultInstall, []byte{0x69, 0xec})
 	if !strings.Contains(malformed, "non-coap parse=") {
 		t.Fatalf("malformed follow=%q", malformed)
 	}

@@ -781,6 +781,23 @@ What the daemon does with a lost reply:
   failed every time for 30 s. A failed port ends the loop at once. The supervisor then
   restarts the daemon.
 
+## Radio log lines
+
+The daemon writes one `csl tx` line for each CSL job that the bridge ends, and one `csl follow` line
+for each valid frame that comes back in the follow window of a job that waits for an answer.
+
+- `csl tx` has `node`, `short`, `queue`, `bootstrap`, `sent` (frames sent), `ack` (an Enhanced ACK
+  came back), `follow` (frames in the follow window), `dropped` (frames with a bad PHY CRC in
+  that window), `reason` and, when the job failed, `error`. The error "invalid Enhanced ACK" is an
+  ACK that arrived with bit errors: the device had the frame, and a downlink that waits for no CoAP
+  answer counts as delivered.
+- `csl follow` has `node`, `request` (the URI of the job), `response` (the URI of the answer), `code`,
+  `mid`, `mid-match` and `token-match` (the answer carries the MID and the token of the request),
+  `tlv` and, last, `src`: the label, the serial or the short address of the node that sent the frame.
+  A frame that is no CoAP answer shows `non-coap` and the class of the frame, and `src` when the
+  frame has a readable source. An answer whose `mid-match` is false and whose `src` is another node
+  than `node` is the answer of a different request.
+
 ## Boiler data not updated
 
 Symptom: the dashboard shows "Boiler data not updated: check the boiler" on the home page and

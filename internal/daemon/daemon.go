@@ -700,10 +700,7 @@ func (d *daemon) logCSLCompletionFollow(completion radio.CSLCompletion) {
 	if completion.Result == nil || len(completion.Result.Follow) == 0 {
 		return
 	}
-	var key []byte
-	if inst := d.inst.Load(); inst != nil {
-		key = inst.NetworkKey()
-	}
+	inst := d.inst.Load()
 	for _, follow := range completion.Result.Follow {
 		if follow == nil {
 			continue
@@ -712,11 +709,18 @@ func (d *daemon) logCSLCompletionFollow(completion radio.CSLCompletion) {
 			radio.LogCRCDrop("csl follow", completion.Action.Node, follow)
 			continue
 		}
-		log.Printf("csl follow: %s", formatCSLFollow(completion.Action, key, follow.Payload))
+		log.Printf("csl follow: %s", formatCSLFollow(completion.Action, inst, follow.Payload))
 	}
 }
 
-func formatCSLFollow(action tado.Action, key, raw []byte) string {
+// formatCSLFollow describes one frame that came back in the follow window of
+// action. The source of the frame ends the line of an answer: a zone that
+// answers from another node shows there.
+func formatCSLFollow(action tado.Action, inst *tado.Install, raw []byte) string {
+	var key []byte
+	if inst != nil {
+		key = inst.NetworkKey()
+	}
 	requestURI := "unavailable"
 	var request *tado.CoAPMessage
 	if data, err := tado.ParseData(key, action.Bytes); err == nil {
@@ -729,7 +733,11 @@ func formatCSLFollow(action tado.Action, key, raw []byte) string {
 	}
 	class := tado.Classify(raw)
 	if class != tado.ClassData && class != tado.ClassDataPending {
-		return fmt.Sprintf("node=%s request=%s non-coap class=%s", action.Node, requestURI, class)
+		line := fmt.Sprintf("node=%s request=%s non-coap class=%s", action.Node, requestURI, class)
+		if ack, err := tado.ParseEnhAck(raw); err == nil {
+			line += " src=" + inst.NodeName(ack.SrcEUI)
+		}
+		return line
 	}
 	data, err := tado.ParseData(key, raw)
 	if err != nil {
@@ -737,7 +745,7 @@ func formatCSLFollow(action tado.Action, key, raw []byte) string {
 	}
 	app := tado.ParseApp(data.Plaintext)
 	if app == nil || app.CoAP == nil {
-		return fmt.Sprintf("node=%s request=%s non-coap app", action.Node, requestURI)
+		return fmt.Sprintf("node=%s request=%s non-coap app src=%s", action.Node, requestURI, inst.NodeName(data.SrcEUI()))
 	}
 	response := app.CoAP
 	responseURI := response.URI()
@@ -746,8 +754,8 @@ func formatCSLFollow(action tado.Action, key, raw []byte) string {
 	}
 	midMatch := request != nil && response.MID == request.MID
 	tokenMatch := request != nil && bytes.Equal(response.Token, request.Token)
-	return fmt.Sprintf("node=%s request=%s response=%s code=%s mid=%04x mid-match=%t token-match=%t tlv=%s",
-		action.Node, requestURI, responseURI, response.Code, response.MID, midMatch, tokenMatch, formatCSLFollowTLVs(app.TLVs))
+	return fmt.Sprintf("node=%s request=%s response=%s code=%s mid=%04x mid-match=%t token-match=%t tlv=%s src=%s",
+		action.Node, requestURI, responseURI, response.Code, response.MID, midMatch, tokenMatch, formatCSLFollowTLVs(app.TLVs), inst.NodeName(data.SrcEUI()))
 }
 
 func formatCSLFollowTLVs(tlvs []tado.TLV) string {

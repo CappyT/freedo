@@ -328,6 +328,10 @@ func nameOf(in *Install, wireEUI []byte) string {
 	return ShortFromWire(wireEUI)
 }
 
+// NodeName names the node with the wire EUI for a log line: its label, serial or
+// short address.
+func (in *Install) NodeName(wireEUI []byte) string { return nameOf(in, wireEUI) }
+
 func deviceLabel(d *Device) string {
 	switch {
 	case d.Label != "":
