@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boilerFaultAlert, boilerFaultLine, boilerFaults, burnerHours, burnerState, canSetFlow, flowDrivers, flowInRange, outsideTemp } from '../src/lib/boiler.ts';
+import { boilerDataStale, boilerFaultAlert, boilerFaultLine, boilerFaults, burnerHours, burnerState, canSetFlow, flowDrivers, flowInRange, outsideTemp } from '../src/lib/boiler.ts';
 import type { Boiler, FlowCircuit, Health } from '../src/lib/types.ts';
 
 describe('flow limit drivers', () => {
@@ -111,6 +111,16 @@ describe('the boiler fault alert of the health report', () => {
 
 	it('is a fault with no code when the report names none', () => {
 		expect(boilerFaultAlert(alerts([{ ...raised, faultCodes: [], diagnosticCode: null }]))).toEqual({ codes: [], diagnosticCode: null });
+	});
+});
+
+describe('the stale boiler data warning of the health report', () => {
+	it('is raised by the communication warnings of any device', () => {
+		const health = (warnings: string[] | null) => ({ devices: [{ commsWarnings: warnings }] }) as unknown as Health;
+		expect(boilerDataStale(null)).toBe(false);
+		expect(boilerDataStale(health(null))).toBe(false);
+		expect(boilerDataStale(health(['noNeighbour']))).toBe(false);
+		expect(boilerDataStale(health(['noNeighbour', 'boilerDataStale']))).toBe(true);
 	});
 });
 

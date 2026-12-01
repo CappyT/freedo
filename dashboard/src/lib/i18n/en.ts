@@ -52,6 +52,7 @@ export const en = {
 	'condition.stackLow': 'Low internal memory',
 	'condition.unknown': 'Unknown fault bit',
 	'condition.noConfigAnswer': 'Missed configuration answer, clears by itself',
+	'condition.boilerDataStale': 'Boiler data not updated: check the boiler',
 	'condition.noNeighbour': 'No radio neighbour found',
 
 	'banner.unreachable': 'No answer from freedo. The page shows the last data it received.',

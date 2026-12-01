@@ -498,7 +498,7 @@ var hvacResources = map[string]bool{
 func (ns *NodeState) noteHVAC(tlvs []TLV, uri string, at time.Time) {
 	path, _, _ := strings.Cut(uri, "?")
 	res := normalizeResource(path)
-	if res == resHVACMon {
+	if isHVACMon(uri) {
 		ns.hvacMonAt = at
 	}
 	var unsupported []string

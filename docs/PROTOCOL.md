@@ -1555,11 +1555,11 @@ attributes that changed. Frame-length deltas prove it. The emulator must not
 assume full snapshots.
 
 The thermostat also sends a report group again when a stopwatch expires, with no change
-(static analysis of the nRF52 image: the report pump `FUN_0000e6dc` reloads 0x38400 ticks,
-30 minutes at 128 Hz). No capture shows it. The static analysis shows the stopwatch for the
-`hvac/codes` group. That `hvac/mon` shares it is an inference. On a healthy plant the gap
-between two `hvac/mon` frames is then 30 minutes at most. The daemon warns
-(`boilerDataStale`) after 70 minutes, which allows two missed repeats and a margin.
+(static analysis of the nRF52 image: the report pump `FUN_0000e6dc` reloads 0x38400 ticks).
+At 128 Hz that is 30 minutes. The tick rate is an inference, and no capture shows the repeat.
+That the stopwatch covers the `hvac/mon` group as well as `hvac/codes` is also an inference.
+If both hold, two `hvac/mon` frames of a healthy plant are at most 30 minutes apart. The
+daemon warns (`boilerDataStale`) after 70 minutes: two missed repeats and a margin.
 
 ### Flow limit
 

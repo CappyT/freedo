@@ -837,7 +837,9 @@ at least one alarm. `/api/nodes` shows the same data as `LowBattery`, `Fault`, `
   code.
 - `commsWarnings` names the two flags for the radio link: `noNeighbour` (`0x02`, no IPv6
   neighbour) and `noConfigAnswer` (`0x80`, no answer to the `d/config` GET for 90 minutes, or
-  since start). They do not set `fault` and do not appear in `alerts`.
+  since start). They do not set `fault` and do not appear in `alerts`. The heat source
+  thermostat adds `boilerDataStale` in the cases that [Boiler data not updated](OPERATION.md#boiler-data-not-updated)
+  describes. It is a warning too: it does not set `fault` and does not appear in `alerts`.
 - `alerts` lists the heat source thermostat with `boilerFault` while its last `hvac/codes`
   report holds a fault entry, with or without an OEM code. That entry also carries
   `faultCodes` (the OEM fault codes, empty for a fault without a code) and `diagnosticCode`

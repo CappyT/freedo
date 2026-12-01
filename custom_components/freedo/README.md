@@ -307,8 +307,10 @@ hub, so both do not record the same reading.
   `GET /api/zones`.
 - Binary sensor Communication warning is on while the device shows a radio link
   warning. The attribute `warnings` lists them: `noNeighbour` and
-  `noConfigAnswer`. These are the link bits of the fault word. They clear
-  when the link recovers and are not a Fault. A daemon that sends no
+  `noConfigAnswer`, the link bits of the fault word, and `boilerDataStale` on
+  the heat source thermostat, which the daemon raises when the boiler data has
+  not updated for 70 minutes. They clear when the link or the data recovers and
+  are not a Fault. A daemon that sends no
   `commsWarnings` gets no sensor.
 - Binary sensor Fault is on while the device reports a fault. The attribute
   `faults` lists the names the daemon gives, for example `stall`, and

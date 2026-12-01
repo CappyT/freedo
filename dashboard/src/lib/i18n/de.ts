@@ -52,6 +52,7 @@ export const de: Record<Key, string> = {
 	'condition.stackLow': 'Interner Speicher fast voll',
 	'condition.unknown': 'Unbekanntes Störungsbit',
 	'condition.noConfigAnswer': 'Konfigurationsantwort verpasst, behebt sich selbst',
+	'condition.boilerDataStale': 'Kesseldaten nicht aktualisiert: Kessel prüfen',
 	'condition.noNeighbour': 'Kein Funknachbar gefunden',
 
 	'banner.unreachable': 'Keine Antwort von freedo. Die Seite zeigt die letzten empfangenen Daten.',

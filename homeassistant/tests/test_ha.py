@@ -3334,6 +3334,16 @@ async def test_comms_warning_binary_sensor(hass, client):
     assert (state.state, state.attributes["warnings"]) == ("off", [])
 
 
+async def test_comms_warning_binary_sensor_shows_stale_boiler_data(hass, client):
+    # The daemon raises boilerDataStale on the heat source thermostat. It is a
+    # warning like the link bits: the sensor is on and no fault or alert follows.
+    client.health_json["devices"][0]["commsWarnings"] = ["boilerDataStale"]
+    entry = await setup_entry(hass, client)
+    state = hass.states.get(entity_id(hass, entry, "binary_sensor", "aaaa_commsWarnings"))
+    assert (state.state, state.attributes["warnings"]) == ("on", ["boilerDataStale"])
+    assert hass.states.get(entity_id(hass, entry, "binary_sensor", "aaaa_fault")).state == "off"
+
+
 async def test_valve_warning_binary_sensor(hass, client):
     # A valve off its radiator reports state code 8: a warning, no fault.
     for dev in client.health_json["devices"]:

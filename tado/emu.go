@@ -265,7 +265,12 @@ type NodeState struct {
 	fault       bool
 	diagCode    *uint16
 	// hvacMonAt is when the last hvac/mon report arrived, zero before one.
-	hvacMonAt time.Time
+	// hvacChangedAt is when a report last changed a value of the boiler bus.
+	// demandSince is when the circuit demand (tag 4080) last rose above 0, zero
+	// while it is 0. Neither survives a restart.
+	hvacMonAt     time.Time
+	hvacChangedAt time.Time
+	demandSince   time.Time
 	// tempAt is when the last report carrying 012d arrived, zero before one.
 	tempAt time.Time
 
@@ -2137,9 +2142,16 @@ func (e *EmuState) cacheBody(ns *NodeState, srcEUI []byte, m *CoAPMessage, fallb
 
 func (e *EmuState) cacheTLVs(ns *NodeState, tlvs []TLV, uri string, class FrameClass, srcLbl, dstLbl, hexFrame string) {
 	res := ResourceOf(uri, tlvs)
+	mon, monChanged := isHVACMon(uri), false
 	for _, t := range tlvs {
+		prev := ns.raw[t.Tag]
 		ns.raw[t.Tag] = append([]byte{}, t.Val...)
+		if mon && !bytes.Equal(prev, t.Val) {
+			monChanged = true
+		}
 		switch t.Tag {
+		case "4080":
+			ns.noteCircuitDemand(prev, t.Val, e.cfg.Now())
 		case "0162":
 			e.noteBattery(ns, rawInt(t.Val))
 		case "012d":
@@ -2154,6 +2166,9 @@ func (e *EmuState) cacheTLVs(ns *NodeState, tlvs []TLV, uri string, class FrameC
 		ns.Telemetry[info.name] = info.decode(t.Val)
 	}
 	ns.noteHVAC(tlvs, uri, e.cfg.Now())
+	if monChanged {
+		ns.hvacChangedAt = e.cfg.Now()
+	}
 	ns.refreshLastKnown()
 }
 

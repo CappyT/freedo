@@ -52,6 +52,7 @@ export const it: Record<Key, string> = {
 	'condition.stackLow': 'Memoria interna quasi esaurita',
 	'condition.unknown': 'Bit di guasto sconosciuto',
 	'condition.noConfigAnswer': 'Risposta di configurazione persa, si risolve da sola',
+	'condition.boilerDataStale': 'Dati della caldaia non aggiornati: controlla la caldaia',
 	'condition.noNeighbour': 'Nessun vicino radio trovato',
 
 	'banner.unreachable': 'Nessuna risposta da freedo. La pagina mostra gli ultimi dati ricevuti.',

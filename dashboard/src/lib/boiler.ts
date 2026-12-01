@@ -63,6 +63,14 @@ export function boilerFaultAlert(health: Pick<Health, 'alerts'> | null): BoilerF
 	return raised ? { codes: raised.faultCodes ?? [], diagnosticCode: raised.diagnosticCode ?? null } : null;
 }
 
+/** The name /api/health gives to the warning that the boiler data of the heat source is stale. */
+export const boilerDataStaleWarning = 'boilerDataStale';
+
+/** The heat source thermostat carries the warning among its communication warnings. */
+export function boilerDataStale(health: Pick<Health, 'devices'> | null): boolean {
+	return health?.devices?.some((d) => d.commsWarnings?.includes(boilerDataStaleWarning)) ?? false;
+}
+
 /** "Boiler fault: 10, 12 (diagnostic code 77)". The caller gives the translated words. */
 export function boilerFaultLine(alert: BoilerFaultAlert, title: string, diagnostic: (code: number) => string): string {
 	const codes = alert.codes.length > 0 ? `: ${alert.codes.join(', ')}` : '';

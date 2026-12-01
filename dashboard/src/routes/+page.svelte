@@ -2,9 +2,9 @@
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { actMany, act, errorText } from '#lib/actions.ts';
-	import { boilerFaultAlert, boilerFaults, burnerState } from '#lib/boiler.ts';
+	import { boilerDataStale, boilerDataStaleWarning, boilerFaultAlert, boilerFaults, burnerState } from '#lib/boiler.ts';
 	import { data } from '#lib/data.svelte.ts';
-	import { alertKeys, boilerFaultText } from '#lib/describe.ts';
+	import { alertKeys, boilerFaultText, conditionText } from '#lib/describe.ts';
 	import { fmt, t } from '#lib/i18n.svelte.ts';
 	import Icon, { type IconName } from '#lib/Icon.svelte';
 	import { install } from '#lib/install.svelte.ts';
@@ -144,10 +144,11 @@
 		};
 	});
 
-	// The boiler row of the alert strip: the fault that the daemon raises on the heat source.
+	// The boiler row of the alert strip: the fault and the stale data that the daemon raises on the heat source.
 	const boilerProblem = $derived.by(() => {
 		const alert = boilerFaultAlert(data.health);
-		return alert ? boilerFaultText(alert) : null;
+		const texts = [...(alert ? [boilerFaultText(alert)] : []), ...(boilerDataStale(data.health) ? [conditionText(boilerDataStaleWarning)] : [])];
+		return texts.length > 0 ? texts.join(' · ') : null;
 	});
 
 	// The zones that need a look: unreachable, faulty, or with a warning on a device.

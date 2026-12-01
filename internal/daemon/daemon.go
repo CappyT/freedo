@@ -2578,6 +2578,9 @@ func (d *daemon) deviceHealth(e *tado.EmuState) ([]map[string]any, []map[string]
 		vv := learned[dev.Short()]
 		d.applyAlerts(&vv, dev.Kind, inst.Options, now)
 		isHeat := heat != nil && heat.Ref() == dev.Ref()
+		if isHeat && !inst.Options.NoBoilerSet() && !vv.Offline && e.BoilerDataStale(dev, now, d.started) {
+			vv.CommsWarnings = append(slices.Clone(vv.CommsWarnings), tado.WarnBoilerDataStale)
+		}
 		var lastSeen any
 		if vv.LastSeenUnix != 0 {
 			lastSeen = time.Unix(vv.LastSeenUnix, 0).UTC().Format(time.RFC3339)
