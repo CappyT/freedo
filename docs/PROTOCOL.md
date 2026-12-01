@@ -1554,6 +1554,13 @@ Every report resource (`hvac/mon`, `d/*/sen`, `d/*/act`) sends only the
 attributes that changed. Frame-length deltas prove it. The emulator must not
 assume full snapshots.
 
+The thermostat also sends a report group again when a stopwatch expires, with no change
+(static analysis of the nRF52 image: the report pump `FUN_0000e6dc` reloads 0x38400 ticks,
+30 minutes at 128 Hz). No capture shows it. The static analysis shows the stopwatch for the
+`hvac/codes` group. That `hvac/mon` shares it is an inference. On a healthy plant the gap
+between two `hvac/mon` frames is then 30 minutes at most. The daemon warns
+(`boilerDataStale`) after 70 minutes, which allows two missed repeats and a margin.
+
 ### Flow limit
 
 Tag `2040` is the heating flow limit of a circuit: a big-endian uint16 in centi-degrees
@@ -1589,12 +1596,29 @@ OpenTherm data id that the thermostat reads.
 Tag `0460` in `hvac/codes` carries the fault and diagnostic codes, one TLV each. The thermostat
 coprocessor builds attribute `0478` as `(OT5 low byte << 16) | 0xffff` when the boiler reports
 a fault and answers OT5, as `0xff00ffff` when it reports a fault without answering OT5, and as
-`0xffffffff` with no fault (STM32 0x0800b840). It builds attribute `0479` as `0xffff0000 | OT115`
+`0xffffffff` with no fault (STM32 0x0800b840). The STM32 keeps the high byte of OpenTherm id 5
+(service request, lockout reset, low water pressure, gas or flame fault, air pressure fault,
+water over temperature) to itself: no attribute holds it, so no report tells low water
+pressure. It builds attribute `0479` as `0xffff0000 | OT115`
 (0x0800b9f2). The radio side sends each attribute as tag `0460` and skips `0xffffffff` and
 `0x7fffffff` (nRF52 0x26ab8). The decode rule: high half `0xffff` is a diagnostic code in the low
 half, high half `0xff00` is a fault with an unknown code, any other value is a fault with the
 code in the high half. The value is a big-endian u32 of 1 to 4 bytes, because the TLV writer may
 drop leading zero bytes. A value of 0 or more than 4 bytes counts as a fault with an unknown code.
+
+What the wall thermostat sends on a boiler fault (static analysis of the STM32 and nRF52
+images, no capture):
+
+- The thermostat reports a fault only when the boiler sets bit 0 (fault) of the OpenTherm
+  id 0 slave status. The STM32 keeps that bit in its context (ctx+0x146) and no `hvac/mon`
+  tag carries it: only the flame bit leaves, as `0457`. A boiler that shows an error on its
+  own display and keeps bit 0 at 0 produces no report at all.
+- On a change of attributes `0478` to `047f` the radio side sends the `hvac/codes` group as
+  a CON PUT, with `015d` and one `0460` for each attribute that is not `0xffffffff`. It sends
+  the group again each time the 30 minute stopwatch expires.
+- A lost OpenTherm link freezes every `hvac` value, the fault bit included, at its last
+  reading: the transaction state machine gives up after 0x78 tries (`hvac_ot_txn_sm`
+  @0x0800bfdc) and changes nothing. A frozen plant sends the same values, or no report.
 
 ### Boiler energy
 
@@ -1813,12 +1837,15 @@ second.
 | `0x04` | `FaultStoreWrite` | the attribute store refuses a write in the common attribute set path (@0xd902, @0xe116). No code clears the bit, so it stays until a reboot |
 | `0x08` | `FaultConfigWrite` | a write of a persistent configuration record fails 3 times, or the write of a default record fails (@0xcc94 and @0xccdc, @0xd694 and @0xd6dc). No code clears the bit |
 | `0x80` | `FaultNoConfigAnswer` | the valve got no answer to its own `d/config` GET for 90 min (timer 5400 s, cleared by any answer code in `config_report_response_handle`@0x1fb70), and from boot until the first answer |
-| `0xf800` | `FaultStateMask` | state code of the interface module, `(word >> 11) & 0x1f`. The module writes attribute `0fa3` = code `<< 3`, and an observer copies it into byte 1 (@0x108f8, @0x10700). Bits `0x0700` always read 0 |
+| `0xf800` | `FaultStateMask` | state code of the interface module, `(word >> 11) & 0x1f`. The valve motor writes attribute `0fa3` = code `<< 3`, and an observer copies it into byte 1 (@0x108f8, @0x10700). Bits `0x0700` always read 0. The OpenTherm interface module of the wall thermostat never writes `0fa3`: its driver descriptor (STM32 @0x0800ccc4) holds 0 at +0xc, so the state code of a thermostat stays 0 |
 | `0x100000` | `FaultStackLow` | the stack check finds 32 units or less of free stack (@0x2e2d8, @0x2cc2a). No code clears the bit |
 | `0x200000` | `FaultIgnored` | no code sets the bit. The `d/*/err` serializer clears it after a report that carries it (@0x20712, @0x1ee66) |
 
 Bits `0x02` and `0x80` describe the radio link. A missed hourly GET on a weak link sets
-`0x80` and the next `2.05` clears it. The daemon reports them as
+`0x80`, and every answer to the `d/config` GET clears it, a `2.03` as well as a `2.05`
+(`config_report_response_handle`@0x1e4b4 of the thermostat clears the bit and starts the
+timer again at its entry). No boiler value reaches the code that sets `0x80`: it can be on
+while the boiler runs. The daemon reports them as
 `commsWarnings` (`noNeighbour`, `noConfigAnswer`) in `/api/health` and
 `/api/nodes`, and keeps `fault` false for them. The flags `0x04`, `0x08` and `0x100000`
 are the faults `storeWrite`, `configWrite` and `stackLow`. The daemon ignores `0x200000`.
