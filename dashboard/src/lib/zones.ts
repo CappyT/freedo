@@ -1,5 +1,4 @@
 import type { DeclaredZone, Health, HealthDevice, NodeView, Target, ZoneDemand, ZoneFallback } from './types.ts';
-import { boilerDataStaleWarning } from './boiler.ts';
 
 /** The colour family of a status token. Each one is shown with an icon and a label. */
 export type Tone = 'heating' | 'idle' | 'away' | 'off' | 'warning' | 'fault' | 'offline';
@@ -58,8 +57,7 @@ export const deviceAlerts: Partial<Record<AlertKey, (h: HealthDevice) => boolean
 	deviceFault: (h) => h.fault,
 	deviceWarning: (h) => (h.deviceWarnings?.length ?? 0) > 0,
 	lowBattery: (h) => h.lowBattery,
-	// The warning about the boiler data has its own line on the home page and on the boiler page.
-	commsWarning: (h) => (h.commsWarnings ?? []).some((w) => w !== boilerDataStaleWarning)
+	commsWarning: (h) => (h.commsWarnings?.length ?? 0) > 0
 };
 
 /**

@@ -59,11 +59,6 @@ describe('zone state', () => {
 		expect(result.alerts).toEqual(['deviceFault', 'lowBattery', 'commsWarning']);
 	});
 
-	it('leaves the stale boiler data to the boiler row, not to the zone of the heat source', () => {
-		const result = status(zone(), demand(), [member(device({ commsWarnings: ['boilerDataStale'] }))]);
-		expect(result.alerts).toEqual([]);
-	});
-
 	it('raises a valve that is not mounted as a warning, not as a fault', () => {
 		const result = status(zone(), demand(), [member(device({ faultWord: 0x4000, deviceWarnings: ['notMounted'] }))]);
 		expect(result.state).toBe('idle');

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { boilerDataStale, boilerFaultAlert, boilerFaultLine, boilerFaults, burnerHours, burnerState, canSetFlow, flowDrivers, flowInRange, outsideTemp } from '../src/lib/boiler.ts';
-import type { Boiler, FlowCircuit, Health } from '../src/lib/types.ts';
+import type { Boiler, FlowCircuit } from '../src/lib/types.ts';
 
 describe('flow limit drivers', () => {
 	const circuit = (over: Partial<FlowCircuit> = {}): FlowCircuit => ({
@@ -95,32 +95,27 @@ describe('the fault of the boiler', () => {
 	});
 });
 
-describe('the boiler fault alert of the health report', () => {
-	const alerts = (list: Health['alerts']) => ({ alerts: list });
-	const raised = { device: 'RU1', short: '0301', label: 'Hall', alerts: ['boilerFault'] };
-
-	it('is null while no device raises it', () => {
+describe('the boiler fault alert of the boiler view', () => {
+	it('is null while the boiler holds no fault or has not reported', () => {
 		expect(boilerFaultAlert(null)).toBeNull();
-		expect(boilerFaultAlert(alerts([]))).toBeNull();
-		expect(boilerFaultAlert(alerts([{ ...raised, alerts: ['offline'] }]))).toBeNull();
+		expect(boilerFaultAlert({ Fault: null, FaultCodes: null, DiagnosticCode: null })).toBeNull();
+		expect(boilerFaultAlert({ Fault: false, FaultCodes: [], DiagnosticCode: 1234 })).toBeNull();
 	});
 
 	it('carries the fault codes and the diagnostic code', () => {
-		expect(boilerFaultAlert(alerts([{ ...raised, faultCodes: [10], diagnosticCode: 1234 }]))).toEqual({ codes: [10], diagnosticCode: 1234 });
+		expect(boilerFaultAlert({ Fault: true, FaultCodes: [10], DiagnosticCode: 1234 })).toEqual({ codes: [10], diagnosticCode: 1234 });
 	});
 
 	it('is a fault with no code when the report names none', () => {
-		expect(boilerFaultAlert(alerts([{ ...raised, faultCodes: [], diagnosticCode: null }]))).toEqual({ codes: [], diagnosticCode: null });
+		expect(boilerFaultAlert({ Fault: true, FaultCodes: [], DiagnosticCode: null })).toEqual({ codes: [], diagnosticCode: null });
 	});
 });
 
-describe('the stale boiler data warning of the health report', () => {
-	it('is raised by the communication warnings of any device', () => {
-		const health = (warnings: string[] | null) => ({ devices: [{ commsWarnings: warnings }] }) as unknown as Health;
+describe('the stale boiler data flag of the boiler view', () => {
+	it('is the flag the daemon sets', () => {
 		expect(boilerDataStale(null)).toBe(false);
-		expect(boilerDataStale(health(null))).toBe(false);
-		expect(boilerDataStale(health(['noNeighbour']))).toBe(false);
-		expect(boilerDataStale(health(['noNeighbour', 'boilerDataStale']))).toBe(true);
+		expect(boilerDataStale({ DataStale: false })).toBe(false);
+		expect(boilerDataStale({ DataStale: true })).toBe(true);
 	});
 });
 

@@ -323,6 +323,8 @@ export interface Boiler {
 	FaultCodes: number[] | null;
 	/** The OEM diagnostic code of that report, null when it holds none. It is no fault. */
 	DiagnosticCode: number | null;
+	/** True while a circuit demands heat and the boiler data did not change for 70 minutes. */
+	DataStale: boolean;
 	flowLimit: {
 		defaultC: number | null;
 		outdoor: { tempC: number; ageSec: number; stale: boolean } | null;

@@ -33,7 +33,7 @@ export const de: Record<Key, string> = {
 	'alert.deviceWarning': 'Ventilwarnung',
 	'alert.windowUndelivered': 'Fensterstatus nicht zugestellt',
 	'alert.setInterfaceModule': 'Keine Schnittstellenmodul-ID: Das Wandthermostat steuert den Kessel nicht',
-	'alert.boilerFault': 'Kesselstörung',
+	'alert.boilerFault': 'Kesselfehler',
 	'alert.boilerFault.diagnostic': 'Diagnosecode {code}',
 
 	'condition.notMounted': 'Nicht an einem Heizkörper montiert',
@@ -52,7 +52,7 @@ export const de: Record<Key, string> = {
 	'condition.stackLow': 'Interner Speicher fast voll',
 	'condition.unknown': 'Unbekanntes Störungsbit',
 	'condition.noConfigAnswer': 'Konfigurationsantwort verpasst, behebt sich selbst',
-	'condition.boilerDataStale': 'Kesseldaten nicht aktualisiert: Kessel prüfen',
+	'boiler.dataStale': 'Kesseldaten nicht aktualisiert: Kessel prüfen',
 	'condition.noNeighbour': 'Kein Funknachbar gefunden',
 
 	'banner.unreachable': 'Keine Antwort von freedo. Die Seite zeigt die letzten empfangenen Daten.',
@@ -255,7 +255,6 @@ export const de: Record<Key, string> = {
 	'boiler.title': 'Heizkessel',
 	'boiler.unavailable': 'Noch keine Kesseldaten.',
 	'boiler.notReported': 'Der Kessel hat noch nicht berichtet. Die Werte erscheinen nach seinem ersten Bericht.',
-	'boiler.faults': 'Der Kessel meldet Fehlercodes: {codes}.',
 	'boiler.burnerOn': 'Brenner an',
 	'boiler.burnerOff': 'Brenner aus',
 	'boiler.burnerUnknown': 'Brennerzustand nicht gemeldet',
@@ -703,7 +702,6 @@ export const de: Record<Key, string> = {
 	'boiler.faults.none': 'Keine',
 	'boiler.faults.unknown': 'Nicht gemeldet',
 	'boiler.faults.noCode': 'Fehler, kein Code gemeldet',
-	'boiler.faults.noCodeBanner': 'Der Kessel meldet einen Fehler ohne Code.',
 	'boiler.faults.meaning': 'Ein Fehlercode ist eine Nummer des Kesselherstellers. freedo kennt seine Bedeutung nicht: siehe das Handbuch des Kessels.',
 	'opt.title': 'Raumoptionen',
 	'opt.save': 'Optionen speichern',

@@ -33,7 +33,7 @@ export const fr: Record<Key, string> = {
 	'alert.deviceWarning': 'Alerte de la vanne',
 	'alert.windowUndelivered': 'État de la fenêtre non transmis',
 	'alert.setInterfaceModule': 'Pas d’ID de module d’interface : le thermostat mural ne pilote pas la chaudière',
-	'alert.boilerFault': 'Erreur chaudière',
+	'alert.boilerFault': 'Défaut chaudière',
 	'alert.boilerFault.diagnostic': 'code de diagnostic {code}',
 
 	'condition.notMounted': 'Non montée sur un radiateur',
@@ -52,7 +52,7 @@ export const fr: Record<Key, string> = {
 	'condition.stackLow': 'Mémoire interne presque pleine',
 	'condition.unknown': 'Bit de défaut inconnu',
 	'condition.noConfigAnswer': 'Réponse de configuration manquée, se résout seule',
-	'condition.boilerDataStale': 'Données de la chaudière non mises à jour : vérifiez la chaudière',
+	'boiler.dataStale': 'Données de la chaudière non mises à jour : vérifiez la chaudière',
 	'condition.noNeighbour': 'Aucun voisin radio trouvé',
 
 	'banner.unreachable': 'Pas de réponse de freedo. La page affiche les dernières données reçues.',
@@ -255,7 +255,6 @@ export const fr: Record<Key, string> = {
 	'boiler.title': 'Chaudière',
 	'boiler.unavailable': 'Pas encore de données de chaudière.',
 	'boiler.notReported': 'La chaudière n’a pas encore envoyé de rapport. Les valeurs apparaissent après son premier rapport.',
-	'boiler.faults': 'La chaudière signale des codes de défaut : {codes}.',
 	'boiler.burnerOn': 'Brûleur allumé',
 	'boiler.burnerOff': 'Brûleur éteint',
 	'boiler.burnerUnknown': 'État du brûleur non rapporté',
@@ -703,7 +702,6 @@ export const fr: Record<Key, string> = {
 	'boiler.faults.none': 'Aucun',
 	'boiler.faults.unknown': 'Non rapportés',
 	'boiler.faults.noCode': 'Défaut, aucun code rapporté',
-	'boiler.faults.noCodeBanner': 'La chaudière signale un défaut sans code.',
 	'boiler.faults.meaning': 'Un code de défaut est un numéro du fabricant de la chaudière. freedo ne connaît pas sa signification : voir le manuel de la chaudière.',
 	'opt.title': 'Options de la pièce',
 	'opt.save': 'Enregistrer les options',

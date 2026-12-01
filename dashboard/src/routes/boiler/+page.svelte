@@ -1,8 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { act } from '#lib/actions.ts';
-	import { boilerDataStale, boilerDataStaleWarning, boilerFaultAlert, boilerFaults, burnerHours, burnerState, canSetFlow, flowDrivers, flowInRange, outsideTemp } from '#lib/boiler.ts';
-	import { boilerFaultText, conditionText } from '#lib/describe.ts';
+	import { boilerDataStale, boilerFaults, burnerHours, burnerState, canSetFlow, flowDrivers, flowInRange, outsideTemp } from '#lib/boiler.ts';
 	import { data } from '#lib/data.svelte.ts';
 	import { fmt, t, type Key } from '#lib/i18n.svelte.ts';
 	import GasMeter from '#lib/GasMeter.svelte';
@@ -13,8 +12,7 @@
 
 	const boiler = $derived(data.boiler);
 	const faults = $derived(boilerFaults(boiler));
-	const faultAlert = $derived(boilerFaultAlert(data.health));
-	const dataStale = $derived(boilerDataStale(data.health));
+	const dataStale = $derived(boilerDataStale(boiler));
 	const burner = $derived(boiler ? burnerState(boiler) : 'unknown');
 	// The screen takes the colour of what the boiler does: fault first, then a running burner.
 	const fill = $derived(faults.state === 'fault' ? 'fault' : burner === 'on' ? 'heating' : 'off');
@@ -93,13 +91,10 @@
 				{#if !boiler.Present}
 					<p class="notice tone-off" role="status"><Icon name="warning" /><span>{t('boiler.notReported')}</span></p>
 				{/if}
-				{#if faultAlert}
-					<p class="notice tone-fault" role="alert" data-testid="fault-alert"><Icon name="fault" /><span>{boilerFaultText(faultAlert)}</span></p>
-				{/if}
 				{#if dataStale}
-					<p class="notice tone-warning" role="status" data-testid="data-stale"><Icon name="warning" /><span>{conditionText(boilerDataStaleWarning)}</span></p>
+					<p class="notice tone-warning" role="status" data-testid="data-stale"><Icon name="warning" /><span>{t('boiler.dataStale')}</span></p>
 				{/if}
-				<!-- The banner of every page names the fault codes. Here the page says what a code is. -->
+				<!-- The banner of every page names the fault with its codes. Here the page says what a code is. -->
 				{#if faults.state === 'fault' && faults.codes.length > 0}
 					<p class="notice tone-fault" data-testid="fault-meaning"><Icon name="fault" /><span>{t('boiler.faults.meaning')}</span></p>
 				{/if}

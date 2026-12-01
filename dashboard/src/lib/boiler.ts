@@ -1,4 +1,4 @@
-import type { Boiler, FlowCircuit, Health } from './types.ts';
+import type { Boiler, FlowCircuit } from './types.ts';
 
 export type FlowDriver = 'manual' | 'curve' | 'defaultCurve' | 'adapt';
 
@@ -57,18 +57,15 @@ export interface BoilerFaultAlert {
 	diagnosticCode: number | null;
 }
 
-/** The boiler fault that /api/health raises on the heat source, null while there is none. */
-export function boilerFaultAlert(health: Pick<Health, 'alerts'> | null): BoilerFaultAlert | null {
-	const raised = health?.alerts?.find((a) => a.alerts.includes('boilerFault'));
-	return raised ? { codes: raised.faultCodes ?? [], diagnosticCode: raised.diagnosticCode ?? null } : null;
+/** The boiler fault of /api/boiler with its diagnostic code, null while there is none. */
+export function boilerFaultAlert(boiler: Pick<Boiler, 'Fault' | 'FaultCodes' | 'DiagnosticCode'> | null): BoilerFaultAlert | null {
+	if (!boiler?.Fault) return null;
+	return { codes: boiler.FaultCodes ?? [], diagnosticCode: boiler.DiagnosticCode ?? null };
 }
 
-/** The name /api/health gives to the warning that the boiler data of the heat source is stale. */
-export const boilerDataStaleWarning = 'boilerDataStale';
-
-/** The heat source thermostat carries the warning among its communication warnings. */
-export function boilerDataStale(health: Pick<Health, 'devices'> | null): boolean {
-	return health?.devices?.some((d) => d.commsWarnings?.includes(boilerDataStaleWarning)) ?? false;
+/** The boiler data does not update while a circuit demands heat: the boiler is silent or frozen. */
+export function boilerDataStale(boiler: Pick<Boiler, 'DataStale'> | null): boolean {
+	return boiler?.DataStale === true;
 }
 
 /** "Boiler fault: 10, 12 (diagnostic code 77)". The caller gives the translated words. */
