@@ -480,6 +480,10 @@ type queuedDownlink struct {
 	// its deadline, running.
 	endsTimer    string
 	endsTimerGen uint64
+	// armsTimer and armsTimerGen name the deadline the write armed. The write
+	// closes it when the node refuses the write (closeRefusedTimer).
+	armsTimer    string
+	armsTimerGen uint64
 }
 
 type activeGet struct {
@@ -710,9 +714,10 @@ type EmuState struct {
 	utcPushedAt time.Time
 	boostTimers map[string]boostTimer
 	timerGen    uint64 // stamps each armed timer, so a write ends only the one it saw
-	// timerRereadAt holds, per node, when a refused timer return last queued the
-	// re-read trigger.
+	// timerRereadAt holds, per node, when a refused timer write last queued or
+	// found queued the re-read trigger.
 	timerRereadAt map[string]time.Time
+	timerRefusals []TimerRefusal
 	// fwLock holds the devices a firmware upload owns, fwReply the terminal
 	// answer of each device's last d/fw exchange, and fwPut and fwGet the last
 	// fw/state each device PUT on its own or answered to our GET. fwSeq orders
@@ -3162,7 +3167,7 @@ func (e *EmuState) EnqueueSetpoint(target string, sp SetpointParams) error {
 	q[len(q)-1].responseToken = append([]byte(nil), token...)
 	q[len(q)-1].responseCode = "2.04"
 	e.supersedeZoneWrites(wire, sp.ID)
-	e.armOverlayTimer(wire, sp.ID, sp.Duration, false, false, sp.EndRule)
+	e.armOverlayTimer(q[len(q)-1], wire, sp.ID, sp.Duration, false, false, sp.EndRule)
 	return nil
 }
 
@@ -3178,20 +3183,19 @@ func overlayTimerNode(key string) string {
 }
 
 // armOverlayTimer starts or replaces the coordinator-side deadline of the
-// overlay zone id runs on target. A zero duration ends the deadline when the
-// node takes the write just queued, as a return to schedule does: until then
-// the node still runs the overlay, and a write the retry limit or a 4.xx drops
-// leaves the deadline due, so the next tick queues the return again. A 4.00 or
-// 4.02 answer closes the deadline instead (closeRefusedTimer). With the
-// rule OverlayEndUntilAutoChange a zero duration arms a timer with no deadline
-// instead: only the switch between home and away ends it.
-func (e *EmuState) armOverlayTimer(wire []byte, id int, d time.Duration, dhw, boost bool, rule string) {
+// overlay zone id runs on target. w is the write just queued, nil when no write
+// goes with the deadline. A zero duration ends the deadline when the node takes
+// w, as a return to schedule does: until then the node still runs the overlay,
+// and a write the retry limit or a 4.xx drops leaves the deadline due, so the
+// next tick queues the return again. With the rule OverlayEndUntilAutoChange a
+// zero duration arms a timer with no deadline instead: only the switch between
+// home and away ends it. A 4.00 or 4.02 answer to w closes the deadline w armed
+// or ends (closeRefusedTimer).
+func (e *EmuState) armOverlayTimer(w *queuedDownlink, wire []byte, id int, d time.Duration, dhw, boost bool, rule string) {
 	key := overlayTimerKey(hexEUI(wire), id)
 	if d <= 0 && rule != OverlayEndUntilAutoChange {
-		timer, ok := e.boostTimers[key]
-		q := e.queue[hexEUI(wire)]
-		if ok && len(q) > 0 {
-			q[len(q)-1].endsTimer, q[len(q)-1].endsTimerGen = key, timer.gen
+		if timer, ok := e.boostTimers[key]; ok && w != nil {
+			w.endsTimer, w.endsTimerGen = key, timer.gen
 		}
 		return
 	}
@@ -3199,7 +3203,11 @@ func (e *EmuState) armOverlayTimer(wire []byte, id int, d time.Duration, dhw, bo
 	if d > 0 {
 		timer.expiresAt = e.cfg.Now().UTC().Add(d)
 	}
-	e.boostTimers[key] = e.stampTimer(timer)
+	timer = e.stampTimer(timer)
+	e.boostTimers[key] = timer
+	if w != nil {
+		w.armsTimer, w.armsTimerGen = key, timer.gen
+	}
 }
 
 func (e *EmuState) stampTimer(t boostTimer) boostTimer {
@@ -3217,32 +3225,67 @@ func (e *EmuState) endDeliveredTimer(d *queuedDownlink) {
 	}
 }
 
+// TimerRefusal is one overlay timer closed because the node answered 4.00 or
+// 4.02 to the write that armed or ended it.
+type TimerRefusal struct {
+	Device string // label of the node
+	Zone   int
+	Code   string
+	Kind   string // queue kind of the refused write
+	Desc   string // note of the refused write
+	Reread string // what became of the d/config re-read trigger
+}
+
+func (r TimerRefusal) String() string {
+	cause := "bad request"
+	if r.Code == "4.02" {
+		cause = "zone id unknown to the device (stale zone table)"
+	}
+	return fmt.Sprintf("zone %d: %s answered %s to the %s write (%s): %s; overlay timer closed, %s",
+		r.Zone, r.Device, r.Code, r.Kind, r.Desc, cause, r.Reread)
+}
+
+// TakeTimerRefusals returns the refusals noted since the last call.
+func (e *EmuState) TakeTimerRefusals() []TimerRefusal {
+	out := e.timerRefusals
+	e.timerRefusals = nil
+	return out
+}
+
 // timerRereadEvery is the least time between two re-read triggers that refused
-// timer returns queue for one node.
+// timer writes queue for one node.
 const timerRereadEvery = time.Hour
 
-// closeRefusedTimer ends the deadline that the write d returns when the node
-// answers it with code, 4.00 or 4.02. The firmware answers z/s that way only
-// for a bad query or a zone id missing from its zone table, so the table is
-// stale and a resend gets the same answer: the next tick would queue the
-// return again without end. The d/config re-read trigger refreshes the table,
-// at most once per timerRereadEvery for a node.
+// closeRefusedTimer closes the deadline that the refused write d armed, or that
+// it ends, when the node answers it with code, 4.00 or 4.02. PUT z/s answers
+// 4.02 for a bad query or a zone id missing from the zone table of the node. A
+// resend gets the same answer, so a return left due would queue again at each
+// tick, and the deadline of a start the node never took would run on with no
+// overlay behind it. The zone cache takes a block only when the node takes the
+// write, so the zone stays as the node holds it. The d/config re-read trigger
+// refreshes the zone table, at most once per timerRereadEvery for a node, also
+// when another path queued the trigger.
 func (e *EmuState) closeRefusedTimer(srcEUI []byte, d *queuedDownlink, code string) {
-	timer, ok := e.boostTimers[d.endsTimer]
-	if !ok || d.endsTimer == "" || timer.gen != d.endsTimerGen {
+	key, gen := d.endsTimer, d.endsTimerGen
+	if d.armsTimer != "" {
+		key, gen = d.armsTimer, d.armsTimerGen
+	}
+	timer, ok := e.boostTimers[key]
+	if !ok || key == "" || timer.gen != gen {
 		return
 	}
-	delete(e.boostTimers, d.endsTimer)
+	delete(e.boostTimers, key)
 	e.deliveredChanged = true
 	node, now := hexEUI(srcEUI), e.cfg.Now()
 	reread := "config re-read queued"
 	switch last, asked := e.timerRereadAt[node]; {
 	case e.cfg.NoAutoQueue:
 		reread = "config re-read not queued, automatic writes are off"
-	case e.ConfigRereadQueued(node):
-		reread = "config re-read already queued"
 	case asked && now.Sub(last) < timerRereadEvery:
 		reread = "config re-read not queued, one went out within the hour"
+	case e.ConfigRereadQueued(node):
+		reread = "config re-read already queued"
+		e.timerRereadAt[node] = now
 	default:
 		if err := e.queueConfigReread(node); err != nil {
 			reread = "config re-read not queued: " + err.Error()
@@ -3250,9 +3293,9 @@ func (e *EmuState) closeRefusedTimer(srcEUI []byte, d *queuedDownlink, code stri
 			e.timerRereadAt[node] = now
 		}
 	}
-	label := e.name(srcEUI)
-	e.log.Log("Data", "self", label, fmt.Sprintf("zone %d: %s answered %s to the timer return; its zone table is stale, timer closed, %s",
-		timer.id, label, code, reread), "")
+	e.timerRefusals = append(e.timerRefusals, TimerRefusal{
+		Device: e.name(srcEUI), Zone: timer.id, Code: code, Kind: d.kind, Desc: d.desc, Reread: reread,
+	})
 }
 
 // zoneWriteQueued reports whether a write that sets the block of zone waits
@@ -3479,7 +3522,7 @@ func (e *EmuState) EnqueueDHWOverlay(target string, id int, temperatureC float64
 	q[len(q)-1].responseToken = append([]byte(nil), token...)
 	q[len(q)-1].responseCode = "2.04"
 	e.supersedeZoneWrites(wire, id)
-	e.armOverlayTimer(wire, id, d, true, false, rule)
+	e.armOverlayTimer(q[len(q)-1], wire, id, d, true, false, rule)
 	return nil
 }
 
@@ -3522,7 +3565,7 @@ func (e *EmuState) EnqueueDHWSchedule(target string, id int) error {
 	q[len(q)-1].responseToken = append([]byte(nil), token...)
 	q[len(q)-1].responseCode = "2.04"
 	e.supersedeZoneWrites(wire, id)
-	e.armOverlayTimer(wire, id, 0, true, false, "")
+	e.armOverlayTimer(q[len(q)-1], wire, id, 0, true, false, "")
 	return nil
 }
 
@@ -3716,7 +3759,7 @@ func (e *EmuState) enqueueBoostBlock(target string, id int, on, newOverlay bool,
 	if on {
 		d, rule = BoostDuration, OverlayEndTimer
 	}
-	e.armOverlayTimer(wire, id, d, false, on, rule)
+	e.armOverlayTimer(q[len(q)-1], wire, id, d, false, on, rule)
 	return nil
 }
 
@@ -3896,7 +3939,7 @@ func (e *EmuState) EnqueueMode(target string, id int, overlay byte) error {
 	e.supersedeZoneWrites(wire, id)
 	// A mode carries no duration: the zone leaves the overlay the deadline
 	// belongs to, whether it returns to schedule or keeps a manual overlay.
-	e.armOverlayTimer(wire, id, 0, false, false, "")
+	e.armOverlayTimer(q[len(q)-1], wire, id, 0, false, false, "")
 	return nil
 }
 

@@ -184,7 +184,7 @@ func (e *EmuState) SetZoneOverlayTimer(zone int, targets []string, d time.Durati
 		}
 	}
 	for _, wire := range wires {
-		e.armOverlayTimer(wire, zone, d, e.zoneKind(zone) == dhwZoneKind, false, rule)
+		e.armOverlayTimer(nil, wire, zone, d, e.zoneKind(zone) == dhwZoneKind, false, rule)
 	}
 	return nil
 }
