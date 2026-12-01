@@ -248,6 +248,8 @@ func zoneView(in *tado.Install, z *tado.Zone) map[string]any {
 		"circuit":                  nil,
 		"reporter":                 nil,
 		"measuring_device":         nil,
+		"elected":                  nil,
+		"elected_source":           nil,
 		"open_window_detection":    z.OpenWindowEnabled(),
 		"open_window_duration_sec": z.OpenWindowSeconds(),
 		"early_start":              in.Options.EarlyStart(z.Number),
@@ -288,6 +290,10 @@ func zoneView(in *tado.Install, z *tado.Zone) map[string]any {
 	}
 	if z.MeasuringDevice != "" {
 		out["measuring_device"] = normalizeRef(in, z.MeasuringDevice)
+	}
+	if elected, err := in.ElectedDevice(z.Number); err == nil {
+		out["elected"] = hexRef(elected)
+		out["elected_source"] = in.ElectedSource(z.Number)
 	}
 	return out
 }

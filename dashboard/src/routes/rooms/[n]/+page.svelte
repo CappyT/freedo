@@ -23,7 +23,7 @@
 		parseOffset,
 		type RoomOptions
 	} from '#lib/roomoptions.ts';
-	import { COORDINATOR_SOURCE, electedDevice, readingUnix, sourceNote, sourceValue, sourceWrites } from '#lib/roomtemp.ts';
+	import { COORDINATOR_SOURCE, electedByDefault, electedDevice, readingUnix, sourceNote, sourceValue, sourceWrites } from '#lib/roomtemp.ts';
 	import { api } from '#lib/session.ts';
 	import { flipSignText } from '#lib/sign.ts';
 	import { toasts } from '#lib/toast.svelte.ts';
@@ -159,6 +159,7 @@
 	});
 	const electedKind = $derived(members.find((d) => d.eui === elected)?.kind ?? null);
 	const note = $derived(zone ? sourceNote(zone, external, electedKind) : 'device');
+	const byDefault = $derived(zone ? electedByDefault(zone) : false);
 	const maxAgeMinutes = $derived(Math.round((info?.room_temp_max_age_sec ?? 1800) / 60));
 	const readingAge = $derived(external?.ageSec == null ? '' : fmt.ago(readingUnix(external.ageSec)));
 	// Home Assistant pushes a room temperature that a device-owned zone drops. The warning stays until the person picks the thermometer.
@@ -171,7 +172,6 @@
 		if (note === 'fresh') return electedName ? t('roomSource.note.fresh', { ...age, device: electedName }) : t('roomSource.note.fresh.any', age);
 		if (note === 'stale') return electedName ? t('roomSource.note.stale', { ...age, device: electedName }) : t('roomSource.note.stale.any', age);
 		if (note === 'no_reading') return t('roomSource.note.none');
-		if (note === 'choose') return t('roomSource.note.choose');
 		return t(note === 'thermostat' ? 'roomSource.note.thermostat' : 'roomSource.note.device');
 	});
 
@@ -559,6 +559,9 @@
 								</optgroup>
 							</select>
 						</label>
+						{#if byDefault}
+							<p class="note" data-testid="source-default">{t('roomSource.default', { device: electedName ?? elected ?? '' })}</p>
+						{/if}
 						<p class={note === 'no_reading' ? 'notice tone-warning' : 'note'} data-testid="source-note">
 							{#if note === 'no_reading'}<Icon name="warning" />{/if}
 							<span>{noteText}</span>

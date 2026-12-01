@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { COORDINATOR_SOURCE, electedDevice, readingUnix, roomTempState, sourceNote, sourceValue, sourceWrites } from '../src/lib/roomtemp.ts';
+import { COORDINATOR_SOURCE, electedDevice, electedByDefault, readingUnix, roomTempState, sourceNote, sourceValue, sourceWrites } from '../src/lib/roomtemp.ts';
 import type { ExternalTemp, InstallZone } from '../src/lib/types.ts';
 
 const none: ExternalTemp = {
@@ -48,31 +48,32 @@ describe('readingUnix', () => {
 	});
 });
 
-type Source = Pick<InstallZone, 'members' | 'reporter' | 'measuring_device' | 'owner'>;
+type Source = Pick<InstallZone, 'members' | 'reporter' | 'measuring_device' | 'owner' | 'elected' | 'elected_source'>;
 const room = (over: Partial<Source> = {}): Source => ({
 	members: ['aa', 'bb'],
 	reporter: null,
 	measuring_device: null,
 	owner: 'device',
+	elected: null,
+	elected_source: null,
 	...over
 });
 
 describe('the elected device', () => {
-	it('is the stored measuring device first', () => {
-		expect(electedDevice(room({ measuring_device: 'bb', reporter: 'aa' }))).toBe('bb');
+	it('is the one the daemon names, declared or chosen by default', () => {
+		expect(electedDevice(room({ elected: 'bb', elected_source: 'declared', reporter: 'bb' }))).toBe('bb');
+		expect(electedDevice(room({ elected: 'aa', elected_source: 'default' }))).toBe('aa');
 	});
 
-	it('is the reporter when no measuring device is stored', () => {
-		expect(electedDevice(room({ reporter: 'aa' }))).toBe('aa');
-	});
-
-	it('is the only member when nothing else is set', () => {
-		expect(electedDevice(room({ members: ['aa'] }))).toBe('aa');
-	});
-
-	it('is none with several members and no election, and with no member', () => {
+	it('is none when the daemon names none: the thermometer owns the zone, or the room has no member', () => {
 		expect(electedDevice(room())).toBeNull();
 		expect(electedDevice(room({ members: [] }))).toBeNull();
+	});
+
+	it('is by default only when the daemon chose it and a device owns the zone', () => {
+		expect(electedByDefault(room({ elected: 'aa', elected_source: 'default' }))).toBe(true);
+		expect(electedByDefault(room({ elected: 'aa', elected_source: 'declared' }))).toBe(false);
+		expect(electedByDefault(room())).toBe(false);
 	});
 });
 
@@ -82,12 +83,11 @@ describe('the option of the select', () => {
 	});
 
 	it('is the elected device when a device owns the zone', () => {
-		expect(sourceValue(room({ measuring_device: 'bb' }))).toBe('bb');
-		expect(sourceValue(room({ reporter: 'aa' }))).toBe('aa');
-		expect(sourceValue(room({ members: ['aa'] }))).toBe('aa');
+		expect(sourceValue(room({ elected: 'bb', elected_source: 'declared' }))).toBe('bb');
+		expect(sourceValue(room({ elected: 'aa', elected_source: 'default' }))).toBe('aa');
 	});
 
-	it('is empty with several members and no election', () => {
+	it('is empty when the daemon names no elected device', () => {
 		expect(sourceValue(room())).toBe('');
 	});
 });
@@ -118,15 +118,12 @@ describe('the writes of a choice', () => {
 });
 
 describe('the note under the select', () => {
-	it('asks for a choice with several members and no election', () => {
-		expect(sourceNote(room(), undefined)).toBe('choose');
-	});
-
 	it('explains the device when one is elected or the room has one member or none', () => {
 		expect(sourceNote(room({ measuring_device: 'aa' }), fresh)).toBe('device');
 		expect(sourceNote(room({ reporter: 'bb' }), none)).toBe('device');
 		expect(sourceNote(room({ members: ['aa'] }), undefined)).toBe('device');
 		expect(sourceNote(room({ members: [] }), undefined)).toBe('device');
+		expect(sourceNote(room(), undefined)).toBe('device');
 	});
 
 	it('gives the three states of the thermometer', () => {
@@ -147,7 +144,7 @@ describe('the note under the select', () => {
 		expect(sourceNote(room({ measuring_device: 'aa' }), fresh, 'valve')).toBe('device');
 		expect(sourceNote(room({ measuring_device: 'aa' }), fresh)).toBe('device');
 		expect(sourceNote(room({ owner: 'coordinator' }), fresh, 'thermostat')).toBe('fresh');
-		expect(sourceNote(room(), undefined, 'thermostat')).toBe('choose');
+		expect(sourceNote(room(), undefined, 'thermostat')).toBe('thermostat');
 	});
 
 	it('does not ask for a choice while the thermometer owns the zone', () => {

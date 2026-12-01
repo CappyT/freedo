@@ -281,6 +281,9 @@ one or more zones to a heat source. The three have separate identifiers.
   else the first member. The firmware needs one device with role bit 3
   in each such zone. The elected device gets role bit 3 in its `015e` record, and the zone
   document names it as owner. The `reporter` field of the API lists only a declared reporter.
+  `GET /api/zones` (`declared[].elected`, `declared[].electedSource`) and `GET /api/install/zones`
+  (`elected`, `elected_source`) name the elected device and tell whether it is `declared` or `default`.
+  Both are empty on a hot-water zone with no declared reporter and on a zone the coordinator owns.
 - A zone number can be sparse. A valve answers to one logical zone number. The `zone` field
   of the device states it. The circuit number does not depend on the zone number.
 - A circuit needs a heat source, and the heat source must be a wall thermostat. A heating
@@ -368,9 +371,10 @@ change at home writes nothing and applies from the next away.
 
 The daemon chooses the device to write. The commercial coordinator writes `z/s?id=N` only
 to the reporter of the zone, even when the reporter is the wall thermostat. The other
-members take the block from the echo of the reporter. A zone without a reporter and with
-one member writes that member. With more members, `setpoint`, `off`, `auto` and `boost`
-write every member. The answer then holds the members in `target`, separated by commas
+members take the block from the echo of the reporter. A heating zone that a device owns
+writes its elected device, declared or chosen by default. A zone with one member writes that
+member. A heating zone that the coordinator owns, with more members, has no elected device:
+`setpoint`, `off`, `auto` and `boost` write every member. The answer then holds the members in `target`, separated by commas
 (serial number, or EUI when a device has none), and the sum of their pending downlinks in
 `pending`. The hot water zone writes the wall thermostat.
 
@@ -412,7 +416,9 @@ replaces queued writes that repeat the old overlay.
 
 ### Zone target in `GET /api/zones`
 
-`declared[].writer` names the device that receives commands. `declared[].target` holds
+`declared[].writer` names the device that receives commands. `declared[].elected` and
+`declared[].electedSource` (`declared` or `default`) name the elected device of a heating zone
+that a device owns. `declared[].target` holds
 `targetC`, `source` (`program`, `overlay`, `boost`, `window` or `away`), `overlay`
 (`kind`, `rule`, `on`, `setpointC`, `endsAt`), `programC`, `programOff`, `hasProgram`,
 `boost`, `known` and `on`.
@@ -584,9 +590,9 @@ served `sched` documents derive from its home programs. A schedule write without
 `POST /api/zones/{n}/window` with `{"open": true}` or `{"open": false}` sets the window
 state from an outside source, for example a Home Assistant sensor.
 
-- The daemon writes `62e0` to the demand reporter when the zone state changes. The other
-  members take the block from the echo of the reporter. Without a reporter, or with an
-  offline one, the daemon writes every member. Each write carries the home state, the program
+- The daemon writes `62e0` to the elected device when the zone state changes. The other
+  members take the block from the echo of the elected device. Without one (a zone that the
+  coordinator owns), or with an offline one, the daemon writes every member. Each write carries the home state, the program
   `6200` and the active overlay.
 - A member that does not accept the write is retried every 30 seconds, 40 times. The daemon
   then lists it in `undelivered`. The list is not stored: after a restart the daemon retries

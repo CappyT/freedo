@@ -722,7 +722,7 @@ export const de: Record<Key, string> = {
 	'roomSource.advanced': 'Erweitert',
 	'roomSource.note.device': 'Das Ventil misst am Heizkörper und liest wärmer als der Raum. Mit dem Home-Assistant-Thermometer liest freedo die Messung und sagt den Ventilen, wie weit sie öffnen.',
 	'roomSource.note.thermostat': 'Der Wandthermostat misst den Raum. Mit dem Home-Assistant-Thermometer verwendet freedo dessen Messung statt des Thermostats.',
-	'roomSource.note.choose': 'Wählen Sie das Gerät, das den Raum misst.',
+	'roomSource.default': 'freedo hat {device} standardmäßig gewählt: Kein Gerät dieses Raums ist als messendes Gerät eingestellt. Wählen Sie hier ein Gerät, um Ihre Wahl zu behalten.',
 	'roomSource.note.fresh': 'Letzter Messwert {temp}, {age}. Schweigt das Thermometer länger als {minutes} Minuten, kehrt der Raum zu {device} zurück.',
 	'roomSource.note.fresh.any': 'Letzter Messwert {temp}, {age}.',
 	'roomSource.note.none': 'Kein Messwert von Home Assistant. Wählen Sie das Thermometer in den Optionen der freedo-Integration.',

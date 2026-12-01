@@ -25,16 +25,19 @@ export function readingUnix(ageSec: number, nowMs: number = Date.now()): number 
 	return Math.round(nowMs / 1000 - ageSec);
 }
 
-type SourceZone = Pick<InstallZone, 'members' | 'reporter' | 'measuring_device' | 'owner'>;
+type SourceZone = Pick<InstallZone, 'members' | 'reporter' | 'measuring_device' | 'owner' | 'elected' | 'elected_source'>;
 
 /** The value of the option of the Home Assistant thermometer. A device option holds the EUI of the device. */
 export const COORDINATOR_SOURCE = 'coordinator';
 
-/** The device that measures the room: the one stored, else the reporter, else the only member. The daemon elects the same way. */
+/** The device that measures the room. The daemon decides it, so the screen never repeats its rule. */
 export function electedDevice(zone: SourceZone): string | null {
-	if (zone.measuring_device) return zone.measuring_device;
-	if (zone.reporter) return zone.reporter;
-	return zone.members.length === 1 ? (zone.members[0] ?? null) : null;
+	return zone.elected;
+}
+
+/** True when freedo chose the elected device because the installation declares none. */
+export function electedByDefault(zone: SourceZone): boolean {
+	return zone.owner !== 'coordinator' && zone.elected !== null && zone.elected_source === 'default';
 }
 
 /** The option the select shows: the thermometer, the elected device, or '' for no choice. */
@@ -58,17 +61,15 @@ export function sourceWrites(zone: SourceZone, choice: string): SourceWrites {
 
 /**
  * The note under the select:
- * - choose: a device owns the zone, several devices are members and none is elected;
  * - thermostat: a device owns the zone and the elected device is a wall thermostat;
  * - device: a device owns the zone;
  * - fresh, no_reading, stale: the thermometer owns the zone, by the state of its reading.
  */
-export type SourceNote = 'choose' | 'thermostat' | 'device' | 'fresh' | 'no_reading' | 'stale';
+export type SourceNote = 'thermostat' | 'device' | 'fresh' | 'no_reading' | 'stale';
 
 /** `electedKind` is the kind of the elected device, null when the device is unknown. */
 export function sourceNote(zone: SourceZone, ext: ExternalTemp | null | undefined, electedKind: DeviceKind | null = null): SourceNote {
 	if (zone.owner !== 'coordinator') {
-		if (electedDevice(zone) === null && zone.members.length > 1) return 'choose';
 		return electedKind === 'thermostat' ? 'thermostat' : 'device';
 	}
 	const state = roomTempState('coordinator', ext);

@@ -10,6 +10,8 @@ const zone = (over: Partial<InstallZone> = {}): InstallZone => ({
 	circuit: 1,
 	reporter: null,
 	measuring_device: null,
+	elected: null,
+	elected_source: null,
 	open_window_detection: true,
 	open_window_duration_sec: 900,
 	early_start: false,

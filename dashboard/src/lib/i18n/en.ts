@@ -722,7 +722,7 @@ export const en = {
 	'roomSource.advanced': 'Advanced',
 	'roomSource.note.device': 'A valve measures on the radiator and reads warmer than the room. With the Home Assistant thermometer, freedo reads the measurement and tells the valves how far to open.',
 	'roomSource.note.thermostat': 'The wall thermostat measures the room. With the Home Assistant thermometer, freedo uses its reading instead of the thermostat.',
-	'roomSource.note.choose': 'Choose the device that measures the room.',
+	'roomSource.default': 'freedo chose {device} by default: no device of this room is set as the one that measures it. Choose a device here to keep your choice.',
 	'roomSource.note.fresh': 'Last reading {temp}, {age}. If the thermometer is silent for more than {minutes} minutes, the room returns to {device}.',
 	'roomSource.note.fresh.any': 'Last reading {temp}, {age}.',
 	'roomSource.note.none': 'No reading from Home Assistant. Choose the thermometer in the options of the freedo integration.',

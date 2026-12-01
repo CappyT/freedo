@@ -460,6 +460,10 @@ export interface InstallZone {
 	circuit: number | null;
 	reporter: string | null;
 	measuring_device: string | null;
+	/** The device that holds the elected role of a device-owned heating zone, null when none does. */
+	elected: string | null;
+	/** Whether the installation declares the elected device or freedo chose it. */
+	elected_source: 'declared' | 'default' | null;
 	open_window_detection: boolean;
 	open_window_duration_sec: number;
 	early_start: boolean;

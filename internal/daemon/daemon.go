@@ -2837,6 +2837,10 @@ func (d *daemon) declaredZones(e *tado.EmuState) []map[string]any {
 		if rep, err := inst.DemandReporter(z.Number); err == nil {
 			zone["reporter"] = rep.Short()
 		}
+		if elected, err := inst.ElectedDevice(z.Number); err == nil {
+			zone["elected"] = elected.Short()
+			zone["electedSource"] = inst.ElectedSource(z.Number)
+		}
 		if sensor, err := inst.MeasuringDevice(z.Number); err == nil {
 			zone["measuringDevice"] = sensor.Short()
 		}

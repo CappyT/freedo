@@ -984,6 +984,25 @@ func (in *Install) ElectedDevice(n int) (*Device, error) {
 	return d, nil
 }
 
+// Election sources of ElectedSource.
+const (
+	ElectedDeclared = "declared"
+	ElectedDefault  = "default"
+)
+
+// ElectedSource tells how zone n got its elected device: the configuration
+// declares it, or freedo picks it (defaultElected). It is empty when the zone
+// has none.
+func (in *Install) ElectedSource(n int) string {
+	if _, err := in.ElectedDevice(n); err != nil {
+		return ""
+	}
+	if _, err := in.DeclaredReporter(n); err == nil {
+		return ElectedDeclared
+	}
+	return ElectedDefault
+}
+
 // defaultElected picks the member of a device-owned heating zone that holds
 // the elected role when the configuration declares no reporter, and returns the
 // reason. The firmware needs one device with bit 3 in every heating zone: only

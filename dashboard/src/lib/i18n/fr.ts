@@ -722,7 +722,7 @@ export const fr: Record<Key, string> = {
 	'roomSource.advanced': 'Avancé',
 	'roomSource.note.device': 'La vanne mesure sur le radiateur et lit plus chaud que la pièce. Avec le thermomètre de Home Assistant, freedo lit la mesure et dit aux vannes de combien ouvrir.',
 	'roomSource.note.thermostat': 'Le thermostat mural mesure la pièce. Avec le thermomètre de Home Assistant, freedo utilise sa mesure à la place du thermostat.',
-	'roomSource.note.choose': 'Choisissez l’appareil qui mesure la pièce.',
+	'roomSource.default': 'freedo a choisi {device} par défaut : aucun appareil de cette pièce n’est défini comme celui qui la mesure. Choisissez ici un appareil pour garder votre choix.',
 	'roomSource.note.fresh': 'Dernière mesure {temp}, {age}. Si le thermomètre se tait plus de {minutes} minutes, la pièce revient à {device}.',
 	'roomSource.note.fresh.any': 'Dernière mesure {temp}, {age}.',
 	'roomSource.note.none': 'Aucune mesure de Home Assistant. Choisissez le thermomètre dans les options de l’intégration freedo.',
