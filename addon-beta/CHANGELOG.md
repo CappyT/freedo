@@ -425,3 +425,20 @@ pre-release has its notes here.
   the bad radio frames around each transmission, for link problems
   ([#50](https://github.com/CappyT/freedo/issues/50)). A bridge with the beta.11 firmware works as
   before.
+
+## 0.12.0-beta.13
+
+- Rooms: a device that refuses an overlay write with `4.00` or `4.02` (for example a zone it does
+  not know yet) no longer gets the same write every 2 seconds. freedo ends that overlay timer, logs
+  one warning with the device, the zone and the write, and asks the device once per hour at most to
+  read its configuration again ([#51](https://github.com/CappyT/freedo/issues/51)).
+- Radio: a zone measure that the device acked on the radio is sent once per round, not 4 times. A
+  late answer counts as delivered, and a `5.03` answer ends the round. The log names a member that
+  acks 10 measures in a row with no answer, and again when it answers
+  ([#50](https://github.com/CappyT/freedo/issues/50)).
+- Rooms (experimental, API only): `measure_push: "change"` on a zone sends the zone measure only when
+  the temperature or the demand changes, as the device firmware does, and at least every 5 minutes.
+- Rooms: deleting a room owned by freedo no longer fails.
+- Bridge firmware (optional, still `v2.11`): with `radio_diagnostics` on, the log names the sender
+  and the receiver of each bad radio frame. A bridge with the beta.12 firmware gives the short
+  record, as before.
