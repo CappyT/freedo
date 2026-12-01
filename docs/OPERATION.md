@@ -691,6 +691,35 @@ own count. So a load never lowers the count, also when the open did not reset th
 `CMD_AIRTIME` with no payload reads the count: `used` and the budget in force (0 means no cap) in milliseconds as `uint32` big endian, then the 61
 buckets as `uint16` big endian in milliseconds, oldest first.
 
+## Zone measure pushes
+
+A zone that the coordinator owns gets a measure push for each member once a minute. Each push is a
+`CON PUT z/p?lid=N` that the member answers with `2.05`. On a plant with 9 members this was 25
+attempts a minute and 76 % of the transmit time, because a member can answer late or answer `5.03`
+while it reads its zone documents. The daemon ends a push round early in three cases:
+
+- The member acked the frame at MAC level and sent no answer in the follow window. The daemon does
+  not repeat the push. The next minute carries the new value. A push with no valid MAC ACK keeps
+  its retries, 4 attempts in all.
+- The member answers `5.03`. The daemon sends no retry and no new message id to that member until
+  the next minute.
+- The member answers `2.05` late, under the message id of one of its last 8 pushes within 5
+  minutes. The daemon counts the push as delivered.
+
+`downlink.measure` in `GET /api/health` counts these ends: `ackedNoAnswer`, `busy` and `late`.
+Each `ackedNoAnswer` and `busy` push also counts in `downlink.dropped`. The downlink history of a
+node shows the reasons `acked-no-answer`, `coap-5.03` and `late-answer`. A rise of `busy` after a
+change of the flow limit shows members that re-read their config.
+
+The zone option `measure_push` is experimental. Set `change` on one zone to test it: the daemon
+pushes only when the zone temperature moved by 0.10 C or the demand by 10 points since the last
+push, and at least every 5 minutes. The default is `minute`. Compare `downlink.measure` and
+`airtime` of the zone before and after, and check that the log has no `entered fallback` line and no
+`reports zone control mode 1` line for a member of the zone. A member that reports `0182` = 1 has
+lost the zone measure and runs on its own sensor. Set the option with
+`PATCH /api/install/zones/{n}`: see [Zone options](API.md#zone-options). The dashboard does not
+show it.
+
 ## Listen before talk
 
 `--lbt` is experimental and the add-ons do not offer it. On a 9-device plant with no other 868 MHz

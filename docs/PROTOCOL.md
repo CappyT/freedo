@@ -1390,6 +1390,46 @@ Sync icon:
 Open: the CoAP tick unit, config URIs 0x1d6 and 0x1d7, the meaning of `62a0` in the `z/p`
 answer, and whether the owner sends its push to its own `8000` entry over the air.
 
+### Zone measure delivery
+
+When the coordinator owns a zone, it pushes the measure to each member as `CON PUT z/p?lid=N`
+with an empty token and expects a `2.05` answer. The rules below follow from the member firmware
+(static analysis of the valve image V and the thermostat image T, no run on the target) and from
+the log of a plant with 9 members.
+
+Firmware facts:
+
+- The handler of `PUT z/p` is the same code on a valve and on the thermostat (V 0x2eabc,
+  T 0x2d3ec). It answers `2.05` with `62a0` in the CoAP answer to the request, so the answer
+  is piggybacked. A member that holds the report gate byte at 1 answers `5.03` with no payload.
+  `4.00` is for an unknown `lid`.
+- The gate byte is 1 from a `2.05` of `d/config` until each zone document that the device
+  wants is read. It has no timer. A change of the served flow limit changes the `d/config` ETag
+  and starts such a period. The plant log shows `5.03` answers to zone measures for up to 70
+  minutes after a re-read of `d/config`.
+- A valve acks the push at MAC level at once and can answer the `2.05` seconds to minutes
+  later, under the MID of an earlier attempt. The plant log shows 78 late answers for the
+  thermostat, with a lag of 1 to 261 s, and median lags of 75 s and 249 s for two valves.
+  Where the late answer waits in the firmware is not read.
+
+Rules of the coordinator:
+
+- A push attempt whose CSL transmit got a valid MAC ACK and no CoAP answer in the follow window
+  ends the round for that node. The next round carries the new value. The outcome is
+  `acked-no-answer` in the downlink history. A missing or invalid Enhanced ACK keeps the
+  retries of the queue: the member may not have the frame.
+- A `2.05` ACK with an empty token and the MID of one of the last 8 pushes to the node within 5
+  minutes counts as delivered for that push. When a newer push to the same zone exists, the late
+  answer moves the counter `downlink.measure.late` only. The answer closes no other write.
+- A `5.03` answer ends the round for that node, with no retry and no new MID: a retry meets the
+  same gate. The next round sends a new push.
+- The member watchdog is 1800 s and the firmware owner pushes on a change of 0.10 C on `4060` or
+  10 points on `40a0` (V 0x2ed40). The zone option `measure_push` set to `change` uses the same
+  thresholds, with a push at least every 5 minutes. It is experimental: no capture shows the
+  members keep the zone over such a push rate. A comment in the zone owner code reports a member
+  that went back to its own sensor between pushes 3 to 5 minutes apart. The conflict with the
+  1800 s watchdog is open.
+
 ### Who gives role bit 3
 
 These facts come from static analysis of the valve image (V), the wall thermostat image (T)
