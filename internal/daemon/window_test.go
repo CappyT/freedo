@@ -63,6 +63,10 @@ func newWindowDaemon(t *testing.T, in *tado.Install, clock *testClock, store *st
 	t.Cleanup(func() {
 		srv.Close()
 		cancel()
+		// The engine tickers read time.Local when they fire. A test that
+		// swaps the host zone restores it in a later cleanup, so the engine
+		// must be gone by then.
+		<-d.done
 	})
 	return d, srv.URL
 }
