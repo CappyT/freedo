@@ -254,3 +254,30 @@ func TestLateZoneMeasureAnswerClosesNoOtherWrite(t *testing.T) {
 		t.Errorf("queue holds %d entries, want the write in flight alone", len(q))
 	}
 }
+
+// TestZoneMeasureBusyAnswerEndsTheRound: a member that answers 5.03 re-reads
+// its zone documents. A retry in the same round gets 5.03 again. The round ends
+// with no new MID and no retry. The next measure goes out as a new push.
+func TestZoneMeasureBusyAnswerEndsTheRound(t *testing.T) {
+	r := newMeasureRig(t)
+	first := r.push(18.25)
+	mid := first.mid
+	answerQueued(t, r.e, r.wire, "5.03")
+	if n := r.e.Pending("VA0000000001"); n != 0 {
+		t.Fatalf("pending = %d after the 5.03, want the round ended", n)
+	}
+	if _, ok, err := r.e.NextQueuedDownlink(r.key); err != nil || ok {
+		t.Errorf("an attempt went out after the 5.03: ok=%t err=%v", ok, err)
+	}
+	s := r.e.Stats()
+	if s.ZoneMeasureBusy != 1 || s.DownlinksDropped != 1 || s.DownlinksDelivered != 0 {
+		t.Errorf("busy=%d dropped=%d delivered=%d, want 1 1 0", s.ZoneMeasureBusy, s.DownlinksDropped, s.DownlinksDelivered)
+	}
+	if h := r.e.history[r.key][0]; h.Result != "dropped" || h.Reason != "coap-5.03" || h.MID != mid {
+		t.Errorf("history = %+v, want dropped coap-5.03 under %04x", h, mid)
+	}
+	second := r.push(18.5)
+	if second.mid == mid {
+		t.Errorf("next round reused MID %04x", mid)
+	}
+}

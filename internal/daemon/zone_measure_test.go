@@ -129,6 +129,33 @@ func TestZoneMeasureAnsweredInTheFollowWindowIsDelivered(t *testing.T) {
 	}
 }
 
+// TestZoneMeasureBusyAnswerIsNotRetried: the follow window carries a 5.03. The
+// round ends with no retry, and the busy counter shows it.
+func TestZoneMeasureBusyAnswerIsNotRetried(t *testing.T) {
+	r := newMeasureRig(t, true)
+	a := r.send(18.25)
+	busy := uplinkFrame(t, r.in, earlyValve, true, tado.CoAPReq{Type: "ACK", Code: "5.03", MID: a.QueueMID, Token: []byte{}})
+	r.d.processCSLCompletion(radio.CSLCompletion{
+		Action: a, Result: &cc1101.CSLTxResult{Sent: 23, Ack: macAck()}, Frames: [][]byte{busy},
+	})
+	if q := r.queue(); len(q) != 0 {
+		t.Fatalf("queue = %+v, want the round ended", q)
+	}
+	*r.now = r.now.Add(time.Minute)
+	r.d.dispatchQueued(r.emu, earlyValve)
+	if got := len(r.rad.queuedAttempts()); got != 1 {
+		t.Errorf("attempts = %d, want 1: no retry after the 5.03", got)
+	}
+	s := r.emu.Stats()
+	if s.ZoneMeasureBusy != 1 || s.ZoneMeasureUnanswered != 0 {
+		t.Errorf("busy=%d unanswered=%d, want 1 0", s.ZoneMeasureBusy, s.ZoneMeasureUnanswered)
+	}
+	downlink, _ := r.d.healthEngine(r.emu, true)["downlink"].(map[string]any)
+	if measure, _ := downlink["measure"].(map[string]any); measure["busy"] != 1 {
+		t.Errorf("downlink.measure = %v, want busy 1", measure)
+	}
+}
+
 // TestZoneMeasureImmediateAckedWithoutAnswer: the radio that sends at once,
 // with no completion, reports the Enhanced ACK in the result. The round ends
 // the same way.

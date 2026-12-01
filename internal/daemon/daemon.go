@@ -2556,6 +2556,7 @@ func (d *daemon) healthEngine(e *tado.EmuState, txArmed bool) map[string]any {
 			"dropped":   stats.DownlinksDropped,
 			"measure": map[string]any{
 				"ackedNoAnswer": stats.ZoneMeasureUnanswered,
+				"busy":          stats.ZoneMeasureBusy,
 				"late":          stats.ZoneMeasureLate,
 			},
 		},

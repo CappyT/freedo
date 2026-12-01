@@ -415,8 +415,8 @@ func TestServerErrorRetryMintsNewIDs(t *testing.T) {
 }
 
 // TestServerErrorRetryMintsNewIDsForZoneMeasure: the zone measure push goes out
-// as a context datagram. Its retry after a 5.xx carries a new MID, and its
-// checksum matches the context addresses.
+// as a context datagram. Its retry after a 5.xx other than 5.03 carries a new
+// MID, and its checksum matches the context addresses.
 func TestServerErrorRetryMintsNewIDsForZoneMeasure(t *testing.T) {
 	in := synthInstall(t)
 	in.Options.ZoneOwners = map[int]string{4: ZoneOwnerCoordinator}
@@ -430,9 +430,9 @@ func TestServerErrorRetryMintsNewIDsForZoneMeasure(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := headRequest(t, e, wire)
-	answerQueued(t, e, wire, "5.03")
+	answerQueued(t, e, wire, "5.00")
 	if n := e.Pending("VA0000000001"); n != 1 {
-		t.Fatalf("5.03 left %d writes queued, want the measure for a retry", n)
+		t.Fatalf("5.00 left %d writes queued, want the measure for a retry", n)
 	}
 	now = now.Add(serverErrorRetryBackoff)
 	second := headRequest(t, e, wire)

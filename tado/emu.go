@@ -435,6 +435,8 @@ type EmuStats struct {
 	// ZoneMeasureLate counts the late 2.05 answers taken for a zone measure that
 	// had ended its round.
 	ZoneMeasureLate int
+	// ZoneMeasureBusy counts the zone measures that a device answered 5.03.
+	ZoneMeasureBusy int
 }
 
 // queuedDownlink is one pending command to a device. The CoAP datagram is built
@@ -5673,6 +5675,8 @@ func (e *EmuState) confirmByMID(srcEUI []byte, m *CoAPMessage) {
 				if m.Code == "4.00" || m.Code == "4.02" {
 					e.closeRefusedTimer(srcEUI, d, m.Code)
 				}
+			case d.kind == zoneMeasureKind && m.Code == "5.03":
+				e.endBusyMeasure(key, d)
 			case strings.HasPrefix(m.Code, "5."):
 				if err := e.remintDownlink(d, srcEUI); err != nil {
 					e.log.Log("Data", "self", e.name(srcEUI), rsnBuildFail+" "+err.Error(), "")

@@ -56,7 +56,7 @@ curl -H "Authorization: Bearer $(cat freedo_api_token)" http://127.0.0.1:8080/ap
   A newer write to the same zone replaces a queued one that is not yet on air. The history
   shows the replaced message as `superseded`.
 - After a `5.xx` answer from a device, the daemon repeats the write with a new message id
-  and token.
+  and token. The zone measure push is the exception for `5.03`: that round ends with no repeat.
 - The daemon exits with code 1 when the live radio loop ends on an error. The service
   manager or the container restart policy then starts it again. The API keeps serving
   after a replay ends.
@@ -904,7 +904,9 @@ at least one alarm. `/api/nodes` shows the same data as `LowBattery`, `Fault`, `
 - `downlink.measure` in `GET /api/health` counts how the zone measure pushes of the coordinator ended
   without a confirmed answer. `ackedNoAnswer` is the number of rounds that a device acknowledged at
   MAC level and did not answer in the follow window. The daemon does not repeat such a push: the
-  next round carries the new value. Each of them also counts in `downlink.dropped`. `late` is the
+  next round carries the new value. `busy` is the number of pushes that a device answered `5.03`: the
+  daemon ends that round for the node, with no retry and no new message id. Each of these also counts
+  in `downlink.dropped`. `late` is the
   number of answers that came after the round ended, under the message id of one of the last 8 pushes
   to the node within 5 minutes. The newest push of a zone then also counts in `downlink.delivered`.
 - `downlink.kinds` in `GET /api/health` exists in live mode. It counts the traffic that the radio put

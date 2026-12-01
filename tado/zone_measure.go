@@ -49,6 +49,17 @@ func (e *EmuState) SettleZoneMeasure(dstEUI []byte, mid uint16, seq byte) bool {
 	return true
 }
 
+// endBusyMeasure ends the round of the zone measure d, the head of the queue,
+// that its node answered 5.03. The node re-reads its zone documents and holds
+// the zone plane closed. A retry or a new MID would meet the same answer, so
+// the next round carries the value.
+func (e *EmuState) endBusyMeasure(key string, d *queuedDownlink) {
+	e.queue[key] = e.queue[key][1:]
+	e.stats.DownlinksDropped++
+	e.stats.ZoneMeasureBusy++
+	e.recordDownlinkOutcome(key, d, "dropped", "coap-5.03")
+}
+
 func (e *EmuState) noteMeasureSent(key string, mid uint16, zone int) {
 	list := append(e.sentMeasures[key], sentMeasure{mid: mid, zone: zone, at: e.cfg.Now(), open: true})
 	if len(list) > sentMeasureKeep {
