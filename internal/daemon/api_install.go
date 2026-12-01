@@ -179,6 +179,9 @@ type zonePatch struct {
 	// Owner names who owns the zone: "device" or "coordinator". See
 	// tado/zone_owner.go.
 	Owner *string `json:"owner"`
+	// MeasurePush is when the coordinator pushes the measure of an owned zone:
+	// "minute" or "change". Experimental, see tado/zone_measure.go.
+	MeasurePush *string `json:"measure_push"`
 	// PID sets the controller gains kp, ki and kd; null returns the zone to
 	// the default ones.
 	PID optPID `json:"pid"`
@@ -261,6 +264,7 @@ func zoneView(in *tado.Install, z *tado.Zone) map[string]any {
 		"device_overlay_end_sec":   nil,
 		"offset_mode":              nil,
 		"owner":                    nil,
+		"measure_push":             nil,
 		"pid":                      nil,
 		"away_temperature_c":       nil,
 		"radiator_w":               nil,
@@ -276,6 +280,7 @@ func zoneView(in *tado.Install, z *tado.Zone) map[string]any {
 		out["offset_mode"] = in.Options.ZoneOffset(z.Number).Mode
 		out["pid"] = in.Options.ZonePID(z.Number)
 		out["owner"] = in.Options.ZoneOwner(z.Number)
+		out["measure_push"] = in.Options.ZoneMeasurePush(z.Number)
 		if c, ok := in.Options.AwayTemperatures[z.Number]; ok {
 			out["away_temperature_c"] = c
 		}

@@ -247,6 +247,10 @@ type Options struct {
 	// default) or the coordinator, which then runs the zone controller on an
 	// external room temperature. See zone_owner.go.
 	ZoneOwners map[int]string `yaml:"zone_owner"`
+	// ZoneMeasurePushes names when the coordinator pushes the measure of an owned
+	// heating zone to its members: MeasurePushMinute (the default) or
+	// MeasurePushChange. See zone_measure.go.
+	ZoneMeasurePushes map[int]string `yaml:"zone_measure_push"`
 	// AwayTemperatures holds the temperature a heating zone keeps in away, per
 	// zone. A zone outside the map, or at RoomMinC, is off in away.
 	AwayTemperatures map[int]float64 `yaml:"away_temperature_c"`
@@ -835,6 +839,7 @@ func (in *Install) checkOptions(c *issues) {
 	in.checkZoneOffsets(c)
 	in.checkZonePIDs(c)
 	in.checkZoneOwners(c)
+	in.checkZoneMeasurePush(c)
 	in.checkAwayTemperatures(c)
 	in.checkRadiatorsW(c)
 	in.checkSharedSpaces(c)

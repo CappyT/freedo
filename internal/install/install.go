@@ -215,6 +215,9 @@ func ReadInstall(ctx context.Context, q Querier) (*tado.Install, uint64, error) 
 	if err := loadZoneOwners(kv, &in.Options); err != nil {
 		return nil, 0, err
 	}
+	if err := loadZoneMeasurePush(kv, &in.Options); err != nil {
+		return nil, 0, err
+	}
 	if err := loadAwayTemperatures(kv, &in.Options); err != nil {
 		return nil, 0, err
 	}
@@ -832,6 +835,16 @@ func (s *Store) ReplaceInstall(ctx context.Context, in *tado.Install) (uint64, e
 		}
 		values = append(values, [2]string{ZoneOwnerKey(zone), string(raw)})
 	}
+	for zone, mode := range in.Options.ZoneMeasurePushes {
+		if mode == "" || mode == tado.MeasurePushMinute {
+			continue
+		}
+		raw, err := json.Marshal(mode)
+		if err != nil {
+			return 0, err
+		}
+		values = append(values, [2]string{ZoneMeasurePushKey(zone), string(raw)})
+	}
 	for zone, c := range in.Options.AwayTemperatures {
 		values = append(values, [2]string{AwayTemperatureKey(zone), strconv.FormatFloat(c, 'g', -1, 64)})
 	}
@@ -1134,6 +1147,34 @@ func loadZoneOwners(kv map[string]string, o *tado.Options) error {
 			o.ZoneOwners = map[int]string{}
 		}
 		o.ZoneOwners[zone] = owner
+	}
+	return nil
+}
+
+// zoneMeasurePushPrefix starts the install key of a zone's measure push mode,
+// stored as a JSON string. The key exists only while the zone pushes on change.
+const zoneMeasurePushPrefix = "zone_measure_push."
+
+func ZoneMeasurePushKey(zone int) string { return zoneMeasurePushPrefix + strconv.Itoa(zone) }
+
+func loadZoneMeasurePush(kv map[string]string, o *tado.Options) error {
+	for key, raw := range kv {
+		rest, ok := strings.CutPrefix(key, zoneMeasurePushPrefix)
+		if !ok {
+			continue
+		}
+		zone, err := strconv.Atoi(rest)
+		if err != nil {
+			return fmt.Errorf("install %s: %w", key, err)
+		}
+		var mode string
+		if err := json.Unmarshal([]byte(raw), &mode); err != nil {
+			return fmt.Errorf("install %s: %w", key, err)
+		}
+		if o.ZoneMeasurePushes == nil {
+			o.ZoneMeasurePushes = map[int]string{}
+		}
+		o.ZoneMeasurePushes[zone] = mode
 	}
 	return nil
 }

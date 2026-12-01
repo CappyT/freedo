@@ -58,6 +58,13 @@ const (
 	// and a member seen on air went back to its own sensor between pushes 3 to
 	// 5 minutes apart.
 	ownerPushEvery = ownerStep
+	// The change push mode (tado.MeasurePushChange) sends when the zone
+	// temperature moved by ownerPushCenti or the demand by ownerPushPct since
+	// the last push, the thresholds of the owner firmware, and at least every
+	// ownerPushMaxAge.
+	ownerPushCenti  = 10
+	ownerPushPct    = 10
+	ownerPushMaxAge = 5 * time.Minute
 )
 
 // ownerSample is one temperature the controller read, for Tref.
@@ -77,7 +84,11 @@ type zoneOwner struct {
 	haveOut  bool
 	evalAt   time.Time
 	pushedAt time.Time
-	lost     bool // no temperature at the last step, logged once
+	// pushedCenti and pushedPct are the temperature and the demand of the last
+	// push.
+	pushedCenti int
+	pushedPct   int
+	lost        bool // no temperature at the last step, logged once
 }
 
 // update steps the controller with the setpoint sp and the temperature t, both
@@ -102,6 +113,22 @@ func (x *zoneOwner) update(pid tado.ZonePID, spC, tC float64, now time.Time) int
 	tref := x.hist[0].c
 	out := float64(pid.Kp)*errCenti/2000 + float64(pid.Ki)*x.integ/30000 - float64(pid.Kd)*(tC-tref)*100/2000
 	return int(math.Round(min(max(out, 0), 100)))
+}
+
+// pushDue reports whether the measure goes to the members of the zone now.
+// changed tells that the step moved the measure. In the minute mode a changed
+// measure goes at once and an unchanged one every ownerPushEvery. In the change
+// mode only a move past the thresholds goes, and an unchanged measure every
+// ownerPushMaxAge.
+func (x *zoneOwner) pushDue(mode string, tC float64, pct int, changed bool, now time.Time) bool {
+	if mode != tado.MeasurePushChange {
+		return changed || now.Sub(x.pushedAt) >= ownerPushEvery
+	}
+	if x.pushedAt.IsZero() || now.Sub(x.pushedAt) >= ownerPushMaxAge {
+		return true
+	}
+	dCenti, dPct := int(math.Round(tC*100))-x.pushedCenti, pct-x.pushedPct
+	return max(dCenti, -dCenti) >= ownerPushCenti || max(dPct, -dPct) >= ownerPushPct
 }
 
 // reset zeroes the controller state, as the valve does when it reads the zone
@@ -236,7 +263,7 @@ func (d *daemon) stepZoneOwner(e *tado.EmuState, inst *tado.Install, z *tado.Zon
 		d.requestQueuedDispatch(o.Target)
 		log.Printf("zone %d owner: notify %s tok=%s obs=%d %.2f C demand %d%%", z.Number, o.Device, o.Token, o.Seq, tC, pct)
 	}
-	if !changed && now.Sub(x.pushedAt) < ownerPushEvery {
+	if !x.pushDue(inst.Options.ZoneMeasurePush(z.Number), tC, pct, changed, now) {
 		return
 	}
 	members, err := inst.ZoneMembers(z.Number)
@@ -252,7 +279,7 @@ func (d *daemon) stepZoneOwner(e *tado.EmuState, inst *tado.Install, z *tado.Zon
 		}
 		d.requestQueuedDispatch(target)
 	}
-	x.pushedAt = now
+	x.pushedAt, x.pushedCenti, x.pushedPct = now, int(math.Round(tC*100)), pct
 	if changed {
 		log.Printf("zone %d owner: %.2f C (%s) demand %d%%", z.Number, tC, source, pct)
 	}

@@ -2,6 +2,7 @@ package tado
 
 import (
 	"io"
+	"strings"
 	"testing"
 	"time"
 )
@@ -279,5 +280,31 @@ func TestZoneMeasureBusyAnswerEndsTheRound(t *testing.T) {
 	second := r.push(18.5)
 	if second.mid == mid {
 		t.Errorf("next round reused MID %04x", mid)
+	}
+}
+
+// TestCheckZoneMeasurePush: the push mode is one of the two, on a declared
+// heating zone.
+func TestCheckZoneMeasurePush(t *testing.T) {
+	for _, tc := range []struct {
+		zone int
+		mode string
+		want string
+	}{
+		{3, MeasurePushChange, ""},
+		{3, MeasurePushMinute, ""},
+		{0, MeasurePushChange, "not a heating zone"},
+		{99, MeasurePushChange, "no zone 99"},
+		{3, "hourly", "must be minute or change"},
+	} {
+		in := fixtureInstall(t)
+		in.Options.ZoneMeasurePushes = map[int]string{tc.zone: tc.mode}
+		err := in.Validate()
+		switch {
+		case tc.want == "" && err != nil:
+			t.Errorf("zone %d mode %q: %v", tc.zone, tc.mode, err)
+		case tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)):
+			t.Errorf("zone %d mode %q: err=%v, want %q", tc.zone, tc.mode, err, tc.want)
+		}
 	}
 }

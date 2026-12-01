@@ -225,6 +225,23 @@ func TestInstallRoundTripKeepsAwayTemperatures(t *testing.T) {
 	}
 }
 
+// TestInstallRoundTripKeepsZoneMeasurePush: the change mode of a zone survives
+// the database, and the minute mode, the default, is not stored.
+func TestInstallRoundTripKeepsZoneMeasurePush(t *testing.T) {
+	in, err := tado.Parse([]byte(fixtureInstallYAML + "  zone_measure_push: {1: change, 3: minute}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, _ := storeWithInstall(t, in)
+	got, _, err := store.LoadInstall(context.Background())
+	if err != nil {
+		t.Fatalf("LoadInstall: %v", err)
+	}
+	if want := (map[int]string{1: tado.MeasurePushChange}); !reflect.DeepEqual(got.Options.ZoneMeasurePushes, want) {
+		t.Errorf("loaded measure push modes = %v, want %v", got.Options.ZoneMeasurePushes, want)
+	}
+}
+
 // TestInstallRoundTripKeepsRadiatorsW: the radiator power of a zone survives the
 // database, and a zone that states none loads none.
 func TestInstallRoundTripKeepsRadiatorsW(t *testing.T) {

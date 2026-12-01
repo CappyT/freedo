@@ -6,6 +6,7 @@ package tado
 // A member can answer the 2.05 late, under the MID of an earlier attempt.
 
 import (
+	"maps"
 	"slices"
 	"strconv"
 	"time"
@@ -107,5 +108,48 @@ func (e *EmuState) lateMeasureAnswer(key string, m *CoAPMessage) {
 			Result: "delivered", Reason: "late-answer", Completed: now.UTC(),
 		})
 		return
+	}
+}
+
+const (
+	// MeasurePushMinute pushes the measure of an owned zone to every member
+	// once a minute, and is the default.
+	MeasurePushMinute = "minute"
+	// MeasurePushChange pushes it when the zone temperature moved by 0.10 C or
+	// the demand by 10 points since the last push, and at least every 5
+	// minutes. These are the thresholds of the owner firmware. Experimental.
+	MeasurePushChange = "change"
+)
+
+// ZoneMeasurePush returns when the measure of zone goes to its members.
+func (o Options) ZoneMeasurePush(zone int) string {
+	if v, ok := o.ZoneMeasurePushes[zone]; ok && v != "" {
+		return v
+	}
+	return MeasurePushMinute
+}
+
+// CheckMeasurePush reports what is wrong with a push mode, or "".
+func CheckMeasurePush(mode string) string {
+	switch mode {
+	case MeasurePushMinute, MeasurePushChange:
+		return ""
+	}
+	return "must be " + MeasurePushMinute + " or " + MeasurePushChange
+}
+
+func (in *Install) checkZoneMeasurePush(c *issues) {
+	for _, zone := range slices.Sorted(maps.Keys(in.Options.ZoneMeasurePushes)) {
+		path := "options.zone_measure_push." + strconv.Itoa(zone)
+		if msg := CheckMeasurePush(in.Options.ZoneMeasurePushes[zone]); msg != "" {
+			c.errf(path, "%s", msg)
+			continue
+		}
+		switch z, err := in.ZoneByNumber(zone); {
+		case err != nil:
+			c.errf(path, "no zone %d is declared", zone)
+		case z.Kind != ZoneHeating:
+			c.errf(path, "zone %d is not a heating zone", zone)
+		}
 	}
 }

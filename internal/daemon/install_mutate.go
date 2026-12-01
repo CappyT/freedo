@@ -879,6 +879,9 @@ func (s *stateStore) PatchZone(ctx context.Context, number int, p zonePatch) (in
 		if err := patchZoneOwner(ctx, tx, cur, number, p); err != nil {
 			return err
 		}
+		if err := patchZoneMeasurePush(ctx, tx, cur, number, p); err != nil {
+			return err
+		}
 		if err := patchZoneAway(ctx, tx, number, p.AwayTemperatureC); err != nil {
 			return err
 		}
@@ -1083,6 +1086,9 @@ func (s *stateStore) DeleteZone(ctx context.Context, number int, expect *uint64)
 			return err
 		}
 		if err := clearInstallValue(ctx, tx, install.ZonePIDKey(number)); err != nil {
+			return err
+		}
+		if err := clearInstallValue(ctx, tx, install.ZoneMeasurePushKey(number)); err != nil {
 			return err
 		}
 		if err := clearInstallValue(ctx, tx, install.AwayTemperatureKey(number)); err != nil {
@@ -1423,4 +1429,31 @@ func patchZoneOwner(ctx context.Context, tx querier, cur *tado.Install, number i
 		return err
 	}
 	return setInstallValue(ctx, tx, install.ZoneOwnerKey(number), string(raw))
+}
+
+// patchZoneMeasurePush stores when the zone pushes its measure. Only a heating
+// zone takes it. The default, a push each minute, is not stored.
+func patchZoneMeasurePush(ctx context.Context, tx querier, cur *tado.Install, number int, p zonePatch) error {
+	mode := p.MeasurePush
+	if mode == nil {
+		return nil
+	}
+	if msg := tado.CheckMeasurePush(*mode); msg != "" {
+		return badf("measure_push: %s", msg)
+	}
+	z, err := cur.ZoneByNumber(number)
+	if err != nil {
+		return notFoundf("no zone %d", number)
+	}
+	if z.Kind != tado.ZoneHeating {
+		return badf("measure_push: zone %d is not a heating zone", number)
+	}
+	if *mode == tado.MeasurePushMinute {
+		return clearInstallValue(ctx, tx, install.ZoneMeasurePushKey(number))
+	}
+	raw, err := json.Marshal(*mode)
+	if err != nil {
+		return err
+	}
+	return setInstallValue(ctx, tx, install.ZoneMeasurePushKey(number), string(raw))
 }
