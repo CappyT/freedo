@@ -69,7 +69,7 @@ run_case() {
     "$@" "$image" /run.sh 2>&1
 }
 
-contains() { echo "$2" | grep -qF "$1"; }
+contains() { echo "$2" | grep -qF -- "$1"; }
 
 stable=abc-freedo
 beta=abc-freedo-beta
