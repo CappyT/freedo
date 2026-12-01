@@ -375,12 +375,19 @@ zone queued adds none. A return that the retry limit or a 4.xx other than 4.00 a
 4.02 drops leaves the deadline due for the next tick (`TestDroppedReturnKeepsTimer`,
 `TestModeEndsTimer`). A reload that removes a zone drops its deadlines.
 
-A node that answers the return `4.00` or `4.02` has a stale zone table (see "Zone with
-no device that has role bit 3"), and a resend gets the same answer. freedo closes the
-deadline, also in the stored state, logs one warning with the node, the zone and the
-code, and queues the `d/config` re-read trigger for the node. It queues that trigger
-at most once per hour for a node. Any other failure keeps the retry above
-(`TestTimerReturnRefusedClosesTheTimer`, `TestTimerReturnRefusedRereadsOncePerHour`).
+A node that answers a write that arms or ends a deadline `4.00` or `4.02` takes no
+resend: `PUT z/s` answers `4.02` for a bad query or a zone id missing from the zone table
+of the node (see "Zone with no device that has role bit 3"), and it never answers `4.00`.
+freedo closes that deadline, also in the stored state. The deadline is the one the
+refused write armed (a boost, a timed setpoint, a hot-water overlay) or ends (the return
+of an elapsed timer, a mode, a return to schedule). The zone cache takes a block only when
+the node takes the write, so the zone stays as the node holds it. freedo logs one warning
+with the node, the zone, the code and the kind of the write. It says "zone id unknown to
+the device (stale zone table)" for `4.02` and "bad request" for `4.00`. It also queues the
+`d/config` re-read trigger for the node, at most once per hour for a node, also when
+another path queued a trigger. Any other failure keeps the retry above
+(`TestTimerReturnRefusedClosesTheTimer`, `TestTimerStartRefusedClosesTheTimer`,
+`TestTimerRefusedRereadsOncePerHour`).
 
 The node cache holds one heating block per node and records the zone that it came
 from. A write to another zone of the same node restates the zone cache instead.
@@ -1468,8 +1475,9 @@ So the election, the re-read triggers and the reaction to `0182` are cloud decis
 holds the cloud role and takes them over. It pushes each changed `d/config` document at once:
 a wall thermostat or a wireless sensor, which takes a document only on its own `GET`, gets
 the re-read trigger, and a valve gets the `d/config` write. A valve with no known logical id
-cannot take the write, so it gets the re-read trigger too. A `4.00` or `4.02` answer to the
-return of a timer makes freedo close the timer and queue the re-read trigger.
+cannot take the write, so it gets the re-read trigger too. A `4.00` or `4.02` answer to a
+write that arms or ends an overlay timer makes freedo close that timer and queue the re-read
+trigger.
 
 ### Zone with no device that has role bit 3
 
