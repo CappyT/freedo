@@ -35,8 +35,8 @@ func TestSketchDamagedAckIsNoAnchorMiss(t *testing.T) {
 	}
 	text := string(sketch)
 	for _, want := range []string{
-		"if (!txn.sawAckLen) anchorMiss(txn.job.shortAddr);",
-		"if (raw[0] == CSL_ACK_LEN_BYTE) txn.sawAckLen = true;",
+		"if (!(txn.sawAckLen && txn.anchored)) anchorMiss(txn.job.shortAddr);",
+		"if (!crcOk && raw[0] == CSL_ACK_LEN_BYTE) txn.sawAckLen = true;",
 		"CSL_ACK_LEN_BYTE = 29;",
 	} {
 		if !strings.Contains(text, want) {

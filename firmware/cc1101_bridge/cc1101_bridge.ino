@@ -438,7 +438,7 @@ struct CslTxn {
   uint8_t outcome;
   uint8_t sent;
   bool sawInvalid;
-  bool sawAckLen;  // an invalid frame in the ACK window had the Enhanced ACK length byte
+  bool sawAckLen;  // a bad-CRC frame in the ACK window had the Enhanced ACK length byte
   bool targetStored;
   bool anchored;     // the train is timed on an anchor, so its end is fixed
   bool lbtPending;   // the listen before the first frame is not done yet
@@ -1851,9 +1851,10 @@ static void cslStepWake(uint64_t now) {
 
 static void cslStepAck(uint64_t now) {
   if (now >= txn.windowEndUs) {
-    // A damaged frame of the Enhanced ACK length shows that the device was awake at the
-    // predicted sample. The anchor is right and bit errors cost the ACK.
-    if (!txn.sawAckLen) anchorMiss(txn.job.shortAddr);
+    // A bad-CRC frame of the Enhanced ACK length in an anchored train shows that the device
+    // was awake at the predicted sample: the anchor is right and bit errors cost the ACK. A
+    // train with no anchor timing covers a whole period and shows nothing about the anchor.
+    if (!(txn.sawAckLen && txn.anchored)) anchorMiss(txn.job.shortAddr);
     cslCompleteNow(txn.sawInvalid ? OUT_BADACK : OUT_NOACK);
     return;
   }
@@ -1869,10 +1870,9 @@ static void cslStepAck(uint64_t now) {
     // node says nothing about this Data frame.
     bool crcOk = rxCrcOk(raw, rawLen);
     if (!crcOk) cslNoteBadFrame(BAD_WINDOW_ACK, raw, rawLen, freqest);
-    if (!crcOk || (raw[1] == 0x42 && raw[2] == 0xEE)) {
-      txn.sawInvalid = true;
-      if (raw[0] == CSL_ACK_LEN_BYTE) txn.sawAckLen = true;
-    }
+    if (!crcOk || (raw[1] == 0x42 && raw[2] == 0xEE)) txn.sawInvalid = true;
+    // An intact Enhanced ACK that fails the field checks belongs to another exchange.
+    if (!crcOk && raw[0] == CSL_ACK_LEN_BYTE) txn.sawAckLen = true;
     // No auto-ACK in this window: its TX would cover the Enhanced ACK of the
     // target. The other node retransmits an uplink it sees unacknowledged.
     cslStoreInbound(raw, rawLen, nullptr, 0, freqest);
@@ -2392,14 +2392,14 @@ static void cmdQueue(const uint8_t *p, uint16_t len) {
 
 // ------------------------------------------------------------ command execution
 
-// Only PING, GDO and CSLQUEUE run while a transaction is in flight. Everything
+// Only PING, GDO, CSLQUEUE, CONFIGURED, AIRTIME, LBT and BADFRAMES run while a transaction is in flight. Everything
 // else waits for the state machine, so no host strobe lands mid transaction.
 static bool cmdNeedsRadio(uint8_t cmd) {
   return cmd != CMD_PING && cmd != CMD_GDO && cmd != CMD_CSLQUEUE && cmd != CMD_CONFIGURED &&
          cmd != CMD_AIRTIME && cmd != CMD_LBT && cmd != CMD_BADFRAMES;
 }
 
-// PING, XFER, GDO, RESET, STROBE, CONFIGURED, AIRTIME and LBT run on a chip with
+// PING, XFER, GDO, RESET, STROBE, CONFIGURED, AIRTIME, LBT and BADFRAMES run on a chip with
 // reset values. An unknown command stays BAD_CMD.
 static bool cmdNeedsConfigured(uint8_t cmd) {
   switch (cmd) {

@@ -282,9 +282,10 @@ the start of that frame and not to the start of the Data frame. The gap is a con
 and is not tuned on air.
 
 **Anchor table.** An anchor has no age limit: 4 missed Enhanced ACKs in a row
-drop it, as in the commercial bridge. An ACK window that ends with an invalid frame of length
-byte 29, the length of an Enhanced ACK, is not a miss: the device was awake at the predicted
-sample, and the job still ends with BADACK. Eviction picks the least recently
+drop it, as in the commercial bridge. An ACK window of an anchored train that ends with a
+bad-CRC frame of length byte 29, the length of an Enhanced ACK, is not a miss: the device was
+awake at the predicted sample, and the job still ends with BADACK. A train with no anchor timing
+covers a whole period, so the miss counts. Eviction picks the least recently
 refreshed entry. The samples follow the nominal period of 1 s. The
 guard starts at 40 ms on each side of the sample and grows by 30 ppm of the
 time since the last refresh, up to half a period: past that the train covers

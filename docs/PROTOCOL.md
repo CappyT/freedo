@@ -2459,10 +2459,12 @@ Enhanced ACK phase.
   `0x1b`, which v2.8 never sends.
 - Anchor life. The commercial coordinator keeps a neighbour until 4 missed
   Enhanced ACKs. The bridge has no age limit and keeps the anchor until 4
-  misses in a row. An ACK window that ends with an invalid frame of length byte 29, the length
-  of an Enhanced ACK, is not a miss: the device builds the ACK in a fixed layout, so it sampled
-  the channel at the predicted instant and the frame arrived damaged. The job still ends with
-  `0x17`.
+  misses in a row. An ACK window of an anchored train that ends with a bad-CRC frame of length
+  byte 29, the length of an Enhanced ACK, is not a miss: the device builds the ACK in a fixed
+  layout, so it sampled the channel at the predicted instant and the frame arrived damaged. The
+  job still ends with `0x17`. A train with no anchor timing (a bootstrap job over an anchor that
+  has missed, or a new neighbour) covers a whole period and shows nothing about the anchor: the
+  miss counts.
 - Drift. The bridge measures none and follows the nominal period of 1 s. The commercial rule
   (two samples at least 60 periods apart, error above 480 us per period discarded) divides
   the error of samples that are stamped to 32 us. The bridge stamps a sample on the GDO0 edge
@@ -2523,12 +2525,17 @@ miss, else the train of one period. The echo does not end as "no target sample a
 
 ### Bad-CRC frame records
 
-The bridge counts the frames with a bad PHY CRC that a queued job receives in its ACK window and
-in its follow window (the `dropped` byte of the follow reply). With `CMD_BADFRAMES` (`0x12`, 1
-byte: 0 or 1, echoed) on, it also keeps a record of the first 4 of each window, so a lost
-Enhanced ACK or a lost answer shows what arrived instead. The daemon sends the switch in
-`Configure`, before the airtime load. A bridge that predates the command answers `0xE0` and the
-daemon runs without records. The switch is off after boot and after `CMD_RESET`.
+A frame with a bad PHY CRC in the ACK window or the follow window of a queued job leaves no
+trace in the reply, except that the follow reply counts in `dropped` the bad frames of the
+follow window and the good frames that find no slot. With `CMD_BADFRAMES` (`0x12`, 1 byte: 0 or
+1, echoed) on, the bridge keeps a record of the first 4 bad frames of each window, so a lost
+Enhanced ACK or a lost answer shows what arrived instead. The switch is off after boot and
+after `CMD_RESET`. The daemon sends it in `Configure`, before the airtime load. A bridge that
+predates the command answers `0xE0`, and the daemon runs without records.
+
+The bridge flushes a frame whose length byte is 0 or above 140 while it assembles it: it makes no
+record and no count. A length byte of 1 or 2 gives a head that the bridge pads with zero bytes.
+The length byte is the one received, so a bit error can change it.
 
 A `CSLQUEUE` poll sends one record per reply, before the completion of its job. The reply starts
 with the type byte `02` (a completion is `00`, an inbound frame `01`):
