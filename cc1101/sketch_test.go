@@ -44,3 +44,22 @@ func TestSketchDamagedAckIsNoAnchorMiss(t *testing.T) {
 		}
 	}
 }
+
+// This pins the lines that the host depends on: the command byte and the type
+// byte and length of the bad frame record.
+func TestSketchBadFrameContract(t *testing.T) {
+	sketch, err := os.ReadFile("../firmware/cc1101_bridge/cc1101_bridge.ino")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(sketch)
+	for _, want := range []string{
+		fmt.Sprintf("CMD_BADFRAMES = 0x%02x", cmdBadFrames),
+		fmt.Sprintf("respBuf[0] = %d;", cslQueueBadFrame),
+		fmt.Sprintf("sendResp(ST_OK, respBuf, %d);", badFrameRecordLen),
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the sketch does not say %q", want)
+		}
+	}
+}

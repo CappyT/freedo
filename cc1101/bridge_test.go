@@ -62,7 +62,7 @@ func (p *firmwarePort) Write(data []byte) (int, error) {
 		reply = []byte("CC1101BRIDGE v2.5")
 	case cmdAirtime:
 		reply = make([]byte, airtimeReplyLen)
-	case cmdLBT:
+	case cmdLBT, cmdBadFrames:
 		reply = append([]byte(nil), payload...)
 	}
 	p.read = append(p.read, autoAckResponse(0, reply)...)

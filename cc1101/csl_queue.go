@@ -68,11 +68,14 @@ type CSLQueueRequest struct {
 	CSLPhase     uint16
 }
 
-// CSLQueueEvent is either a completed transaction or an authenticated inbound
-// frame captured while the on-chip scheduler owns the radio.
+// CSLQueueEvent is a completed transaction, an authenticated inbound frame
+// captured while the on-chip scheduler owns the radio, or the record of a frame
+// with a failed PHY CRC that a job saw. The records of a job come before its
+// completion.
 type CSLQueueEvent struct {
 	Completion *CSLQueueCompletion
 	Inbound    *RxFrame
+	BadFrame   *CSLBadFrame
 }
 
 // EnqueueCSLData submits one timed unicast to the on-chip per-neighbor FIFO.
@@ -186,7 +189,7 @@ func validCSLQueueEvent(status byte, data []byte) bool {
 }
 
 // parseCSLQueueEvent decodes a poll reply: nil for an empty queue, else one
-// completion or one inbound frame.
+// completion, one inbound frame or one bad frame record.
 func parseCSLQueueEvent(status byte, data []byte) (*CSLQueueEvent, error) {
 	if len(data) == 0 && status == 0 {
 		return nil, nil
@@ -200,6 +203,13 @@ func parseCSLQueueEvent(status byte, data []byte) (*CSLQueueEvent, error) {
 			return nil, fmt.Errorf("CSL queue inbound frame is malformed")
 		}
 		return &CSLQueueEvent{Inbound: frame}, nil
+	}
+	if data[0] == cslQueueBadFrame {
+		bad := parseBadFrame(data)
+		if status != 0 || bad == nil {
+			return nil, fmt.Errorf("CSL queue bad frame record is malformed")
+		}
+		return &CSLQueueEvent{BadFrame: bad}, nil
 	}
 	// The firmware appends the Enhanced ACK and the follow frames to an OK
 	// completion only, and every other outcome is a CSLTX failure status.

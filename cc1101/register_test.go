@@ -123,6 +123,8 @@ func (p *regPort) Write(data []byte) (int, error) {
 			p.scal++
 		}
 		reply = []byte{0x0f}
+	case cmdBadFrames:
+		reply = []byte{data[4]}
 	}
 	p.read = append(p.read, autoAckResponse(0, reply)...)
 	return len(data), nil

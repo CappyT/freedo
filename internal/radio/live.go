@@ -921,6 +921,11 @@ func (r *Live) drainCSL() (bool, error) {
 		r.publishAcks([][]byte{event.Inbound.Payload})
 		return true, nil
 	}
+	if bad := event.BadFrame; bad != nil {
+		// The record comes before the completion of its job, so the job is still pending.
+		LogCRCDrop("csl "+bad.Window.String(), r.cslPending[bad.ID].action.Node, bad.Frame)
+		return true, nil
+	}
 	completion := event.Completion
 	if completion == nil {
 		return false, nil
@@ -1038,13 +1043,23 @@ func cslCompletionFrames(result *cc1101.CSLTxResult) [][]byte {
 }
 
 // LogCRCDrop records a frame the chip received with a failed PHY CRC. The ESP
-// hands such frames up on the CSL paths; decrypting one fails the MIC.
+// reports the first bytes of such a frame in the ACK and follow windows of a
+// queued job (path "csl ack" or "csl follow"). len is the length byte as the
+// chip received it, which a bit error can change.
 func LogCRCDrop(path, node string, frame *cc1101.RxFrame) {
 	if node != "" {
 		path += " node=" + node
 	}
-	log.Printf("%s: dropped CRC-failed frame len=%d rssi=%.1f lqi=%d head=%x",
-		path, len(frame.Payload), frame.RSSIdBm, frame.LQI, frame.Payload[:min(len(frame.Payload), 3)])
+	length := len(frame.Payload)
+	if frame.WireLen != 0 {
+		length = frame.WireLen
+	}
+	freqest := ""
+	if frame.HasFreqEst {
+		freqest = fmt.Sprintf(" freqest=%d", frame.FreqEst)
+	}
+	log.Printf("%s: dropped CRC-failed frame len=%d rssi=%.1f lqi=%d%s head=%x",
+		path, length, frame.RSSIdBm, frame.LQI, freqest, frame.Payload[:min(len(frame.Payload), 3)])
 }
 
 func (r *Live) publishCSLCompletion(completion CSLCompletion) {

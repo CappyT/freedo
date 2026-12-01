@@ -2521,6 +2521,35 @@ a long watch capture). It sends the echo to a synced device behind the short tra
 sends the echo with `CSLBootstrapAlways`: the bridge uses the anchor when it has one with no
 miss, else the train of one period. The echo does not end as "no target sample anchor".
 
+### Bad-CRC frame records
+
+The bridge counts the frames with a bad PHY CRC that a queued job receives in its ACK window and
+in its follow window (the `dropped` byte of the follow reply). With `CMD_BADFRAMES` (`0x12`, 1
+byte: 0 or 1, echoed) on, it also keeps a record of the first 4 of each window, so a lost
+Enhanced ACK or a lost answer shows what arrived instead. The daemon sends the switch in
+`Configure`, before the airtime load. A bridge that predates the command answers `0xE0` and the
+daemon runs without records. The switch is off after boot and after `CMD_RESET`.
+
+A `CSLQUEUE` poll sends one record per reply, before the completion of its job. The reply starts
+with the type byte `02` (a completion is `00`, an inbound frame `01`):
+
+| bytes | field |
+|---|---|
+| 0 | type `02` |
+| 1-2 | job id, big endian |
+| 3 | window: 0 ACK window, 1 follow window |
+| 4 | length byte of the frame as received |
+| 5-7 | the 3 bytes after the length byte |
+| 8 | RSSI register byte (`cc1101.rssiDBm` converts it) |
+| 9 | LQI, CRC bit clear |
+| 10 | FREQEST |
+
+The daemon logs one line per record, with the node of the job:
+`csl ack node=<node>: dropped CRC-failed frame len=29 rssi=-85.5 lqi=12 freqest=-13 head=42ee17`.
+See [Operation](OPERATION.md#bad-crc-frames-in-the-log) for how to read it. A host that never
+sends the switch never gets the type `02`, so an older host reads the poll as before. The records
+exist for a queued job only. `CMD_CSLTX` keeps its reply layout.
+
 ### Channel access
 
 The bridge listens before it transmits only when the host turns the listen on (`CMD_LBT`, daemon

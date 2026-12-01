@@ -46,6 +46,11 @@ The contract with the host driver:
   with the same 2 bytes. Another length answers `E1`, an enable byte above 1 answers
   `E3`. It is off with -80 dBm after boot and after RESET. The command is allowed while
   the flag is false: the host sends it before CONFIGURED. See Listen before talk in Design.
+- `12` BADFRAMES takes 1 byte, enable (0 or 1). It answers `00` with the same byte. Another
+  length answers `E1`, a byte above 1 answers `E3`. It is off after boot and after RESET. The
+  command is allowed while the flag is false: the host sends it before CONFIGURED. A bridge
+  without the command answers `E0`, and the host runs without the records. See Bad-CRC frame
+  records in Design.
 - Status bytes `00`, `10` to `1D` and `E0` to `E4`. `1B` BUSY, `1C` UNCONFIGURED and `1D`
   AIRTIME are new in v2.11, see Listen before talk, Configured flag and Airtime in Design. `1D`
   comes only when the host set a budget.
@@ -193,6 +198,24 @@ BADACK: a frame with a bad CRC, or a frame with the Enhanced ACK frame control
 `42 EE`. A frame with a bad CRC in the follow window takes no follow slot,
 counts in the follow `dropped` byte and goes to no inbound record: its payload
 fails the MIC on the host.
+
+**Bad-CRC frame records.** With `CMD_BADFRAMES` on, the bridge keeps a record of each frame
+with a bad PHY CRC that a queued job received in its ACK window and in its follow window, at
+most 4 per window and job. The follow `dropped` byte still counts every bad frame of the follow
+window. The record holds the
+window, the length byte as received, the first 3 bytes after it, RSSI, LQI (without the CRC
+bit) and FREQEST. A poll sends the records of a job one by one, before the completion of that
+job. A poll reply that starts with the type byte `02` is a record:
+
+```
+02 idHi idLo window len b0 b1 b2 rssi lqi freqest
+```
+
+`window` is 0 for the ACK window and 1 for the follow window. The type byte `00` is a
+completion and `01` an inbound frame, as before. A host that does not send `CMD_BADFRAMES`
+never gets the type `02`, so a host from before this command reads the poll as it did. A
+record is only for a queued job: `CMD_CSLTX` keeps its reply layout and sends none. The
+records of a completion that is parked in the ring wait for the poll. A RESET clears them.
 
 **Outcome before watchdog.** The machine looks at the outcome of a transaction
 before it looks at the transaction guard, so an OK outcome that waits for a free

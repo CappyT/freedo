@@ -200,6 +200,7 @@ const (
 	cmdConfigured = 0x0F // the register set is loaded
 	cmdAirtime    = 0x10 // time on air over the window, the budget and the minute buckets
 	cmdLBT        = 0x11 // listen before talk: enable, threshold in dBm
+	cmdBadFrames  = 0x12 // records of bad-CRC frames in the CSL queue poll: enable
 
 	statusUnconfigured = 0x1c
 	statusAirtime      = 0x1d

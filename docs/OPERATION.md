@@ -710,6 +710,37 @@ tries and the daemon sends it again after 2 s. `GET /api/health` shows `lbt` wit
 daemon started. The reason for the default and for the Enhanced ACK, which has no listen, is in
 [Channel access](PROTOCOL.md#channel-access).
 
+## Bad-CRC frames in the log
+
+A queued CSL job listens twice: 50 ms for the Enhanced ACK of the device, then 500 ms for its
+answer. The chip passes a frame with a bad PHY CRC to the ESP32, and the ESP32 drops it. With
+bridge firmware that has `CMD_BADFRAMES`, the daemon logs the head of each such frame, at most 4
+per window and job:
+
+```text
+csl ack node=Camera: dropped CRC-failed frame len=29 rssi=-85.5 lqi=12 freqest=-13 head=42ee17
+csl follow node=Camera: dropped CRC-failed frame len=61 rssi=-96.0 lqi=5 freqest=8 head=69ec41
+```
+
+- The first word after `csl` is the window: `ack` (the 50 ms after the Data frame) or `follow` (the
+  500 ms after the ACK). `node` is the node of the job.
+- `len` is the length byte of the frame as the chip received it. A bit error can change it. The
+  Enhanced ACK of a device has length 29.
+- `head` is the 3 bytes after the length byte, in hex. `42ee` starts an Enhanced ACK and `69ec` or
+  `79ec` a Data frame. The third byte is the MAC sequence.
+- `rssi` is in dBm, `lqi` is the CC1101 link quality (lower is better) and `freqest` is the
+  residual carrier offset in FSCTRL0 units.
+
+An `ack` line with `len=29` and `head=42ee` goes with `CSLTX received invalid Enhanced ACK`
+(status `0x17`): the device sent its ACK and the frame arrived damaged. The device was awake at
+the predicted sample, so the bridge does not count an anchor miss for the job. Compare `rssi`
+across nodes to see whether a node has a weak return path.
+
+The daemon asks for the records at every start. A bridge from before this change answers
+`0xE0` and the daemon runs without the lines, with no error. The banner is `v2.11` in both
+cases: to get the lines, flash the firmware of the release of the daemon, see
+[Bridge firmware level](#bridge-firmware-level). The records exist for queued jobs only.
+
 ## Synthesizer lock
 
 The CC1101 cannot hold the carrier while its synthesizer is not locked. After every SCAL the

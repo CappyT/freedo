@@ -25,6 +25,8 @@
 //   CSL state machine never does.
 //   The host can switch on a listen before talk (CMD_LBT). It runs before the first
 //   frame of a train and of a pair beacon, and never before an Enhanced ACK.
+//   The host can ask for a short record of each frame with a bad PHY CRC that a queued
+//   job saw in its ACK or follow window (CMD_BADFRAMES).
 
 #include <Arduino.h>
 #include <SPI.h>
@@ -85,7 +87,8 @@ enum : uint8_t {
   CMD_PAIRWIN = 0x0E,
   CMD_CONFIGURED = 0x0F,
   CMD_AIRTIME = 0x10,
-  CMD_LBT = 0x11
+  CMD_LBT = 0x11,
+  CMD_BADFRAMES = 0x12
 };
 
 // Status bytes of the response header. The host maps every one of them.
@@ -231,6 +234,9 @@ static const uint8_t CSL_NEIGHBOR_DEPTH = 32;  // one fragmented datagram batch
 static const uint8_t CSL_JOB_POOL = 128;
 static const uint8_t CSL_JOB_NONE = 0xFF;
 static const uint8_t CSL_COMPLETE_DEPTH = 8;
+// Bad-CRC frames kept per job and per window (ACK, follow). The rest only count.
+static const uint8_t CSL_BAD_PER_WINDOW = 4;
+static const uint8_t CSL_BAD_MAX = 2 * CSL_BAD_PER_WINDOW;
 // The length byte of an Enhanced ACK: a device that sent one was awake at the sample.
 static const uint8_t CSL_ACK_LEN_BYTE = 29;
 static const uint8_t CSL_INBOUND_DEPTH = 32;
@@ -367,6 +373,19 @@ struct CslAnchor {
   uint64_t refreshUs;
 };
 
+enum : uint8_t { BAD_WINDOW_ACK = 0, BAD_WINDOW_FOLLOW = 1 };
+
+// What the host gets of a frame with a failed PHY CRC: the length byte as received,
+// the first 3 bytes after it and the status of the receiver.
+struct CslBadFrame {
+  uint8_t window;
+  uint8_t len;
+  uint8_t head[3];
+  uint8_t rssi;
+  uint8_t lqi;
+  uint8_t freqest;
+};
+
 struct CslCompletion {
   uint16_t id;
   uint8_t flags;
@@ -375,6 +394,9 @@ struct CslCompletion {
   uint8_t ackLen;
   uint8_t ack[MAX_RX_RAW];
   CslFollow follow;
+  uint8_t badCount;
+  uint8_t badNext;  // the next record that a poll sends
+  CslBadFrame bad[CSL_BAD_MAX];
 };
 
 struct CslInbound {
@@ -431,6 +453,10 @@ struct CslTxn {
   uint8_t ack[MAX_RX_RAW];
   uint8_t ackLen;
   CslFollow follow;
+  uint8_t badCount;
+  uint8_t badAck;
+  uint8_t badFollow;
+  CslBadFrame bad[CSL_BAD_MAX];
 };
 
 struct RxAssembler {
@@ -482,6 +508,9 @@ static uint32_t airBudgetMs = 0;
 // Listen before talk, set by CMD_LBT. Off after boot and after CMD_RESET.
 static bool lbtOn = false;
 static int8_t lbtThresholdDbm = LBT_THRESHOLD_DEFAULT_DBM;
+// Bad-CRC frame records for the CSLQUEUE poll, set by CMD_BADFRAMES. Off after boot and
+// after CMD_RESET, so a host that never asks gets the poll replies of v2.11 only.
+static bool badFrameReports = false;
 // The instant from which the RSSI of the receiver is valid: set when the chip enters RX.
 static uint64_t rxValidUs = 0;
 
@@ -1582,6 +1611,22 @@ static void cslStoreInboundForJob(const uint8_t *raw, size_t rawLen, const CslJo
 
 // ------------------------------------------------------------ CSL state machine
 
+// Keep the head of a frame with a failed PHY CRC for the host, up to a limit per window.
+static void cslNoteBadFrame(uint8_t window, const uint8_t *raw, size_t rawLen, uint8_t freqest) {
+  if (!badFrameReports || rawLen < 4) return;
+  uint8_t *seen = (window == BAD_WINDOW_ACK) ? &txn.badAck : &txn.badFollow;
+  if (*seen >= CSL_BAD_PER_WINDOW) return;
+  (*seen)++;
+  CslBadFrame *bad = &txn.bad[txn.badCount++];
+  memset(bad, 0, sizeof(*bad));
+  bad->window = window;
+  bad->len = raw[0];
+  memcpy(bad->head, raw + 1, min((size_t)3, rawLen - 3));
+  bad->rssi = raw[rawLen - 2];
+  bad->lqi = raw[rawLen - 1] & ~CRC_OK_BIT;
+  bad->freqest = freqest;
+}
+
 static uint8_t cslWireStatus(uint8_t outcome) {
   if (outcome == OUT_OK) return ST_OK;
   if (outcome == OUT_INPUT) return ST_INPUT;
@@ -1649,6 +1694,8 @@ static bool cslPark() {
   done->ackLen = txn.ackLen;
   if (done->ackLen) memcpy(done->ack, txn.ack, done->ackLen);
   done->follow = txn.follow;
+  done->badCount = txn.badCount;
+  memcpy(done->bad, txn.bad, sizeof(done->bad));
   cslCompleteTail = (uint8_t)((cslCompleteTail + 1) % CSL_COMPLETE_DEPTH);
   cslCompleteCount++;
   return true;
@@ -1820,7 +1867,9 @@ static void cslStepAck(uint64_t now) {
     // Only a frame that can be a damaged Enhanced ACK turns NOACK into BADACK:
     // a CRC failure or the Enhanced ACK frame control. An uplink of another
     // node says nothing about this Data frame.
-    if (!rxCrcOk(raw, rawLen) || (raw[1] == 0x42 && raw[2] == 0xEE)) {
+    bool crcOk = rxCrcOk(raw, rawLen);
+    if (!crcOk) cslNoteBadFrame(BAD_WINDOW_ACK, raw, rawLen, freqest);
+    if (!crcOk || (raw[1] == 0x42 && raw[2] == 0xEE)) {
       txn.sawInvalid = true;
       if (raw[0] == CSL_ACK_LEN_BYTE) txn.sawAckLen = true;
     }
@@ -1855,6 +1904,7 @@ static void cslStepFollow(uint64_t now) {
   rxTake(raw, &rawLen, nullptr, &freqest);
   if (!rxCrcOk(raw, rawLen)) {  // a corrupted frame must not take a follow slot
     if (txn.follow.dropped != 0xFF) txn.follow.dropped++;
+    cslNoteBadFrame(BAD_WINDOW_FOLLOW, raw, rawLen, freqest);
     return;
   }
   bool match = cslFollowMatch(raw, rawLen, txn.job.data);
@@ -2262,6 +2312,21 @@ static void cmdQueueEnqueue(const uint8_t *p, uint16_t len) {
 static void cmdQueuePoll() {
   if (cslCompleteCount != 0) {
     CslCompletion *done = &cslComplete[cslCompleteHead];
+    // The records of a job go out before its completion, so the host still knows the job.
+    if (badFrameReports && done->badNext < done->badCount) {
+      const CslBadFrame *bad = &done->bad[done->badNext++];
+      respBuf[0] = 2;
+      respBuf[1] = (uint8_t)(done->id >> 8);
+      respBuf[2] = (uint8_t)done->id;
+      respBuf[3] = bad->window;
+      respBuf[4] = bad->len;
+      memcpy(respBuf + 5, bad->head, sizeof(bad->head));
+      respBuf[8] = bad->rssi;
+      respBuf[9] = bad->lqi;
+      respBuf[10] = bad->freqest;
+      sendResp(ST_OK, respBuf, 11);
+      return;
+    }
     size_t out = 0;
     respBuf[out++] = 0;
     respBuf[out++] = (uint8_t)(done->id >> 8);
@@ -2331,7 +2396,7 @@ static void cmdQueue(const uint8_t *p, uint16_t len) {
 // else waits for the state machine, so no host strobe lands mid transaction.
 static bool cmdNeedsRadio(uint8_t cmd) {
   return cmd != CMD_PING && cmd != CMD_GDO && cmd != CMD_CSLQUEUE && cmd != CMD_CONFIGURED &&
-         cmd != CMD_AIRTIME && cmd != CMD_LBT;
+         cmd != CMD_AIRTIME && cmd != CMD_LBT && cmd != CMD_BADFRAMES;
 }
 
 // PING, XFER, GDO, RESET, STROBE, CONFIGURED, AIRTIME and LBT run on a chip with
@@ -2399,6 +2464,7 @@ static void execCommand(CmdMsg *msg) {
       lbtOn = false;
       lbtThresholdDbm = LBT_THRESHOLD_DEFAULT_DBM;
       airBudgetMs = 0;
+      badFrameReports = false;
       sendResp(ST_OK, nullptr, 0);
       break;
     }
@@ -2531,6 +2597,19 @@ static void execCommand(CmdMsg *msg) {
       lbtOn = p[0] != 0;
       lbtThresholdDbm = (int8_t)p[1];
       sendResp(ST_OK, p, 2);
+      break;
+    }
+    case CMD_BADFRAMES: {
+      if (len != 1) {
+        sendResp(ST_BAD_LEN, nullptr, 0);
+        break;
+      }
+      if (p[0] > 1) {
+        sendResp(ST_BAD_ARGS, nullptr, 0);
+        break;
+      }
+      badFrameReports = p[0] != 0;
+      sendResp(ST_OK, p, 1);
       break;
     }
     case CMD_AIRTIME: {

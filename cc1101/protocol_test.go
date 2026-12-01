@@ -51,6 +51,8 @@ func (p *crcPort) Write(data []byte) (int, error) {
 		p.read = append(p.read, autoAckResponse(0, make([]byte, len(body)))...)
 	case cmdStrobe:
 		p.read = append(p.read, autoAckResponse(0, []byte{0x0f})...)
+	case cmdBadFrames:
+		p.read = append(p.read, autoAckResponse(0, body)...)
 	case cmdStream:
 		p.read = append(p.read, rspMagic, streamEnd, 0x00)
 	default:

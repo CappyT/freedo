@@ -203,6 +203,10 @@ func (b *Bridge) Configure(opts ...ConfigureOption) error {
 	if err := b.CalibrateSynth(); err != nil {
 		return fmt.Errorf("configure: %w", err)
 	}
+	// A firmware without the records is not an error: the log lacks the lines.
+	if err := b.SetBadFrameReports(true); err != nil && !errors.Is(err, ErrBadFrameReportsUnsupported) {
+		return fmt.Errorf("configure: bad frame reports: %w", err)
+	}
 	if steps.airtime != nil || steps.budget != nil {
 		var buckets [AirtimeBuckets]uint16
 		if steps.airtime != nil {
@@ -673,6 +677,17 @@ type RxFrame struct {
 	CRCOK      bool
 	FreqEst    int  // residual carrier offset (FREQEST) in FSCTRL0 units, signed
 	HasFreqEst bool // false when the receive path reports no FREQEST
+	// WireLen is the length byte of a frame that the bridge reports by its first
+	// bytes only. It is 0 when Payload is the whole frame.
+	WireLen int
+}
+
+// rssiDBm converts the RSSI status byte of the CC1101 to dBm (datasheet table 31).
+func rssiDBm(raw byte) float64 {
+	if raw >= 128 {
+		return (float64(raw)-256)/2 - 74
+	}
+	return float64(raw)/2 - 74
 }
 
 // parseRxBlob turns a raw on-chip blob ([length][payload][rssi][lqi/crc]) into an
@@ -689,13 +704,9 @@ func parseRxBlob(data []byte) *RxFrame {
 	}
 	rssiRaw := data[1+length]
 	lqiCRC := data[1+length+1]
-	rssi := float64(rssiRaw)/2 - 74
-	if rssiRaw >= 128 {
-		rssi = (float64(rssiRaw)-256)/2 - 74
-	}
 	frame := &RxFrame{
 		Payload: append([]byte{}, data[1:1+length]...),
-		RSSIdBm: rssi,
+		RSSIdBm: rssiDBm(rssiRaw),
 		LQI:     lqiCRC & 0x7F,
 		CRCOK:   lqiCRC&0x80 != 0,
 	}
