@@ -1461,7 +1461,7 @@ So the election, the re-read triggers and the reaction to `0182` are cloud decis
 holds the cloud role and takes them over. It pushes each changed `d/config` document at once:
 a wall thermostat or a wireless sensor, which takes a document only on its own `GET`, gets
 the re-read trigger, and a valve gets the `d/config` write. A valve with no known logical id
-takes the new document at its next own read. freedo has no reaction to a `4.02` answer.
+cannot take the write, so it gets the re-read trigger too. freedo has no reaction to a `4.02` answer.
 
 ### Zone with no device that has role bit 3
 

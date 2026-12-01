@@ -455,13 +455,13 @@ func (e *EmuState) refreshConfigDocuments() map[string]bool {
 			continue
 		}
 		// No logical id yet, or a device that refuses the write: keep the served
-		// document current and leave the push to the first uplink that names one.
+		// document current and have the device read it again at once.
 		_, snap, err := e.mergeDeviceConfig(key, w)
 		if err != nil {
 			e.log.Log("Config", dev.Ref(), "", rsnBuildFail+" d/config "+err.Error(), "")
 			continue
 		}
-		e.setConfigDocument(key, snap)
+		e.setConfigDocumentReread(key, snap)
 	}
 	return written
 }

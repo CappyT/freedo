@@ -4599,13 +4599,14 @@ func (e *EmuState) enqueueConfig(target string, id int, w ConfigWrite, origin Or
 // coalesceConfigWrites drops the d/config writes queued to key ahead of the
 // newest one and not on the air yet. Each carries the whole document and homes
 // the valve's motor, and the newest merges on the document the earlier ones
-// wrote, so it alone brings the device to the same state.
+// wrote, so it alone brings the device to the same state. A waiting re-read
+// trigger goes too: the write carries the document the trigger would fetch.
 func (e *EmuState) coalesceConfigWrites(key string) {
 	q := e.queue[key]
 	newest := q[len(q)-1]
 	kept := make([]*queuedDownlink, 0, len(q))
 	for _, d := range q[:len(q)-1] {
-		if d.kind == "config" && !d.inFlight {
+		if (d.kind == "config" || d.kind == configRereadKind) && !d.inFlight {
 			e.recordDownlinkOutcome(key, d, "superseded", "newer-config-document")
 			continue
 		}
@@ -4720,9 +4721,22 @@ func (e *EmuState) serveConfig(wire []byte, w ConfigWrite) error {
 // 015d (withheldModuleDocument), whose ETag differs. One trigger waiting in the
 // queue covers every later change: the GET after it reads the newest document.
 func (e *EmuState) setConfigDocument(key string, snap cfgSnapshot) {
+	if !e.isThermostat(key) && !e.isSensor(key) {
+		e.cfgDoc[key] = snap
+		return
+	}
+	e.setConfigDocumentReread(key, snap)
+}
+
+// setConfigDocumentReread stores the document of key and queues the re-read
+// trigger when its ETag moved. Every device kind runs the trigger, a PUT d/config
+// with no payload, so a valve that cannot take the document write yet uses it.
+func (e *EmuState) setConfigDocumentReread(key string, snap cfgSnapshot) {
 	previous, held := e.cfgDoc[key]
 	e.cfgDoc[key] = snap
-	if held && bytes.Equal(previous.etag, snap.etag) || (!e.isThermostat(key) && !e.isSensor(key)) || e.ConfigRereadQueued(key) {
+	// A valve that held no document is the first bind of the installation: it
+	// reads the document on its own, and only a moved ETag is a change to push.
+	if held && bytes.Equal(previous.etag, snap.etag) || e.ConfigRereadQueued(key) || !held && !e.isThermostat(key) && !e.isSensor(key) {
 		return
 	}
 	if err := e.queueConfigReread(key); err != nil {
