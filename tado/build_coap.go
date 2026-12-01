@@ -191,13 +191,27 @@ func BuildZoneRelay(msg, srcIID, dstEUI []byte, srcPort, dstPort uint16) ([]byte
 	return append(out, msg...), nil
 }
 
-// restampCoAP re-serializes a link-local datagram built by BuildCoAP with a
-// new Message-ID and token, and recomputes its UDP checksum from srcEUI and
-// dstEUI. Every other field of the message stays as it was.
+// restampCoAP re-serializes a datagram built by BuildCoAP or BuildContextCoAP
+// with a new Message-ID and token, and recomputes its UDP checksum from srcEUI
+// and dstEUI. Every other field of the message stays as it was.
 func restampCoAP(pkt []byte, mid uint16, token, srcEUI, dstEUI []byte) ([]byte, error) {
-	const header = 9 // IPHC (2), UDP-NHC (1), ports (4), checksum (2)
-	if len(pkt) < header || pkt[0] != iphcLinkLocal0 || pkt[1] != iphcLinkLocal1 || pkt[2] != nhcUDPPortsIn {
-		return nil, errors.New("tado: not a link-local datagram with an inline checksum")
+	var (
+		header  int // bytes before the CoAP message
+		portsAt int // offset of the two ports
+		srcAddr = linkLocalFromWire(srcEUI)
+		dstAddr = linkLocalFromWire(dstEUI)
+	)
+	switch {
+	case len(pkt) >= 9 && pkt[0] == iphcLinkLocal0 && pkt[1] == iphcLinkLocal1 && pkt[2] == nhcUDPPortsIn:
+		header, portsAt = 9, 3 // IPHC (2), UDP-NHC (1), ports (4), checksum (2)
+	case len(pkt) >= 10 && pkt[0] == iphcContext0 && pkt[1] == iphcContext1 && pkt[2] == cidBothCtx0 && pkt[3] == nhcUDPPortsIn:
+		header, portsAt = 10, 4 // IPHC (2), CID (1), UDP-NHC (1), ports (4), checksum (2)
+		srcAddr, dstAddr = contextAddr(srcEUI), contextAddr(dstEUI)
+		if srcAddr == nil || dstAddr == nil {
+			return nil, errors.New("tado: context datagram needs 8-byte source and destination EUIs")
+		}
+	default:
+		return nil, errors.New("tado: not a link-local or context datagram with an inline checksum")
 	}
 	if len(token) > 8 {
 		return nil, errors.New("tado: CoAP token must be at most 8 bytes")
@@ -215,9 +229,9 @@ func restampCoAP(pkt []byte, mid uint16, token, srcEUI, dstEUI []byte) ([]byte, 
 	msg = binary.BigEndian.AppendUint16(msg, mid)
 	msg = append(msg, token...)
 	msg = append(msg, old[4+tkl:]...)
-	sp, dp := binary.BigEndian.Uint16(pkt[3:5]), binary.BigEndian.Uint16(pkt[5:7])
-	out := append([]byte(nil), pkt[:7]...)
-	out = binary.BigEndian.AppendUint16(out, udpChecksumV6(linkLocalFromWire(srcEUI), linkLocalFromWire(dstEUI), sp, dp, msg))
+	sp, dp := binary.BigEndian.Uint16(pkt[portsAt:]), binary.BigEndian.Uint16(pkt[portsAt+2:])
+	out := append([]byte(nil), pkt[:portsAt+4]...)
+	out = binary.BigEndian.AppendUint16(out, udpChecksumV6(srcAddr, dstAddr, sp, dp, msg))
 	return append(out, msg...), nil
 }
 

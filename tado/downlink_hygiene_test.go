@@ -414,6 +414,44 @@ func TestServerErrorRetryMintsNewIDs(t *testing.T) {
 	}
 }
 
+// TestServerErrorRetryMintsNewIDsForZoneMeasure: the zone measure push goes out
+// as a context datagram. Its retry after a 5.xx carries a new MID, and its
+// checksum matches the context addresses.
+func TestServerErrorRetryMintsNewIDsForZoneMeasure(t *testing.T) {
+	in := synthInstall(t)
+	in.Options.ZoneOwners = map[int]string{4: ZoneOwnerCoordinator}
+	cfg := in.EmuConfig()
+	now := time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)
+	cfg.Now = func() time.Time { return now }
+	e := NewEmu(cfg, NewUnhandledLogger(io.Discard))
+	va, _ := in.Resolve("VA0000000001")
+	wire := va.WireEUI()
+	if err := e.EnqueueZoneMeasure("VA0000000001", 4, 18.25, 63, 634); err != nil {
+		t.Fatal(err)
+	}
+	first := headRequest(t, e, wire)
+	answerQueued(t, e, wire, "5.03")
+	if n := e.Pending("VA0000000001"); n != 1 {
+		t.Fatalf("5.03 left %d writes queued, want the measure for a retry", n)
+	}
+	now = now.Add(serverErrorRetryBackoff)
+	second := headRequest(t, e, wire)
+	if second.MID == first.MID {
+		t.Fatalf("retry MID = %04x, want a new one after %04x", second.MID, first.MID)
+	}
+	if !second.Contexted() || !bytes.Equal(second.Payload, first.Payload) || second.URI() != first.URI() {
+		t.Errorf("retry = %s %x contexted=%t, want the same push %s %x on the zone plane",
+			second.URI(), second.Payload, second.Contexted(), first.URI(), first.Payload)
+	}
+	if ck, ok := second.RecomputeChecksum(e.selfEUI, wire); !ok || ck != second.Checksum {
+		t.Errorf("retry checksum = %04x, want %04x", second.Checksum, ck)
+	}
+	answerQueued(t, e, wire, "2.05")
+	if n := e.Pending("VA0000000001"); n != 0 {
+		t.Fatalf("2.05 under the new MID left %d queued", n)
+	}
+}
+
 // clockedFixtureEmu is fixtureEmu on a clock the test moves.
 func clockedFixtureEmu(t *testing.T) (*EmuState, *time.Time) {
 	t.Helper()
