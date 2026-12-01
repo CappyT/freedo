@@ -2584,17 +2584,21 @@ fields. The sequence number is absent when the version is 2 and bit 8 is set. Th
 source addresses are 2 bytes (mode 2), 8 bytes (mode 3) or absent (mode 0), and mode 1 is reserved.
 The PAN IDs follow table 7-2 for version 2 and the intra-PAN rule for versions 0 and 1. A data frame
 `79ec` has extended addresses and PAN ID compression, so it has no PAN ID:
-`FCF(2) seq(1) dst(8) src(8)`, 19 bytes. The Enhanced ACK `42ee` has the same layout. On a secured
-Data frame the last 3 bytes of the source (offsets 16 to 18) are the start of the encrypted payload,
-so only the first 5 bytes of the source address are valid.
+`FCF(2) seq(1) dst(8) src(8)`, 19 bytes. The Enhanced ACK `42ee` has the same layout. The frame
+control types 4 to 7 (reserved, multipurpose, fragment, extended) have another layout, and their
+addresses read as unknown. A secured frame (FCF bit 3) is encrypted from offset 16 (`tado.Frame`).
+The source of a Data frame starts at offset 11, so its last 3 bytes are encrypted. The host prints
+the 5 bytes from the frame and the 3 bytes that every node shares, as `Frame.SrcEUI` does, so a node
+has one `src` value. Any other address of a secured frame that reaches offset 16 reads as unknown.
 
 The daemon logs one line per record, with the node of the job. A type `03` record adds the sequence
 number and the addresses, in the spelling that the daemon prints at start (an EUI as the 16 hex
 digits of its air order, a short address as 4 hex digits), and the node when the address is the job
-target or the bridge:
+target or the bridge, compared on all 8 bytes of the EUI:
 `csl ack node=<node>: dropped CRC-failed frame len=29 seq=17 src=<eui> src_node=<node> dst=<eui> dst_node=bridge rssi=-85.5 lqi=12 freqest=-13 head=42ee17`.
 The host prints the addresses as the head holds them. A field that the head cannot hold, because
-the frame control is reserved or the head is too short, reads `?`. A bad header never removes the
+the frame control is reserved or of another type, the head is too short, or the address lies in the
+encrypted part, reads `?`. A bad header never removes the
 record. See [Operation](OPERATION.md#bad-crc-frames-in-the-log) for how to read it. A host that never
 sends the switch never gets a record, and a host at level 1 never gets the type `03`, so an older
 host reads the poll as before. The records exist for a queued job only. `CMD_CSLTX` keeps its

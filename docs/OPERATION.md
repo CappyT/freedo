@@ -723,7 +723,7 @@ Enhanced ACK` or with no ACK, and turn it off again afterwards:
 
 ```text
 csl ack node=Camera: dropped CRC-failed frame len=29 seq=17 src=a1b2c3d4e5c51b00 src_node=Camera dst=1122334455c51b00 dst_node=bridge rssi=-85.5 lqi=12 freqest=-13 head=42ee17
-csl follow node=Camera: dropped CRC-failed frame len=61 seq=41 src=a1b2c3d4e50d4eef src_node=Camera dst=1122334455c51b00 dst_node=bridge rssi=-96.0 lqi=5 freqest=8 head=69ec41
+csl follow node=Camera: dropped CRC-failed frame len=61 seq=41 src=a1b2c3d4e5c51b00 src_node=Camera dst=1122334455c51b00 dst_node=bridge rssi=-96.0 lqi=5 freqest=8 head=69ec41
 ```
 
 - The first word after `csl` is the window: `ack` (the 50 ms after the Data frame) or `follow` (the
@@ -734,11 +734,13 @@ csl follow node=Camera: dropped CRC-failed frame len=61 seq=41 src=a1b2c3d4e50d4
   16 hex digits of its air order, as the daemon prints it at start, or a short address in 4 hex
   digits. `src_node` and `dst_node` name the address when it is the target of the job or the
   bridge. A neighbour network or a node that the job does not target has no name: its `src` shows
-  who sent the frame. On a Data frame (`69ec`, `79ec`) the last 3 bytes of `src` are encrypted and
-  change from frame to frame: read the first 10 hex digits.
+  who sent the frame. A node has the same `src` in every line. The bridge keeps 23 bytes and a
+  secured frame (`69ec`, `79ec`) is encrypted from byte 16, so its `src` has the 5 bytes of the
+  node and the 3 bytes that every node shares, as the daemon prints them for a node.
 - The bridge reads the header from the bytes that it received, and a bit error can damage them. The
-  daemon prints what the bytes say. A `?` means that the header is too short or its frame control is
-  reserved. The line stays.
+  daemon prints what the bytes say. A `?` means that the header is too short, that its frame control
+  is reserved or of another type than data, ACK, beacon or command, or that the address lies in the
+  encrypted part of a secured frame. The line stays.
 - `head` is the 3 bytes after the length byte, in hex. `42ee` starts an Enhanced ACK and `69ec` or
   `79ec` a Data frame. The third byte is the MAC sequence.
 - `rssi` is in dBm, `lqi` is the CC1101 link quality (lower is better) and `freqest` is the
