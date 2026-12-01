@@ -107,23 +107,26 @@ type devicePatch struct {
 }
 
 // deviceLabelPut is the body of PUT /api/install/devices/{ref}/label. It carries
-// the label alone, so the ingress route that reaches it cannot change any other
-// field of the device.
+// the label and the revision token alone, so the ingress route that reaches it
+// cannot change any other field of the device.
 type deviceLabelPut struct {
-	Label string `json:"label"`
+	Rev   *uint64 `json:"rev"`
+	Label string  `json:"label"`
 }
 
 // deviceZonePut is the body of PUT /api/install/devices/{ref}/zone. Like
 // deviceLabelPut it carries one field, the zone the device answers to; null
 // removes the claim.
 type deviceZonePut struct {
-	Zone optInt `json:"zone"`
+	Rev  *uint64 `json:"rev"`
+	Zone optInt  `json:"zone"`
 }
 
 // timezonePut is the body of PUT /api/install/timezone. It carries the IANA
-// zone alone, so the ingress route that reaches it cannot change the identity
-// of the network, which PATCH /api/install also writes.
+// zone and the revision token alone, so the ingress route that reaches it cannot
+// change the identity of the network, which PATCH /api/install also writes.
 type timezonePut struct {
+	Rev      *uint64   `json:"rev"`
 	Timezone optString `json:"timezone"`
 }
 
@@ -131,6 +134,7 @@ type timezonePut struct {
 // and of its flow limit, a subset of installPatch. The route carries no field of
 // the network identity, so the ingress route that reaches it cannot change it.
 type boilerPut struct {
+	Rev                *uint64                 `json:"rev"`
 	BoilerMaxPowerKW   optFloat                `json:"boiler_max_power_kw"`
 	BoilerMinPowerKW   optFloat                `json:"boiler_min_power_kw"`
 	BoilerMaxGasM3H    optFloat                `json:"boiler_max_gas_m3h"`
@@ -723,7 +727,7 @@ func (d *daemon) putInstallDeviceLabel(w http.ResponseWriter, r *http.Request) {
 	}
 	ref := r.PathValue("ref")
 	d.mutateInstall(w, "device", func(store *stateStore) (installResult, any, error) {
-		res, key, err := store.PatchDevice(r.Context(), ref, devicePatch{Label: &p.Label})
+		res, key, err := store.PatchDevice(r.Context(), ref, devicePatch{Rev: p.Rev, Label: &p.Label})
 		if err != nil {
 			return res, nil, err
 		}
@@ -742,7 +746,7 @@ func (d *daemon) putInstallDeviceZone(w http.ResponseWriter, r *http.Request) {
 	}
 	ref := r.PathValue("ref")
 	d.mutateInstall(w, "device", func(store *stateStore) (installResult, any, error) {
-		res, key, err := store.PatchDevice(r.Context(), ref, devicePatch{Zone: p.Zone})
+		res, key, err := store.PatchDevice(r.Context(), ref, devicePatch{Rev: p.Rev, Zone: p.Zone})
 		if err != nil {
 			return res, nil, err
 		}
@@ -760,7 +764,7 @@ func (d *daemon) putInstallTimezone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.mutateInstall(w, "install", func(store *stateStore) (installResult, any, error) {
-		res, err := store.PatchInstall(r.Context(), installPatch{Timezone: p.Timezone})
+		res, err := store.PatchInstall(r.Context(), installPatch{Rev: p.Rev, Timezone: p.Timezone})
 		if err != nil {
 			return res, nil, err
 		}
@@ -779,7 +783,7 @@ func (d *daemon) putInstallBoiler(w http.ResponseWriter, r *http.Request) {
 	}
 	d.mutateInstall(w, "install", func(store *stateStore) (installResult, any, error) {
 		res, err := store.PatchInstall(r.Context(), installPatch{
-			BoilerMaxPowerKW: p.BoilerMaxPowerKW, BoilerMinPowerKW: p.BoilerMinPowerKW,
+			Rev: p.Rev, BoilerMaxPowerKW: p.BoilerMaxPowerKW, BoilerMinPowerKW: p.BoilerMinPowerKW,
 			BoilerMaxGasM3H: p.BoilerMaxGasM3H, BoilerMinGasM3H: p.BoilerMinGasM3H, FuelUnit: p.FuelUnit,
 			FlowLimitC: p.FlowLimitC, FlowDefaultCurve: p.FlowDefaultCurve, FlowAutoAdapt: p.FlowAutoAdapt, NoBoiler: p.NoBoiler,
 			FlowCurves: p.FlowCurves, OutdoorMaxAgeSec: p.OutdoorMaxAgeSec, FlowHysteresisC: p.FlowHysteresisC,

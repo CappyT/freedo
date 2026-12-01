@@ -70,8 +70,8 @@ A delete that breaks a reference gets `409` and names the row that holds the ref
 
 Four routes carry a part of a wider route: `PUT /api/install/timezone`, `PUT /api/install/boiler`,
 `PUT /api/install/devices/{ref}/label` and `PUT /api/install/devices/{ref}/zone`. They follow the rules
-of the wider route and refuse every other field. `PUT /api/install/boiler` carries the options of the
-boiler and of its flow limit: `boiler_max_power_kw`, `boiler_min_power_kw`, `boiler_max_gas_m3h`,
+of the wider route, take `rev` like it, and refuse every other field. `PUT /api/install/boiler` carries
+the options of the boiler and of its flow limit: `boiler_max_power_kw`, `boiler_min_power_kw`, `boiler_max_gas_m3h`,
 `boiler_min_gas_m3h`, `fuel_unit`, `flow_limit_c`, `flow_default_curve`, `flow_auto_adapt`,
 `no_boiler`, `flow_curves`, `outdoor_max_age_sec`, `flow_hysteresis_c` and `flow_min_interval_sec`.
 A body with none of them is `400`. `POST /api/pair/devices/{ref}` is `POST /api/pair`

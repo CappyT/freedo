@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -741,6 +742,40 @@ func TestInstallAPIWritesTheBoilerThroughItsRoute(t *testing.T) {
 		map[string]any{"flow_default_curve": false, "boiler_max_gas_m3h": nil, "boiler_min_gas_m3h": nil})["install"].(map[string]any)
 	if view["flow_default_curve"] != false || view["boiler_max_gas_m3h"] != nil || view["flow_limit_c"] != 56.0 {
 		t.Errorf("install = %v, want the curve off, no gas flow and the flow limit kept", view)
+	}
+}
+
+// TestInstallAPIPartialRoutesTakeRev: the four routes that carry a part of a
+// wider route take the revision token too. A stale one answers 409 and writes
+// nothing, a fresh one passes.
+func TestInstallAPIPartialRoutesTakeRev(t *testing.T) {
+	a := newInstallAPI(t)
+	a.declareDevices()
+	a.mutate(http.MethodPost, "/api/install/zones", map[string]any{"number": 1, "kind": "heating"})
+	a.mutate(http.MethodPost, "/api/install/zones/1/members", map[string]any{"ref": "VA9000000001"})
+	for _, tc := range []struct {
+		name, path string
+		body       map[string]any
+	}{
+		{"timezone", "/api/install/timezone", map[string]any{"timezone": "Europe/Rome"}},
+		{"boiler", "/api/install/boiler", map[string]any{"flow_limit_c": 52}},
+		{"label", "/api/install/devices/VA9000000001/label", map[string]any{"label": "porch"}},
+		{"zone", "/api/install/devices/VA9000000001/zone", map[string]any{"zone": 1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stale := maps.Clone(tc.body)
+			stale["rev"] = a.lastRev - 1
+			code, res := a.call(http.MethodPut, tc.path, stale)
+			if code != http.StatusConflict {
+				t.Fatalf("stale rev: got %d %v, want 409", code, res)
+			}
+			if got := revOf(t, res); got != a.lastRev {
+				t.Fatalf("rev = %d in the conflict body, want the current %d", got, a.lastRev)
+			}
+			fresh := maps.Clone(tc.body)
+			fresh["rev"] = a.lastRev
+			a.mutate(http.MethodPut, tc.path, fresh)
+		})
 	}
 }
 
