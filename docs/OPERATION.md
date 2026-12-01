@@ -712,8 +712,9 @@ node shows the reasons `acked-no-answer`, `coap-5.03` and `late-answer`. A rise 
 change of the flow limit shows members that re-read their config.
 
 The zone option `measure_push` is experimental. Set `change` on one zone to test it: the daemon
-pushes only when the zone temperature moved by 0.10 C or the demand by 10 points since the last
-push, and at least every 5 minutes. The default is `minute`. Compare `downlink.measure` and
+pushes only when the zone temperature moved by more than 0.10 C or the demand by more than 10
+points since the last push, or the demand reached 0 or 100, and at least every 5 minutes. These are
+the thresholds of the firmware of an owner. The default is `minute`. Compare `downlink.measure` and
 `airtime` of the zone before and after, and check that the log has no `entered fallback` line and no
 `reports zone control mode 1` line for a member of the zone. A member that reports `0182` = 1 has
 lost the zone measure and runs on its own sensor. Set the option with

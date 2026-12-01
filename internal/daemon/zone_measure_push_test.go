@@ -9,8 +9,8 @@ import (
 )
 
 // TestZoneMeasurePushDue: the change mode pushes when the temperature moved by
-// 0.10 C or the demand by 10 points since the last push, and at least every 5
-// minutes. The minute mode keeps its rule: a push when the measure changed or
+// more than 0.10 C or the demand by more than 10 points since the last push, as
+// the owner firmware does, and at least every 5 minutes. The minute mode keeps its rule: a push when the measure changed or
 // a minute passed.
 func TestZoneMeasurePushDue(t *testing.T) {
 	t0 := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
@@ -29,11 +29,15 @@ func TestZoneMeasurePushDue(t *testing.T) {
 		{"change: first push", "first", 20, 40, false, time.Minute, true},
 		{"change: unchanged", tado.MeasurePushChange, 20, 40, false, time.Minute, false},
 		{"change: 0.09 C up", tado.MeasurePushChange, 20.09, 40, false, time.Minute, false},
-		{"change: 0.10 C up", tado.MeasurePushChange, 20.10, 40, false, time.Minute, true},
-		{"change: 0.10 C down", tado.MeasurePushChange, 19.90, 40, false, time.Minute, true},
+		{"change: 0.10 C up", tado.MeasurePushChange, 20.10, 40, false, time.Minute, false},
+		{"change: 0.11 C up", tado.MeasurePushChange, 20.11, 40, false, time.Minute, true},
+		{"change: 0.10 C down", tado.MeasurePushChange, 19.90, 40, false, time.Minute, false},
+		{"change: 0.11 C down", tado.MeasurePushChange, 19.89, 40, false, time.Minute, true},
 		{"change: 9 points up", tado.MeasurePushChange, 20, 49, false, time.Minute, false},
-		{"change: 10 points up", tado.MeasurePushChange, 20, 50, false, time.Minute, true},
-		{"change: 10 points down", tado.MeasurePushChange, 20, 30, false, time.Minute, true},
+		{"change: 10 points up", tado.MeasurePushChange, 20, 50, false, time.Minute, false},
+		{"change: 11 points up", tado.MeasurePushChange, 20, 51, false, time.Minute, true},
+		{"change: 10 points down", tado.MeasurePushChange, 20, 30, false, time.Minute, false},
+		{"change: 11 points down", tado.MeasurePushChange, 20, 29, false, time.Minute, true},
 		{"change: 1 point is a step change only", tado.MeasurePushChange, 20, 41, true, time.Minute, false},
 		{"change: 4m59s unchanged", tado.MeasurePushChange, 20, 40, false, 4*time.Minute + 59*time.Second, false},
 		{"change: 5m unchanged", tado.MeasurePushChange, 20, 40, false, 5 * time.Minute, true},
@@ -51,9 +55,38 @@ func TestZoneMeasurePushDue(t *testing.T) {
 	}
 }
 
+// TestZoneMeasurePushChangeEnds: a demand of 0 or 100 always passes when it
+// differs from the last pushed demand, as in the owner firmware, so a zone
+// that reaches its setpoint or goes to full demand does not wait 5 minutes. The
+// same demand again does not pass.
+func TestZoneMeasurePushChangeEnds(t *testing.T) {
+	t0 := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name   string
+		pushed int
+		pct    int
+		want   bool
+	}{
+		{"8 to 0", 8, 0, true},
+		{"95 to 100", 95, 100, true},
+		{"1 to 0", 1, 0, true},
+		{"99 to 100", 99, 100, true},
+		{"0 to 5", 0, 5, false},
+		{"100 to 95", 100, 95, false},
+		{"0 to 0", 0, 0, false},
+		{"100 to 100", 100, 100, false},
+		{"3 to 5", 3, 5, false},
+	} {
+		x := &zoneOwner{pushedAt: t0, pushedCenti: 2000, pushedPct: tc.pushed}
+		if got := x.pushDue(tado.MeasurePushChange, 20, tc.pct, false, t0.Add(time.Minute)); got != tc.want {
+			t.Errorf("%s: pushDue = %t, want %t", tc.name, got, tc.want)
+		}
+	}
+}
+
 // TestZoneMeasurePushChangeMode: an owned zone in the change mode holds a
-// measure that moved by less than 0.10 C, pushes at 0.10 C, and pushes an
-// unchanged one after 5 minutes. The room stays above the setpoint, so the
+// measure that moved by 0.10 C or less, pushes at more than 0.10 C, and pushes
+// an unchanged one after 5 minutes. The room stays above the setpoint, so the
 // demand stays 0.
 func TestZoneMeasurePushChangeMode(t *testing.T) {
 	a := newInstallAPIOn(t, windowInstall(t, func(in *tado.Install) {
@@ -93,12 +126,13 @@ func TestZoneMeasurePushChangeMode(t *testing.T) {
 		{"the first step", 20.00, 1},
 		{"0.05 C above the last push", 20.05, 0},
 		{"0.09 C above the last push", 20.09, 0},
-		{"0.10 C above the last push", 20.10, 1},
-		{"0.05 C above the new push", 20.15, 0},
-		{"0.05 C below the new push", 20.05, 0},
-		{"the pushed value, 3 minutes after the last push", 20.10, 0},
-		{"the pushed value, 4 minutes after the last push", 20.10, 0},
-		{"the pushed value, 5 minutes after the last push", 20.10, 1},
+		{"0.10 C above the last push", 20.10, 0},
+		{"0.11 C above the last push", 20.11, 1},
+		{"0.04 C above the new push", 20.15, 0},
+		{"0.06 C below the new push", 20.05, 0},
+		{"the pushed value, 3 minutes after the last push", 20.11, 0},
+		{"the pushed value, 4 minutes after the last push", 20.11, 0},
+		{"the pushed value, 5 minutes after the last push", 20.11, 1},
 	} {
 		if got := step(tc.tempC); got != tc.want {
 			t.Errorf("%s: %d pushes, want %d", tc.what, got, tc.want)

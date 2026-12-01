@@ -1423,9 +1423,10 @@ Rules of the coordinator:
   answer moves the counter `downlink.measure.late` only. The answer closes no other write.
 - A `5.03` answer ends the round for that node, with no retry and no new MID: a retry meets the
   same gate. The next round sends a new push.
-- The member watchdog is 1800 s and the firmware owner pushes on a change of 0.10 C on `4060` or
-  10 points on `40a0` (V 0x2ed40). The zone option `measure_push` set to `change` uses the same
-  thresholds, with a push at least every 5 minutes. It is experimental: no capture shows the
+- The member watchdog is 1800 s and the firmware owner pushes on a change of more than 0.10 C on
+  `4060` or more than 10 points on `40a0`, with 0 and 100 always passing (V 0x2ed40). The zone
+  option `measure_push` set to `change` uses the same thresholds, with a push at least every 5
+  minutes. It is experimental: no capture shows the
   members keep the zone over such a push rate. A comment in the zone owner code reports a member
   that went back to its own sensor between pushes 3 to 5 minutes apart. The conflict with the
   1800 s watchdog is open.

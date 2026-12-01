@@ -59,9 +59,10 @@ const (
 	// 5 minutes apart.
 	ownerPushEvery = ownerStep
 	// The change push mode (tado.MeasurePushChange) sends when the zone
-	// temperature moved by ownerPushCenti or the demand by ownerPushPct since
-	// the last push, the thresholds of the owner firmware, and at least every
-	// ownerPushMaxAge.
+	// temperature moved by more than ownerPushCenti or the demand by more than
+	// ownerPushPct since the last push, or the demand reached 0 or 100, and at
+	// least every ownerPushMaxAge. These are the thresholds of the owner
+	// firmware (V 0x2ed40).
 	ownerPushCenti  = 10
 	ownerPushPct    = 10
 	ownerPushMaxAge = 5 * time.Minute
@@ -128,7 +129,8 @@ func (x *zoneOwner) pushDue(mode string, tC float64, pct int, changed bool, now 
 		return true
 	}
 	dCenti, dPct := int(math.Round(tC*100))-x.pushedCenti, pct-x.pushedPct
-	return max(dCenti, -dCenti) >= ownerPushCenti || max(dPct, -dPct) >= ownerPushPct
+	return max(dCenti, -dCenti) > ownerPushCenti || max(dPct, -dPct) > ownerPushPct ||
+		(dPct != 0 && (pct == 0 || pct == 100))
 }
 
 // reset zeroes the controller state, as the valve does when it reads the zone
