@@ -22,3 +22,9 @@ configuration:
       it and the radio defers some traffic near it, so a busy plant is slower.
       Needs the current bridge firmware. Status and help wanted:
       https://github.com/CappyT/freedo/issues/42. Off by default.
+  radio_diagnostics:
+    name: Radio diagnostics
+    description: >-
+      Log the first bytes, RSSI, LQI and FREQEST of each frame with a bad
+      CRC that the bridge receives in a CSL job. It adds log lines. Needs the
+      current bridge firmware. Off by default.

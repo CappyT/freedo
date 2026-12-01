@@ -23,3 +23,9 @@ configuration:
       une installation chargée est plus lente. Nécessite le firmware du pont
       actuel. État et aide recherchée :
       https://github.com/CappyT/freedo/issues/42. Désactivé par défaut.
+  radio_diagnostics:
+    name: Diagnostic radio
+    description: >-
+      Journalise les premiers octets, le RSSI, le LQI et le FREQEST de chaque
+      trame à CRC erroné que le pont reçoit dans un job CSL. Ajoute des lignes
+      au journal. Nécessite le firmware du pont actuel. Désactivé par défaut.

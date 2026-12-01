@@ -56,3 +56,17 @@ func TestAirtimeLimitReachesTheBridgeAndTheRadio(t *testing.T) {
 		r.Close()
 	}
 }
+
+// The radio diagnostics add one Configure step, and only with the option on.
+func TestRadioDiagnosticsAddsTheBadFrameStep(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		opts := bridgeConfigureOptions(nil, bridgeSettings{radioDiagnostics: on})
+		want := 2
+		if on {
+			want = 3
+		}
+		if len(opts) != want {
+			t.Errorf("radioDiagnostics=%t: %d Configure steps, want %d", on, len(opts), want)
+		}
+	}
+}

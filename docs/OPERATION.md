@@ -20,6 +20,7 @@ sends nothing.
 | `--lbt` | Listen before the first frame of a CSL job and defer the job while the channel is busy. Default off. Needs bridge firmware with `CMD_LBT`. See [Listen before talk](#listen-before-talk). |
 | `--lbt-threshold <dBm>` | Level above which the channel counts as busy with `--lbt`, from -120 to -20. Default -80. |
 | `--airtime-limit` | Alpha, not verified on a plant ([status](https://github.com/CappyT/freedo/issues/42)). Keep the hourly airtime under the ETSI budget, 36 s, or 100 s with `--lbt`. Default off. Needs bridge firmware that takes the budget. See [Airtime budget](#airtime-budget). |
+| `--radio-diagnostics` | Log the head of each frame with a bad CRC that the bridge receives in a CSL job. Default off. Needs bridge firmware with `CMD_BADFRAMES`. See [Bad-CRC frames in the log](#bad-crc-frames-in-the-log). |
 | `--debug-api` | Enable the debug routes. |
 | `--version` | Print the build stamp. |
 
@@ -714,8 +715,11 @@ daemon started. The reason for the default and for the Enhanced ACK, which has n
 
 A queued CSL job listens twice: 50 ms for the Enhanced ACK of the device, then 500 ms for its
 answer. The chip passes a frame with a bad PHY CRC to the ESP32, and the ESP32 drops it. With
-bridge firmware that has `CMD_BADFRAMES`, the daemon logs the head of each such frame, at most 4
-per window and job:
+bridge firmware that has `CMD_BADFRAMES` and with `--radio-diagnostics` (add-on option
+`radio_diagnostics`), the daemon logs the head of each such frame, at most 4 per window and job.
+The option is off by default: a noisy channel can log up to 8 lines for each job. Turn it on to
+look for a link problem, for example a node that often ends with `CSLTX received invalid
+Enhanced ACK` or with no ACK, and turn it off again afterwards:
 
 ```text
 csl ack node=Camera: dropped CRC-failed frame len=29 rssi=-85.5 lqi=12 freqest=-13 head=42ee17
@@ -736,8 +740,9 @@ An `ack` line with `len=29` and `head=42ee` goes with `CSLTX received invalid En
 the predicted sample, so the bridge does not count an anchor miss for the job. Compare `rssi`
 across nodes to see whether a node has a weak return path.
 
-The daemon asks for the records at every start. A bridge from before this change answers
-`0xE0` and the daemon runs without the lines, with no error. The banner is `v2.11` in both
+With the option on, the daemon asks for the records at every start. A bridge from before this
+change answers `0xE0` and the daemon runs without the lines, with no error. With the option off,
+the daemon sends nothing about the records and the bridge keeps them off. The banner is `v2.11` in both
 cases: to get the lines, flash the firmware of the release of the daemon, see
 [Bridge firmware level](#bridge-firmware-level). The records exist for queued jobs only.
 

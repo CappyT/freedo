@@ -24,3 +24,9 @@ configuration:
       firmware del bridge attuale. Stato e aiuto richiesto:
       https://github.com/CappyT/freedo/issues/42. Disattivato per impostazione
       predefinita.
+  radio_diagnostics:
+    name: Diagnostica radio
+    description: >-
+      Registra i primi byte, RSSI, LQI e FREQEST di ogni frame con CRC errato
+      che il bridge riceve in un job CSL. Aggiunge righe al log. Richiede il
+      firmware del bridge attuale. Disattivato per impostazione predefinita.

@@ -99,6 +99,16 @@ out=$(run_case "$sd" "$share" "$work/stable-bin" "$stable") || true
 if contains "RAN 0.6.0" "$out" && ! contains "--airtime-limit" "$out"; then ok "stable passes no airtime limit flag while the option is off"
 else no "stable passes no airtime limit flag while the option is off: $out"; fi
 
+# --- stable: the radio diagnostics option becomes a daemon flag ----------------
+printf '{"api_token":"tok","transmit":false,"radio_diagnostics":true}\n' > "$sd/options.json"
+out=$(run_case "$sd" "$share" "$work/stable-bin" "$stable") || true
+if contains "--radio-diagnostics" "$out"; then ok "stable passes the radio diagnostics to the daemon"
+else no "stable passes the radio diagnostics to the daemon: $out"; fi
+printf '{"api_token":"tok","transmit":false,"radio_diagnostics":false}\n' > "$sd/options.json"
+out=$(run_case "$sd" "$share" "$work/stable-bin" "$stable") || true
+if contains "RAN 0.6.0" "$out" && ! contains "--radio-diagnostics" "$out"; then ok "stable passes no radio diagnostics flag while the option is off"
+else no "stable passes no radio diagnostics flag while the option is off: $out"; fi
+
 # --- stable: nothing is copied to the share folder ----------------------------
 if [ ! -e "$share/freedo/stable" ] && grep -q "ran 0.6.0" "$sd/freedo-state.db"; then
   ok "stable writes no copy of the state to the share folder"

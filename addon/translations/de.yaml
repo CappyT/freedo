@@ -23,3 +23,10 @@ configuration:
       Verkehrs, eine ausgelastete Anlage ist also langsamer. Benötigt die
       aktuelle Bridge-Firmware. Stand und Hilfe gesucht:
       https://github.com/CappyT/freedo/issues/42. Standardmäßig aus.
+  radio_diagnostics:
+    name: Funkdiagnose
+    description: >-
+      Protokolliert die ersten Bytes, RSSI, LQI und FREQEST jedes Frames mit
+      falscher CRC, den die Bridge in einem CSL-Job empfängt. Fügt
+      Protokollzeilen hinzu. Benötigt die aktuelle Bridge-Firmware.
+      Standardmäßig aus.

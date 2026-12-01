@@ -32,6 +32,7 @@ before you use it.
 | `api_token` | empty | The bearer token of the API. Empty means the add-on creates one on the first start. |
 | `transmit` | off | Send frames on air. Off is dry-run: the daemon listens and decides, and sends nothing. |
 | `airtime_limit` | off | Alpha, not verified on a plant: [status and help wanted](https://github.com/CappyT/freedo/issues/42). Keep the hourly airtime under the ETSI budget: 36 s. The bridge refuses above it and the radio defers some traffic near it, so a busy plant (about 100 to 120 s an hour on 9 devices) is slower. Needs the current bridge firmware. See Airtime budget in docs/OPERATION.md of the project. |
+| `radio_diagnostics` | off | Log the first bytes, RSSI, LQI and FREQEST of each frame with a bad CRC that the bridge receives in a CSL job. It adds log lines, so turn it on only to look for a link problem. Needs the current bridge firmware. See Bad-CRC frames in the log in docs/OPERATION.md of the project. |
 
 The add-on starts in dry-run. Turn Transmit on only after the
 [first radio session](https://github.com/CappyT/freedo/blob/main/docs/OPERATION.md#first-radio-session)

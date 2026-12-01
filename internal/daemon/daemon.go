@@ -103,6 +103,8 @@ type bridgeSettings struct {
 	// airtimeLimit turns the airtime limit on: the firmware refuses above the
 	// budget of its listen setting, the radio defers near it and paces the trains.
 	airtimeLimit bool
+	// radioDiagnostics asks the bridge for the head of each bad-CRC frame of a CSL job.
+	radioDiagnostics bool
 }
 
 type liveRadioStatus interface {
@@ -1910,6 +1912,9 @@ func bridgeConfigureOptions(store *stateStore, set bridgeSettings) []cc1101.Conf
 	opts := []cc1101.ConfigureOption{cc1101.WithAirtime(storedAirtime(store, time.Now())), cc1101.WithLBT(set.lbt)}
 	if budget, limited := airtimeBudgetFor(set); limited {
 		opts = append(opts, cc1101.WithAirtimeBudget(budget))
+	}
+	if set.radioDiagnostics {
+		opts = append(opts, cc1101.WithBadFrameReports())
 	}
 	return opts
 }
@@ -4816,6 +4821,7 @@ func Main(args []string) {
 	tuneDebug := fs.Bool("tune-debug", false, "log the FREQEST reading of every received frame (overrides tune_debug)")
 	lbtOn := fs.Bool("lbt", false, "listen before the first frame of a CSL job and defer the job while the channel is busy (needs bridge firmware with CMD_LBT)")
 	lbtThreshold := fs.Int("lbt-threshold", defaultLBTThresholdDBm, "level in dBm above which the channel counts as busy with --lbt, from -120 to -20")
+	radioDiagnostics := fs.Bool("radio-diagnostics", false, "log the head of each frame with a bad CRC that the bridge receives in the ACK and follow windows of a CSL job (len, rssi, lqi, freqest). Needs bridge firmware that has the records; off by default because it adds many log lines")
 	airtimeLimit := fs.Bool("airtime-limit", false, "ALPHA, not verified on a plant (https://github.com/CappyT/freedo/issues/42): keep the hourly airtime under the ETSI budget, 36 s without --lbt and 100 s with it. The bridge refuses above it, the radio defers router advertisements and CSL bootstrap trains near it and paces the trains. Needs bridge firmware that takes the budget")
 	debugAPI := fs.Bool("debug-api", false, "serve /api/debug/dissect, /api/debug/decrypt and /api/debug/rx; they decrypt any frame a caller sends and stream live traffic (overrides debug_api)")
 	faultTimeDelay := fs.Duration("fault-time-delay", 0, "FAULT INJECTION (test F12): hold our answer to the \"time\" resource back by this long; past 5 s the device discards it and asks again")
@@ -4910,7 +4916,7 @@ flags:
 		die("--lbt-threshold %d: want a level from -120 to -20 dBm", *lbtThreshold)
 	}
 	lbtSetting := cc1101.LBT{Enabled: *lbtOn, ThresholdDBm: int8(*lbtThreshold)}
-	bridgeSet := bridgeSettings{lbt: lbtSetting, airtimeLimit: *airtimeLimit}
+	bridgeSet := bridgeSettings{lbt: lbtSetting, airtimeLimit: *airtimeLimit, radioDiagnostics: *radioDiagnostics}
 	token, err := apiToken(*tokenFile, b, os.LookupEnv)
 	if err != nil {
 		die("%v", err)

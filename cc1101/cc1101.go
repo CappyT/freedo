@@ -144,6 +144,8 @@ type configureSteps struct {
 	airtime *[AirtimeBuckets]uint16
 	budget  *uint32
 	lbt     *LBT
+	// badFrames asks for the records of bad-CRC frames.
+	badFrames bool
 }
 
 // WithAirtime loads the airtime buckets into the firmware, after the register
@@ -166,6 +168,14 @@ func WithAirtimeBudget(ms uint32) ConfigureOption {
 // place, so the host sends its own setting at every start.
 func WithLBT(l LBT) ConfigureOption {
 	return func(c *configureSteps) { c.lbt = &l }
+}
+
+// WithBadFrameReports turns on the bad-CRC frame records of the firmware, after the
+// register load and before the airtime load. Without it Configure sends nothing
+// about them, and the firmware has them off after its reset. A firmware without
+// the command is not an error.
+func WithBadFrameReports() ConfigureOption {
+	return func(c *configureSteps) { c.badFrames = true }
 }
 
 // Configure resets the chip, loads the Tado PHY registers, and calibrates. It
@@ -203,9 +213,10 @@ func (b *Bridge) Configure(opts ...ConfigureOption) error {
 	if err := b.CalibrateSynth(); err != nil {
 		return fmt.Errorf("configure: %w", err)
 	}
-	// A firmware without the records is not an error: the log lacks the lines.
-	if err := b.SetBadFrameReports(true); err != nil && !errors.Is(err, ErrBadFrameReportsUnsupported) {
-		return fmt.Errorf("configure: bad frame reports: %w", err)
+	if steps.badFrames {
+		if err := b.SetBadFrameReports(true); err != nil && !errors.Is(err, ErrBadFrameReportsUnsupported) {
+			return fmt.Errorf("configure: bad frame reports: %w", err)
+		}
 	}
 	if steps.airtime != nil || steps.budget != nil {
 		var buckets [AirtimeBuckets]uint16

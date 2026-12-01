@@ -101,21 +101,30 @@ func TestSetBadFrameReportsRefusals(t *testing.T) {
 	}
 }
 
-// Configure turns the records on before the airtime load and CONFIGURED.
-func TestConfigureAsksForBadFrameRecords(t *testing.T) {
-	p := &firmwarePort{}
-	b := &Bridge{port: p, timeout: time.Second}
-	if err := b.Configure(); err != nil {
-		t.Fatal(err)
-	}
-	var on []byte
-	for _, w := range p.writes {
-		if w[1] == cmdBadFrames {
-			on = append(on, w[4])
+// With the option, Configure turns the records on before the airtime load and
+// CONFIGURED. Without it, Configure sends nothing about them.
+func TestConfigureAsksForBadFrameRecordsOnlyOnRequest(t *testing.T) {
+	for name, tc := range map[string]struct {
+		opts []ConfigureOption
+		want []byte
+	}{
+		"requested": {[]ConfigureOption{WithBadFrameReports()}, []byte{1}},
+		"default":   {nil, nil},
+	} {
+		p := &firmwarePort{}
+		b := &Bridge{port: p, timeout: time.Second}
+		if err := b.Configure(tc.opts...); err != nil {
+			t.Fatalf("%s: %v", name, err)
 		}
-	}
-	if !bytes.Equal(on, []byte{1}) {
-		t.Fatalf("switch requests %x, want one request that turns the records on", on)
+		var got []byte
+		for _, w := range p.writes {
+			if w[1] == cmdBadFrames {
+				got = append(got, w[4])
+			}
+		}
+		if !bytes.Equal(got, tc.want) {
+			t.Errorf("%s: switch requests %x, want %x", name, got, tc.want)
+		}
 	}
 }
 
@@ -123,7 +132,7 @@ func TestConfigureAsksForBadFrameRecords(t *testing.T) {
 func TestConfigureRunsOnAFirmwareWithoutBadFrameRecords(t *testing.T) {
 	p := &noBadFramesPort{}
 	b := &Bridge{port: p, timeout: time.Second}
-	if err := b.Configure(); err != nil {
+	if err := b.Configure(WithBadFrameReports()); err != nil {
 		t.Fatal(err)
 	}
 	if !p.asked || !p.configured {

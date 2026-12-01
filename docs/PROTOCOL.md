@@ -2530,7 +2530,8 @@ trace in the reply, except that the follow reply counts in `dropped` the bad fra
 follow window and the good frames that find no slot. With `CMD_BADFRAMES` (`0x12`, 1 byte: 0 or
 1, echoed) on, the bridge keeps a record of the first 4 bad frames of each window, so a lost
 Enhanced ACK or a lost answer shows what arrived instead. The switch is off after boot and
-after `CMD_RESET`. The daemon sends it in `Configure`, before the airtime load. A bridge that
+after `CMD_RESET`. The daemon sends it in `Configure`, before the airtime load, only with
+`--radio-diagnostics`. A bridge that
 predates the command answers `0xE0`, and the daemon runs without records.
 
 The bridge flushes a frame whose length byte is 0 or above 140 while it assembles it: it makes no
