@@ -967,14 +967,18 @@ func writeZones(ctx context.Context, tx Querier, in *tado.Install) error {
 				return err
 			}
 		}
-		// The two roles are written from the resolved answer, so the config
-		// fallbacks of MeasuringDevice end up spelled out in the rows.
-		if d, err := in.DemandReporter(z.Number); err == nil {
+		// Only a declared role is stored. A fallback written as a declaration
+		// would hide the default election when a member joins later.
+		if d, err := in.DeclaredReporter(z.Number); err == nil {
 			if err := markMember(ctx, tx, "reporter", z.Number, d); err != nil {
 				return err
 			}
 		}
-		if d, err := in.MeasuringDevice(z.Number); err == nil {
+		if z.MeasuringDevice != "" {
+			d, err := in.Resolve(z.MeasuringDevice)
+			if err != nil {
+				return fmt.Errorf("installation: zones[%d].measuring_device: %w", i, err)
+			}
 			if err := markMember(ctx, tx, "measuring", z.Number, d); err != nil {
 				return err
 			}
