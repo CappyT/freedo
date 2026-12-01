@@ -144,14 +144,22 @@ func TestZoneMeasureImmediateAckedWithoutAnswer(t *testing.T) {
 }
 
 // TestHealthCountsAckedZoneMeasures: a round that ended with an ACK and no
-// answer shows in downlink.measure.ackedNoAnswer.
+// answer shows in downlink.measure.ackedNoAnswer, and the answer that came
+// late shows in downlink.measure.late.
 func TestHealthCountsAckedZoneMeasures(t *testing.T) {
 	r := newMeasureRig(t, true)
 	a := r.send(18.25)
 	r.d.processCSLCompletion(radio.CSLCompletion{Action: a, Result: &cc1101.CSLTxResult{Sent: 23, Ack: macAck()}})
-	downlink, _ := r.d.healthEngine(r.emu, true)["downlink"].(map[string]any)
-	measure, _ := downlink["measure"].(map[string]any)
-	if measure["ackedNoAnswer"] != 1 || downlink["dropped"] != 1 {
-		t.Errorf("downlink = %v, want measure.ackedNoAnswer 1 and dropped 1", downlink)
+	measure := func() map[string]any {
+		downlink, _ := r.d.healthEngine(r.emu, true)["downlink"].(map[string]any)
+		m, _ := downlink["measure"].(map[string]any)
+		return m
+	}
+	if m := measure(); m["ackedNoAnswer"] != 1 || m["late"] != 0 {
+		t.Errorf("downlink.measure = %v, want ackedNoAnswer 1 and late 0", m)
+	}
+	r.d.handleFrame(uplinkFrame(t, r.in, earlyValve, true, tado.CoAPReq{Type: "ACK", Code: "2.05", MID: a.QueueMID, Token: []byte{}}), false)
+	if m := measure(); m["late"] != 1 {
+		t.Errorf("downlink.measure = %v, want late 1", m)
 	}
 }

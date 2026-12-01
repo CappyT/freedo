@@ -174,6 +174,7 @@ func (e *EmuState) EnqueueZoneMeasure(target string, zone int, tempC float64, de
 	q[len(q)-1].responseToken = []byte{}
 	q[len(q)-1].responseCode = "2.05"
 	q[len(q)-1].zone = zone
+	e.noteMeasureSent(key, mid, zone)
 	return nil
 }
 

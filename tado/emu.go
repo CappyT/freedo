@@ -432,6 +432,9 @@ type EmuStats struct {
 	// ZoneMeasureUnanswered counts the zone measures that a device acked at MAC
 	// level and did not answer in the follow window.
 	ZoneMeasureUnanswered int
+	// ZoneMeasureLate counts the late 2.05 answers taken for a zone measure that
+	// had ended its round.
+	ZoneMeasureLate int
 }
 
 // queuedDownlink is one pending command to a device. The CoAP datagram is built
@@ -695,6 +698,9 @@ type EmuState struct {
 	// the coordinator owns, and ownerSeen the zone-plane requests devices
 	// addressed to us for those zones. See zone_owner.go.
 	ownedMeasure map[int][]byte
+	// sentMeasures keeps the recent zone measures of each node, to take a late
+	// answer (zone_measure.go).
+	sentMeasures map[string][]sentMeasure
 	ownerSeen    []OwnerRequest
 	// zoneObservers holds the observe registrations of the z/p of each owned
 	// zone, keyed by the wire EUI hex of the requester.
@@ -858,6 +864,7 @@ func NewEmu(cfg EmuConfig, log *UnhandledLogger) *EmuState {
 		zoneProxyPend:  map[midKey]*zoneProxyWait{},
 		zoneRep:        map[int]*demandReport{},
 		ownedMeasure:   map[int][]byte{},
+		sentMeasures:   map[string][]sentMeasure{},
 		circuitRep:     map[int]*demandReport{},
 		zoneFallback:   map[int]*fallbackState{},
 		obsRoles:       map[string][]NodeTableRec{},
@@ -5299,15 +5306,21 @@ func (e *EmuState) QueueHistory(target string) []DownlinkOutcome {
 }
 
 func (e *EmuState) recordDownlinkOutcome(key string, d *queuedDownlink, result, reason string) {
+	if d.kind == zoneMeasureKind {
+		e.noteMeasureOutcome(key, d.mid, result)
+	}
 	if d.kind == fwKind && result != "delivered" {
 		e.fwReply[key] = FwReply{MID: d.mid, Block1: -1, Result: result, Reason: reason}
 	}
-	history := e.history[key]
-	outcome := DownlinkOutcome{
+	e.pushOutcome(key, DownlinkOutcome{
 		Kind: d.kind, Desc: d.desc, Tries: d.tries, Seq: d.seq, MID: d.mid,
 		Result: result, Reason: reason, Completed: e.cfg.Now().UTC(),
-	}
-	history = append([]DownlinkOutcome{outcome}, history...)
+	})
+}
+
+// pushOutcome puts outcome first in the history of the node.
+func (e *EmuState) pushOutcome(key string, outcome DownlinkOutcome) {
+	history := append([]DownlinkOutcome{outcome}, e.history[key]...)
 	if len(history) > maxDownlinkHistory {
 		history = history[:maxDownlinkHistory]
 	}
@@ -5619,6 +5632,7 @@ func (e *EmuState) confirmByMID(srcEUI []byte, m *CoAPMessage) {
 	key := hexEUI(srcEUI)
 	q := e.queue[key]
 	if len(q) == 0 || !q[0].inFlight || q[0].mid != m.MID || q[0].kind == "zone" || q[0].kind == "auth" || q[0].kind == icmpKind {
+		e.lateMeasureAnswer(key, m)
 		return
 	}
 	if q[0].kind == fwKind {
