@@ -229,6 +229,7 @@ func TestFailedSaveLeavesEngineUnchanged(t *testing.T) {
 	t.Run("outdoor", func(t *testing.T) {
 		store := openTestStore(t)
 		in := windowInstall(t, func(in *tado.Install) {
+			shortFlowTiming(in)
 			in.Options.FlowCurves = map[int]tado.FlowCurve{1: testCurve}
 		})
 		clock := newTestClock(windowStart)

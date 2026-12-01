@@ -36,8 +36,9 @@ const (
 	// half its rated output at a 40 C flow, and a room that falls short climbs
 	// back through the raise path.
 	flowAdaptFloorC = 40
-	// flowAdaptLowerStepC is above the default hysteresis, so each step is
-	// served, and moves a radiator output by about 6 %.
+	// flowAdaptLowerStepC equals the default hysteresis, which passes a change
+	// of that size, so each step is served. It moves a radiator output by
+	// about 6 %.
 	flowAdaptLowerStepC = 2
 	// flowAdaptRaiseStepC is twice the lowering step: a cold room costs more
 	// than a warm flow.

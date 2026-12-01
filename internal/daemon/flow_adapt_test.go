@@ -48,6 +48,7 @@ func newAdaptRig(t *testing.T, store *stateStore, edit func(*tado.Install)) *ada
 	in := windowInstall(t, func(in *tado.Install) {
 		on, limit := true, 56
 		in.Options.FlowAutoAdapt, in.Options.FlowLimitC = &on, &limit
+		shortFlowTiming(in)
 		if edit != nil {
 			edit(in)
 		}

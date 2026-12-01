@@ -6,6 +6,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 )
 
 func flowGET(t *testing.T, in *Install, e *EmuState, dev []byte, mid uint16, etag []byte) *CoAPMessage {
@@ -148,6 +149,19 @@ func TestFlowCurveFlowAt(t *testing.T) {
 		if got := c.FlowAt(tc.outdoor); got != tc.want {
 			t.Errorf("FlowAt(%g) = %d, want %d", tc.outdoor, got, tc.want)
 		}
+	}
+}
+
+// TestFlowMoveDefaults: each change of a served limit moves the ETag of the
+// thermostat config and costs a full config re-read, so the defaults move it
+// rarely.
+func TestFlowMoveDefaults(t *testing.T) {
+	var o Options
+	if got := o.FlowHysteresis(); got != 2 {
+		t.Errorf("default hysteresis = %d C, want 2", got)
+	}
+	if got := o.FlowMinInterval(); got != 2*time.Hour {
+		t.Errorf("default minimum interval = %s, want 2h", got)
 	}
 }
 

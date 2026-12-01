@@ -18,10 +18,13 @@ import (
 // or at 70 C without a valid OT49.
 const DefaultFlowLimitC = 48
 
+// Each change of a served limit moves the ETag of the thermostat config. The
+// thermostat then rereads the whole config and answers 5.03 to zone measures for
+// minutes, so the defaults move the limit rarely.
 const (
 	DefaultOutdoorMaxAgeSec   = 60 * 60
-	DefaultFlowHysteresisC    = 1
-	DefaultFlowMinIntervalSec = 30 * 60
+	DefaultFlowHysteresisC    = 2
+	DefaultFlowMinIntervalSec = 2 * 60 * 60
 )
 
 // flowCircuits returns the ids of the circuits that can be served a limit: the

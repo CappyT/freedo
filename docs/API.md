@@ -332,7 +332,7 @@ allows it.
 | `offline_after_sec` | 3600 | Silence after which a device is `offline`. |
 | `flow_limit_c` | none | Flow limit of every circuit that no manual value, curve or adaptation sets, 30 to 75 C. It is also the manual maximum that the default curve reduces. While it is unset, such a circuit is served no limit: see [Flow limit](#flow-limit). A `null` clears it. |
 | `outdoor_max_age_sec` | 3600 | Age at which the outdoor temperature expires. |
-| `flow_hysteresis_c`, `flow_min_interval_sec` | 1, 1800 | Smallest change and shortest interval of the served flow limit. |
+| `flow_hysteresis_c`, `flow_min_interval_sec` | 2, 7200 | Smallest change and shortest interval of the served flow limit. Each change moves the ETag of the thermostat config: the thermostat rereads all of it and answers `5.03` to zone measures for minutes. |
 | `flow_curves`, `flow_auto_adapt` | none, `false` | Weather curve per circuit, and the automatic adaptation. |
 | `no_boiler` | `false` | The plant has no boiler connection: no zone needs a circuit or a demand reporter, so the install checks do not warn about either. |
 | `flow_default_curve` | `false` | Built-in weather curve for every circuit without a curve of its own. It needs `flow_limit_c`: see [Flow limit](#flow-limit). |
@@ -1169,9 +1169,10 @@ session again. Each application closes and opens the session.
   `{"tempC": n}` gives the outdoor temperature. A reading older than `outdoor_max_age_sec`
   returns the circuit to `flow_limit_c` (48 C while that option is unset).
 - The served limit changes when the computed value, before rounding to whole degrees, is at least
-  `flow_hysteresis_c` from the served one, and at most once per `flow_min_interval_sec`. This keeps a
-  reading near a rounding boundary from moving the limit back and forth. The interval also starts at
-  daemon start.
+  `flow_hysteresis_c` from the served one (default 2 C), and at most once per `flow_min_interval_sec`
+  (default 2 h). This keeps a reading near a rounding boundary from moving the limit back and forth.
+  The interval also starts at daemon start. Each change moves the ETag of the thermostat config, so
+  the thermostat rereads the whole config and answers `5.03` to zone measures for 2 to 9 minutes.
 - A circuit with an active curve of its own refuses `POST /api/boiler/flow` with `409`. An `id` that the
   installation does not declare gets `400`.
 - `GET /api/boiler` shows under `flowLimit` the outdoor temperature and its age, `defaultC`
