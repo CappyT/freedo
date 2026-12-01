@@ -2543,36 +2543,62 @@ miss, else the train of one period. The echo does not end as "no target sample a
 
 A frame with a bad PHY CRC in the ACK window or the follow window of a queued job leaves no
 trace in the reply, except that the follow reply counts in `dropped` the bad frames of the
-follow window and the good frames that find no slot. With `CMD_BADFRAMES` (`0x12`, 1 byte: 0 or
-1, echoed) on, the bridge keeps a record of the first 4 bad frames of each window, so a lost
+follow window and the good frames that find no slot. With `CMD_BADFRAMES` (`0x12`, 1 byte, the
+level, echoed) on, the bridge keeps a record of the first 4 bad frames of each window, so a lost
 Enhanced ACK or a lost answer shows what arrived instead. The switch is off after boot and
 after `CMD_RESET`. The daemon sends it in `Configure`, before the airtime load, only with
-`--radio-diagnostics`. A bridge that
+`--radio-diagnostics`. Level 2 gives the record of type `03` with the header of the frame, and
+level 1 the record of type `02` with 3 bytes. The daemon asks for level 2 first. A bridge from
+before level 2 answers `0xE3` to the byte 2, and the daemon asks again with 1. A bridge that
 predates the command answers `0xE0`, and the daemon runs without records.
 
 The bridge flushes a frame whose length byte is 0 or above 140 while it assembles it: it makes no
-record and no count. A length byte of 1 or 2 gives a head that the bridge pads with zero bytes.
+record and no count. A length byte of 1 or 2 gives a type `02` head that the bridge pads with
+zero bytes, and a type `03` record with `n` of 1 or 2.
 The length byte is the one received, so a bit error can change it.
 
 A `CSLQUEUE` poll sends one record per reply, before the completion of its job. The reply starts
-with the type byte `02` (a completion is `00`, an inbound frame `01`):
+with the type byte `02` at level 1 or `03` at level 2 (a completion is `00`, an inbound frame `01`):
 
 | bytes | field |
 |---|---|
-| 0 | type `02` |
+| 0 | type `02` or `03` |
 | 1-2 | job id, big endian |
 | 3 | window: 0 ACK window, 1 follow window |
 | 4 | length byte of the frame as received |
-| 5-7 | the 3 bytes after the length byte |
-| 8 | RSSI register byte (`cc1101.rssiDBm` converts it) |
-| 9 | LQI, CRC bit clear |
-| 10 | FREQEST |
+| 5 | type `03` only: `n`, the number of head bytes, 0 to 23 |
+| next 3 (type `02`) or `n` (type `03`) | the bytes after the length byte |
+| next | RSSI register byte (`cc1101.rssiDBm` converts it) |
+| next | LQI, CRC bit clear |
+| next | FREQEST |
 
-The daemon logs one line per record, with the node of the job:
-`csl ack node=<node>: dropped CRC-failed frame len=29 rssi=-85.5 lqi=12 freqest=-13 head=42ee17`.
-See [Operation](OPERATION.md#bad-crc-frames-in-the-log) for how to read it. A host that never
-sends the switch never gets the type `02`, so an older host reads the poll as before. The records
-exist for a queued job only. `CMD_CSLTX` keeps its reply layout.
+The type `02` record is 11 bytes. The type `03` record is `9 + n` bytes. The head of a type `03`
+record is the first 23 bytes after the length byte, or the whole frame when it is shorter. 23
+bytes hold the longest 802.15.4 header (frame control 2, sequence number 1, 2 PAN IDs of 2 and 2
+extended addresses of 8). The firmware copies the bytes and does not read the frame control, so
+it works the same on a header that a bit error damaged. The host parses each type with its exact
+length and refuses any other record.
+
+The host reads the head as an IEEE 802.15.4-2015 header (section 7.2.1). The frame control picks the
+fields. The sequence number is absent when the version is 2 and bit 8 is set. The destination and
+source addresses are 2 bytes (mode 2), 8 bytes (mode 3) or absent (mode 0), and mode 1 is reserved.
+The PAN IDs follow table 7-2 for version 2 and the intra-PAN rule for versions 0 and 1. A data frame
+`79ec` has extended addresses and PAN ID compression, so it has no PAN ID:
+`FCF(2) seq(1) dst(8) src(8)`, 19 bytes. The Enhanced ACK `42ee` has the same layout. On a secured
+Data frame the last 3 bytes of the source (offsets 16 to 18) are the start of the encrypted payload,
+so only the first 5 bytes of the source address are valid.
+
+The daemon logs one line per record, with the node of the job. A type `03` record adds the sequence
+number and the addresses, in the spelling that the daemon prints at start (an EUI as the 16 hex
+digits of its air order, a short address as 4 hex digits), and the node when the address is the job
+target or the bridge:
+`csl ack node=<node>: dropped CRC-failed frame len=29 seq=17 src=<eui> src_node=<node> dst=<eui> dst_node=bridge rssi=-85.5 lqi=12 freqest=-13 head=42ee17`.
+The host prints the addresses as the head holds them. A field that the head cannot hold, because
+the frame control is reserved or the head is too short, reads `?`. A bad header never removes the
+record. See [Operation](OPERATION.md#bad-crc-frames-in-the-log) for how to read it. A host that never
+sends the switch never gets a record, and a host at level 1 never gets the type `03`, so an older
+host reads the poll as before. The records exist for a queued job only. `CMD_CSLTX` keeps its
+reply layout.
 
 ### Channel access
 

@@ -722,14 +722,23 @@ look for a link problem, for example a node that often ends with `CSLTX received
 Enhanced ACK` or with no ACK, and turn it off again afterwards:
 
 ```text
-csl ack node=Camera: dropped CRC-failed frame len=29 rssi=-85.5 lqi=12 freqest=-13 head=42ee17
-csl follow node=Camera: dropped CRC-failed frame len=61 rssi=-96.0 lqi=5 freqest=8 head=69ec41
+csl ack node=Camera: dropped CRC-failed frame len=29 seq=17 src=a1b2c3d4e5c51b00 src_node=Camera dst=1122334455c51b00 dst_node=bridge rssi=-85.5 lqi=12 freqest=-13 head=42ee17
+csl follow node=Camera: dropped CRC-failed frame len=61 seq=41 src=a1b2c3d4e50d4eef src_node=Camera dst=1122334455c51b00 dst_node=bridge rssi=-96.0 lqi=5 freqest=8 head=69ec41
 ```
 
 - The first word after `csl` is the window: `ack` (the 50 ms after the Data frame) or `follow` (the
   500 ms after the ACK). `node` is the node of the job.
 - `len` is the length byte of the frame as the chip received it. A bit error can change it. The
   Enhanced ACK of a device has length 29.
+- `seq`, `src` and `dst` come from the header of the frame. `src` and `dst` are the EUI in the
+  16 hex digits of its air order, as the daemon prints it at start, or a short address in 4 hex
+  digits. `src_node` and `dst_node` name the address when it is the target of the job or the
+  bridge. A neighbour network or a node that the job does not target has no name: its `src` shows
+  who sent the frame. On a Data frame (`69ec`, `79ec`) the last 3 bytes of `src` are encrypted and
+  change from frame to frame: read the first 10 hex digits.
+- The bridge reads the header from the bytes that it received, and a bit error can damage them. The
+  daemon prints what the bytes say. A `?` means that the header is too short or its frame control is
+  reserved. The line stays.
 - `head` is the 3 bytes after the length byte, in hex. `42ee` starts an Enhanced ACK and `69ec` or
   `79ec` a Data frame. The third byte is the MAC sequence.
 - `rssi` is in dBm, `lqi` is the CC1101 link quality (lower is better) and `freqest` is the
@@ -740,8 +749,10 @@ An `ack` line with `len=29` and `head=42ee` goes with `CSLTX received invalid En
 the predicted sample, so the bridge does not count an anchor miss for the job. Compare `rssi`
 across nodes to see whether a node has a weak return path.
 
-With the option on, the daemon asks for the records at every start. A bridge from before this
-change answers `0xE0` and the daemon runs without the lines, with no error. With the option off,
+With the option on, the daemon asks for the records at every start. A bridge from before
+`CMD_BADFRAMES` answers `0xE0` and the daemon runs without the lines, with no error. A bridge from
+before the header record (release 0.12.0-beta.12) refuses the level that carries the header. The
+daemon then asks for the short record, and the lines have no `seq`, `src` and `dst`. With the option off,
 the daemon sends nothing about the records and the bridge keeps them off. The banner is `v2.11` in both
 cases: to get the lines, flash the firmware of the release of the daemon, see
 [Bridge firmware level](#bridge-firmware-level). The records exist for queued jobs only.
