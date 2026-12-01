@@ -303,8 +303,9 @@ func roundTripState(t *testing.T, state DesiredState) DesiredState {
 
 // TestDroppedReturnKeepsTimer: the return to schedule an expiry queues ends
 // the deadline only when the node takes it. A tick finds the return queued and
-// adds none. A return the retry limit or a 4.xx drops leaves the overlay on
-// the node and its deadline due, so the next tick queues the return again.
+// adds none. A return the retry limit or a 4.xx other than 4.00 and 4.02 drops
+// leaves the overlay on the node and its deadline due, so the next tick queues
+// the return again.
 func TestDroppedReturnKeepsTimer(t *testing.T) {
 	const ru = "05a2cafa07c51b00"
 	for _, tc := range []struct {

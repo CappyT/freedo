@@ -710,6 +710,9 @@ type EmuState struct {
 	utcPushedAt time.Time
 	boostTimers map[string]boostTimer
 	timerGen    uint64 // stamps each armed timer, so a write ends only the one it saw
+	// timerRereadAt holds, per node, when a refused timer return last queued the
+	// re-read trigger.
+	timerRereadAt map[string]time.Time
 	// fwLock holds the devices a firmware upload owns, fwReply the terminal
 	// answer of each device's last d/fw exchange, and fwPut and fwGet the last
 	// fw/state each device PUT on its own or answered to our GET. fwSeq orders
@@ -833,6 +836,7 @@ func NewEmu(cfg EmuConfig, log *UnhandledLogger) *EmuState {
 		moduleID:       map[string]uint16{},
 		moduleSource:   map[string]string{},
 		rereadAt:       map[string]time.Time{},
+		timerRereadAt:  map[string]time.Time{},
 		moduleIssue:    map[string]InterfaceModuleIssue{},
 		sessions:       map[string]issuedSession{},
 		withheldLogged: map[string]bool{},
@@ -3177,7 +3181,8 @@ func overlayTimerNode(key string) string {
 // overlay zone id runs on target. A zero duration ends the deadline when the
 // node takes the write just queued, as a return to schedule does: until then
 // the node still runs the overlay, and a write the retry limit or a 4.xx drops
-// leaves the deadline due, so the next tick queues the return again. With the
+// leaves the deadline due, so the next tick queues the return again. A 4.00 or
+// 4.02 answer closes the deadline instead (closeRefusedTimer). With the
 // rule OverlayEndUntilAutoChange a zero duration arms a timer with no deadline
 // instead: only the switch between home and away ends it.
 func (e *EmuState) armOverlayTimer(wire []byte, id int, d time.Duration, dhw, boost bool, rule string) {
@@ -3210,6 +3215,44 @@ func (e *EmuState) endDeliveredTimer(d *queuedDownlink) {
 		delete(e.boostTimers, d.endsTimer)
 		e.deliveredChanged = true
 	}
+}
+
+// timerRereadEvery is the least time between two re-read triggers that refused
+// timer returns queue for one node.
+const timerRereadEvery = time.Hour
+
+// closeRefusedTimer ends the deadline that the write d returns when the node
+// answers it with code, 4.00 or 4.02. The firmware answers z/s that way only
+// for a bad query or a zone id missing from its zone table, so the table is
+// stale and a resend gets the same answer: the next tick would queue the
+// return again without end. The d/config re-read trigger refreshes the table,
+// at most once per timerRereadEvery for a node.
+func (e *EmuState) closeRefusedTimer(srcEUI []byte, d *queuedDownlink, code string) {
+	timer, ok := e.boostTimers[d.endsTimer]
+	if !ok || d.endsTimer == "" || timer.gen != d.endsTimerGen {
+		return
+	}
+	delete(e.boostTimers, d.endsTimer)
+	e.deliveredChanged = true
+	node, now := hexEUI(srcEUI), e.cfg.Now()
+	reread := "config re-read queued"
+	switch last, asked := e.timerRereadAt[node]; {
+	case e.cfg.NoAutoQueue:
+		reread = "config re-read not queued, automatic writes are off"
+	case e.ConfigRereadQueued(node):
+		reread = "config re-read already queued"
+	case asked && now.Sub(last) < timerRereadEvery:
+		reread = "config re-read not queued, one went out within the hour"
+	default:
+		if err := e.queueConfigReread(node); err != nil {
+			reread = "config re-read not queued: " + err.Error()
+		} else {
+			e.timerRereadAt[node] = now
+		}
+	}
+	label := e.name(srcEUI)
+	e.log.Log("Data", "self", label, fmt.Sprintf("zone %d: %s answered %s to the timer return; its zone table is stale, timer closed, %s",
+		timer.id, label, code, reread), "")
 }
 
 // zoneWriteQueued reports whether a write that sets the block of zone waits
@@ -3713,8 +3756,8 @@ func (b *heatingBlock) window() byte {
 // timer: the boost restore and the deadline of any other overlay take the same
 // path. The captured room expiry carries no 6440, unlike the return to schedule
 // a user asks for. Each expiry ends the overlay of its own zone. The timer
-// stays until the node takes the return, and a zone with a write still queued
-// gets no second one. A timer with no deadline never elapses. It returns the
+// stays until the node takes the return or answers it 4.00 or 4.02, and a zone
+// with a write still queued gets no second one. A timer with no deadline never elapses. It returns the
 // targets whose queue changed.
 func (e *EmuState) ExpireBoosts(now time.Time) ([]string, error) {
 	due := make([]string, 0)
@@ -5567,6 +5610,9 @@ func (e *EmuState) confirmByMID(srcEUI []byte, m *CoAPMessage) {
 				e.queue[key] = q[1:]
 				e.stats.DownlinksDropped++
 				e.recordDownlinkOutcome(key, d, "dropped", "coap-"+m.Code)
+				if m.Code == "4.00" || m.Code == "4.02" {
+					e.closeRefusedTimer(srcEUI, d, m.Code)
+				}
 			case strings.HasPrefix(m.Code, "5."):
 				if err := e.remintDownlink(d, srcEUI); err != nil {
 					e.log.Log("Data", "self", e.name(srcEUI), rsnBuildFail+" "+err.Error(), "")
