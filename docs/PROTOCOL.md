@@ -371,9 +371,16 @@ apart. A write that ends one overlay leaves the other deadline in place
 on the zone that it names. A deadline ends when the node takes the write that
 ends its overlay: the return to schedule, a mode, or an overlay with no duration.
 Until then the node still runs the overlay. So a tick that finds a write to the
-zone queued adds none. A return that the retry limit or a 4.xx drops leaves the
-deadline due for the next tick (`TestDroppedReturnKeepsTimer`,
+zone queued adds none. A return that the retry limit or a 4.xx other than 4.00 and
+4.02 drops leaves the deadline due for the next tick (`TestDroppedReturnKeepsTimer`,
 `TestModeEndsTimer`). A reload that removes a zone drops its deadlines.
+
+A node that answers the return `4.00` or `4.02` has a stale zone table (see "Zone with
+no device that has role bit 3"), and a resend gets the same answer. freedo closes the
+deadline, also in the stored state, logs one warning with the node, the zone and the
+code, and queues the `d/config` re-read trigger for the node. It queues that trigger
+at most once per hour for a node. Any other failure keeps the retry above
+(`TestTimerReturnRefusedClosesTheTimer`, `TestTimerReturnRefusedRereadsOncePerHour`).
 
 The node cache holds one heating block per node and records the zone that it came
 from. A write to another zone of the same node restates the zone cache instead.
@@ -1461,7 +1468,8 @@ So the election, the re-read triggers and the reaction to `0182` are cloud decis
 holds the cloud role and takes them over. It pushes each changed `d/config` document at once:
 a wall thermostat or a wireless sensor, which takes a document only on its own `GET`, gets
 the re-read trigger, and a valve gets the `d/config` write. A valve with no known logical id
-cannot take the write, so it gets the re-read trigger too. freedo has no reaction to a `4.02` answer.
+cannot take the write, so it gets the re-read trigger too. A `4.00` or `4.02` answer to the
+return of a timer makes freedo close the timer and queue the re-read trigger.
 
 ### Zone with no device that has role bit 3
 
