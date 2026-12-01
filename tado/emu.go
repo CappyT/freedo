@@ -4480,6 +4480,8 @@ func (e *EmuState) initConfigDocuments() {
 // and from the fixed id 9 on 0x04, then reads 2040|circuit for OpenTherm
 // MaxTSet. The heat source of its own zone therefore carries 0x0b, as captured
 // (015e = 0b01), not 0x0d: with 0x0d it never writes the served flow setpoint.
+// The elected device of a heating zone (Install.ElectedDevice) carries bit 3, so
+// every device-owned heating zone has one holder.
 func initialNodeTable(in *Install, dev *Device) []NodeTableRec {
 	var out []NodeTableRec
 	for i := range in.Zones {
@@ -4495,7 +4497,7 @@ func initialNodeTable(in *Install, dev *Device) []NodeTableRec {
 			}
 			if zone.Kind == ZoneHotWater {
 				role |= roleElected
-			} else if reporter, err := in.DemandReporter(zone.Number); err == nil && reporter == dev {
+			} else if elected, err := in.ElectedDevice(zone.Number); err == nil && elected == dev {
 				role |= roleElected
 			}
 		} else if isHeatSource {

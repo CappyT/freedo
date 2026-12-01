@@ -232,13 +232,21 @@ func TestSensorReporterWarning(t *testing.T) {
 		t.Fatalf("expected warning when sensor is not zone reporter, got warnings=%v", c.warns)
 	}
 
-	// Case 2: sensor in a zone with no reporter warns.
+	// Case 2: a zone with no reporter elects its sensor, so the sensor does not
+	// warn. It warns when the declared measuring device is another member.
 	in.Zones[0].Reporter = nil
+	c = issues{}
+	in.checkZones(&c)
+	if hasReporterWarn(c.warns) {
+		t.Fatalf("unexpected reporter warning when the sensor is the default elected device: %v", c.warns)
+	}
+	in.Zones[0].MeasuringDevice = "2b3c4d3107c51b00"
 	c = issues{}
 	in.checkZones(&c)
 	if !hasReporterWarn(c.warns) {
 		t.Fatalf("expected warning when sensor is in zone with no reporter, got warnings=%v", c.warns)
 	}
+	in.Zones[0].MeasuringDevice = ""
 
 	// Case 3: coordinator-owned zone with no reporter does not warn.
 	in.Options.ZoneOwners = map[int]string{11: ZoneOwnerCoordinator}

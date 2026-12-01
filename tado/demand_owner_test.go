@@ -120,11 +120,12 @@ func TestZoneMeasureFillsInWhileOwnerIsSilent(t *testing.T) {
 	}
 }
 
-// TestZoneMeasureWithoutOwnerTakesEverySender: a zone with no owner keeps the
-// value of the last sender.
+// TestZoneMeasureWithoutOwnerTakesEverySender: a zone with no device owner (the
+// coordinator owns it) keeps the value of the last sender.
 func TestZoneMeasureWithoutOwnerTakesEverySender(t *testing.T) {
 	now := time.Date(2026, 1, 5, 6, 0, 0, 0, time.UTC)
 	y := strings.ReplaceAll(threeMemberYAML(), "VA1000000002], reporter: VA1000000006}", "VA1000000002]}")
+	y = strings.Replace(y, "  utc_offset_min: 60\n", "  utc_offset_min: 60\n  zone_owner: {5: coordinator}\n", 1)
 	e := ownerEmu(t, y, &now)
 	if got := e.ZoneOwner(5); got != "" {
 		t.Fatalf("zone 5 owner = %q, want none", got)

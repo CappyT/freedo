@@ -246,25 +246,26 @@ func TestObservedNodeRolesSupersedeServedOnes(t *testing.T) {
 	}
 }
 
-// TestInstallWithoutReporterRuns: the user's own installation elects no demand
-// reporter and heats. Validation accepts it, the d/config 015e records still go
-// out with the membership role, and the zone document still builds.
+// TestInstallWithoutReporterRuns: the user's own installation declares no demand
+// reporter and heats. Validation accepts it and names the device freedo elects,
+// the d/config 015e records carry the elected bit for that device, and the zone
+// document still builds.
 func TestInstallWithoutReporterRuns(t *testing.T) {
 	yaml := strings.ReplaceAll(fixtureInstallYAML, ", reporter: VA1000000005", "")
 	in, err := Parse([]byte(yaml))
 	if err != nil {
-		t.Fatalf("an installation that elects no reporter for zone 10 must load: %v", err)
+		t.Fatalf("an installation that declares no reporter for zone 10 must load: %v", err)
 	}
-	if !strings.Contains(strings.Join(in.Warnings(), "\n"), "elects no demand reporter") {
-		t.Errorf("warnings = %v, want one about the missing election", in.Warnings())
+	if !strings.Contains(strings.Join(in.Warnings(), "\n"), "zone 10 elects no demand reporter: the coordinator elects VA1000000005 (bedroom) by default") {
+		t.Errorf("warnings = %v, want one that names the default election", in.Warnings())
 	}
 
 	bedroom, err := in.Resolve("VA1000000005")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := initialNodeTable(in, bedroom), []NodeTableRec{{Role: 0x05, Node: 10}}; !reflect.DeepEqual(got, want) {
-		t.Errorf("bedroom node table = %v, want the plain membership role %v", got, want)
+	if got, want := initialNodeTable(in, bedroom), []NodeTableRec{{Role: 0x0d, Node: 10}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("bedroom node table = %v, want the elected role %v", got, want)
 	}
 	if _, err := BuildZoneConfigDocument(in, 10); err != nil {
 		t.Errorf("zone 10 config document: %v", err)
@@ -284,8 +285,8 @@ func TestInstallWithoutReporterRuns(t *testing.T) {
 	if got.DemandPct != 100 {
 		t.Errorf("zone 10 demand = %d, want 100", got.DemandPct)
 	}
-	if got.Reporter != "" {
-		t.Errorf("zone 10 reporter = %q, want none: no 015e record elects a member", got.Reporter)
+	if got.Reporter != "a602" {
+		t.Errorf("zone 10 reporter = %q, want a602: the 015e record of the default elected device", got.Reporter)
 	}
 }
 
