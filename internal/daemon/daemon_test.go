@@ -5168,14 +5168,30 @@ func TestDaemonShutdownSavePersistsAcrossTheCLI(t *testing.T) {
 	var serving time.Time
 	mutated := false
 	deadline := time.Now().Add(5 * time.Second)
-	client := &http.Client{Timeout: 100 * time.Millisecond}
+	// A pooled connection is a trap here: when a request starts a dial and an idle
+	// connection frees up first, the transport keeps the new connection unused.
+	// The server sees it as a new connection with no request, and Shutdown waits
+	// for it until httpDrainBudget runs out. Every request below uses its own
+	// connection instead.
+	transport := &http.Transport{DisableKeepAlives: true}
+	client := &http.Client{Timeout: 100 * time.Millisecond, Transport: transport}
 	for time.Now().Before(deadline) {
 		if resp, err := client.Get("http://" + addr + "/api/stats"); err == nil {
 			resp.Body.Close()
 			serving = time.Now()
-			if code := postJSON(t, http.MethodPost, "http://"+addr+"/api/nodes/VA1000000005/config",
-				map[string]any{"tempUnitF": true, "id": 10}, &response); code != http.StatusOK || !response.Queued {
-				t.Fatalf("config: got %d %+v", code, response)
+			body, err := json.Marshal(map[string]any{"tempUnitF": true, "id": 10})
+			if err != nil {
+				t.Fatal(err)
+			}
+			post, err := (&http.Client{Timeout: 5 * time.Second, Transport: transport}).Post(
+				"http://"+addr+"/api/nodes/VA1000000005/config", "application/json", bytes.NewReader(body))
+			if err != nil {
+				t.Fatalf("config: %v\n%s", err, output.String())
+			}
+			err = json.NewDecoder(post.Body).Decode(&response)
+			post.Body.Close()
+			if err != nil || post.StatusCode != http.StatusOK || !response.Queued {
+				t.Fatalf("config: got %d %+v (%v)", post.StatusCode, response, err)
 			}
 			mutated = true
 			break
@@ -5197,7 +5213,7 @@ func TestDaemonShutdownSavePersistsAcrossTheCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tapResp, err := (&http.Client{Timeout: 5 * time.Second}).Do(tapReq)
+	tapResp, err := (&http.Client{Timeout: 5 * time.Second, Transport: transport}).Do(tapReq)
 	if err != nil {
 		t.Fatalf("open the rx tap: %v\n%s", err, output.String())
 	}
