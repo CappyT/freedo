@@ -46,11 +46,12 @@ The contract with the host driver:
   with the same 2 bytes. Another length answers `E1`, an enable byte above 1 answers
   `E3`. It is off with -80 dBm after boot and after RESET. The command is allowed while
   the flag is false: the host sends it before CONFIGURED. See Listen before talk in Design.
-- `12` BADFRAMES takes 1 byte, enable (0 or 1). It answers `00` with the same byte. Another
-  length answers `E1`, a byte above 1 answers `E3`. It is off after boot and after RESET. The
-  command is allowed while the flag is false: the host sends it before CONFIGURED. A bridge
-  without the command answers `E0`, and the host runs without the records. See Bad-CRC frame
-  records in Design.
+- `12` BADFRAMES takes 1 byte, the level: 0 off, 1 the record of type `02`, 2 the record of type
+  `03`. It answers `00` with the same byte. Another length answers `E1`, a byte above 2 answers
+  `E3`. It is off after boot and after RESET. The command is allowed while the flag is false: the
+  host sends it before CONFIGURED. A bridge without the command answers `E0`, and the host runs
+  without the records. A bridge from before level 2 answers `E3` to the byte 2, and the host asks
+  again with 1. See Bad-CRC frame records in Design.
 - Status bytes `00`, `10` to `1D` and `E0` to `E4`. `1B` BUSY, `1C` UNCONFIGURED and `1D`
   AIRTIME are new in v2.11, see Listen before talk, Configured flag and Airtime in Design. `1D`
   comes only when the host set a budget.
@@ -203,19 +204,32 @@ fails the MIC on the host.
 with a bad PHY CRC that a queued job received in its ACK window and in its follow window, at
 most 4 per window and job. The follow `dropped` byte still counts every bad frame of the follow
 window. The record holds the
-window, the length byte as received, the first 3 bytes after it, RSSI, LQI (without the CRC
-bit) and FREQEST. A poll sends the records of a job one by one, before the completion of that
-job. A poll reply that starts with the type byte `02` is a record:
+window, the length byte as received, the first bytes after it, RSSI, LQI (without the CRC
+bit) and FREQEST. The firmware keeps the first 23 bytes after the length byte, or the whole frame
+when it is shorter. 23 bytes hold any 802.15.4 header: the frame control (2), the sequence number
+(1), 2 PAN IDs (2 each) and 2 extended addresses (8 each). The firmware copies them from the
+bytes that the receive path holds, and it does not read the frame control, so a header that a bit
+error damaged costs the same. A poll sends the records of a job one by one, before the
+completion of that job. The level that the host set with `CMD_BADFRAMES` picks the record. At
+level 1 a poll reply that starts with the type byte `02` is a record with 3 bytes of the frame:
 
 ```
 02 idHi idLo window len b0 b1 b2 rssi lqi freqest
 ```
 
+At level 2 the type byte is `03` and the record carries `n` bytes of the frame, with `n` from 0 to 23:
+
+```
+03 idHi idLo window len n b0 .. b(n-1) rssi lqi freqest
+```
+
 `window` is 0 for the ACK window and 1 for the follow window. The type byte `00` is a
 completion and `01` an inbound frame, as before. A host that does not send `CMD_BADFRAMES`
-never gets the type `02`, so a host from before this command reads the poll as it did. A
-record is only for a queued job: `CMD_CSLTX` keeps its reply layout and sends none. The
-records of a completion that is parked in the ring wait for the poll. A RESET clears them.
+never gets the type `02` or `03`, so a host from before this command reads the poll as it did.
+A host at level 1 never gets the type `03`, so a host from before level 2 reads the poll as it
+did. A record is only for a queued job: `CMD_CSLTX` keeps its reply layout and sends none. The
+records of a completion that is parked in the ring wait for the poll. A RESET clears them and sets
+the level to 0.
 
 **Outcome before watchdog.** The machine looks at the outcome of a transaction
 before it looks at the transaction guard, so an OK outcome that waits for a free

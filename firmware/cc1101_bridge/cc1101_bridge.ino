@@ -26,7 +26,8 @@
 //   The host can switch on a listen before talk (CMD_LBT). It runs before the first
 //   frame of a train and of a pair beacon, and never before an Enhanced ACK.
 //   The host can ask for a short record of each frame with a bad PHY CRC that a queued
-//   job saw in its ACK or follow window (CMD_BADFRAMES).
+//   job saw in its ACK or follow window (CMD_BADFRAMES): level 1 keeps 3 bytes of the
+//   frame, level 2 keeps the 23 bytes that hold any 802.15.4 header with its addresses.
 
 #include <Arduino.h>
 #include <SPI.h>
@@ -237,6 +238,12 @@ static const uint8_t CSL_COMPLETE_DEPTH = 8;
 // Bad-CRC frames kept per job and per window (ACK, follow). The rest only count.
 static const uint8_t CSL_BAD_PER_WINDOW = 4;
 static const uint8_t CSL_BAD_MAX = 2 * CSL_BAD_PER_WINDOW;
+// Bytes after the length byte that a record keeps. FCF 2, sequence 1, and at most 2 PAN IDs
+// and 2 extended addresses of 8 bytes each: no header of 802.15.4 is longer.
+static const uint8_t CSL_BAD_HEAD = 23;
+// CMD_BADFRAMES levels: 0 off, 1 the record of type 2 (3 bytes), 2 the record of type 3.
+static const uint8_t BAD_LEVEL_SHORT = 1;
+static const uint8_t BAD_LEVEL_HEAD = 2;
 // The length byte of an Enhanced ACK: a device that sent one was awake at the sample.
 static const uint8_t CSL_ACK_LEN_BYTE = 29;
 static const uint8_t CSL_INBOUND_DEPTH = 32;
@@ -376,11 +383,12 @@ struct CslAnchor {
 enum : uint8_t { BAD_WINDOW_ACK = 0, BAD_WINDOW_FOLLOW = 1 };
 
 // What the host gets of a frame with a failed PHY CRC: the length byte as received,
-// the first 3 bytes after it and the status of the receiver.
+// the first bytes after it and the status of the receiver.
 struct CslBadFrame {
   uint8_t window;
   uint8_t len;
-  uint8_t head[3];
+  uint8_t headLen;  // bytes of head that the frame had
+  uint8_t head[CSL_BAD_HEAD];
   uint8_t rssi;
   uint8_t lqi;
   uint8_t freqest;
@@ -508,9 +516,9 @@ static uint32_t airBudgetMs = 0;
 // Listen before talk, set by CMD_LBT. Off after boot and after CMD_RESET.
 static bool lbtOn = false;
 static int8_t lbtThresholdDbm = LBT_THRESHOLD_DEFAULT_DBM;
-// Bad-CRC frame records for the CSLQUEUE poll, set by CMD_BADFRAMES. Off after boot and
-// after CMD_RESET, so a host that never asks gets the poll replies of v2.11 only.
-static bool badFrameReports = false;
+// Bad-CRC frame records for the CSLQUEUE poll, set by CMD_BADFRAMES: 0 off, else the level.
+// Off after boot and after CMD_RESET, so a host that never asks gets the poll replies of v2.11 only.
+static uint8_t badFrameLevel = 0;
 // The instant from which the RSSI of the receiver is valid: set when the chip enters RX.
 static uint64_t rxValidUs = 0;
 
@@ -1613,7 +1621,7 @@ static void cslStoreInboundForJob(const uint8_t *raw, size_t rawLen, const CslJo
 
 // Keep the head of a frame with a failed PHY CRC for the host, up to a limit per window.
 static void cslNoteBadFrame(uint8_t window, const uint8_t *raw, size_t rawLen, uint8_t freqest) {
-  if (!badFrameReports || rawLen < 4) return;
+  if (badFrameLevel == 0 || rawLen < 4) return;
   uint8_t *seen = (window == BAD_WINDOW_ACK) ? &txn.badAck : &txn.badFollow;
   if (*seen >= CSL_BAD_PER_WINDOW) return;
   (*seen)++;
@@ -1621,7 +1629,8 @@ static void cslNoteBadFrame(uint8_t window, const uint8_t *raw, size_t rawLen, u
   memset(bad, 0, sizeof(*bad));
   bad->window = window;
   bad->len = raw[0];
-  memcpy(bad->head, raw + 1, min((size_t)3, rawLen - 3));
+  bad->headLen = min((size_t)CSL_BAD_HEAD, rawLen - 3);
+  memcpy(bad->head, raw + 1, bad->headLen);
   bad->rssi = raw[rawLen - 2];
   bad->lqi = raw[rawLen - 1] & ~CRC_OK_BIT;
   bad->freqest = freqest;
@@ -1695,7 +1704,7 @@ static bool cslPark() {
   if (done->ackLen) memcpy(done->ack, txn.ack, done->ackLen);
   done->follow = txn.follow;
   done->badCount = txn.badCount;
-  memcpy(done->bad, txn.bad, sizeof(done->bad));
+  memcpy(done->bad, txn.bad, txn.badCount * sizeof(CslBadFrame));
   cslCompleteTail = (uint8_t)((cslCompleteTail + 1) % CSL_COMPLETE_DEPTH);
   cslCompleteCount++;
   return true;
@@ -2313,18 +2322,28 @@ static void cmdQueuePoll() {
   if (cslCompleteCount != 0) {
     CslCompletion *done = &cslComplete[cslCompleteHead];
     // The records of a job go out before its completion, so the host still knows the job.
-    if (badFrameReports && done->badNext < done->badCount) {
+    if (badFrameLevel != 0 && done->badNext < done->badCount) {
       const CslBadFrame *bad = &done->bad[done->badNext++];
-      respBuf[0] = 2;
       respBuf[1] = (uint8_t)(done->id >> 8);
       respBuf[2] = (uint8_t)done->id;
       respBuf[3] = bad->window;
       respBuf[4] = bad->len;
-      memcpy(respBuf + 5, bad->head, sizeof(bad->head));
-      respBuf[8] = bad->rssi;
-      respBuf[9] = bad->lqi;
-      respBuf[10] = bad->freqest;
-      sendResp(ST_OK, respBuf, 11);
+      if (badFrameLevel == BAD_LEVEL_SHORT) {
+        respBuf[0] = 2;
+        memcpy(respBuf + 5, bad->head, 3);
+        respBuf[8] = bad->rssi;
+        respBuf[9] = bad->lqi;
+        respBuf[10] = bad->freqest;
+        sendResp(ST_OK, respBuf, 11);
+      } else {
+        respBuf[0] = 3;
+        respBuf[5] = bad->headLen;
+        memcpy(respBuf + 6, bad->head, bad->headLen);
+        respBuf[6 + bad->headLen] = bad->rssi;
+        respBuf[7 + bad->headLen] = bad->lqi;
+        respBuf[8 + bad->headLen] = bad->freqest;
+        sendResp(ST_OK, respBuf, 9 + bad->headLen);
+      }
       return;
     }
     size_t out = 0;
@@ -2464,7 +2483,7 @@ static void execCommand(CmdMsg *msg) {
       lbtOn = false;
       lbtThresholdDbm = LBT_THRESHOLD_DEFAULT_DBM;
       airBudgetMs = 0;
-      badFrameReports = false;
+      badFrameLevel = 0;
       sendResp(ST_OK, nullptr, 0);
       break;
     }
@@ -2604,11 +2623,11 @@ static void execCommand(CmdMsg *msg) {
         sendResp(ST_BAD_LEN, nullptr, 0);
         break;
       }
-      if (p[0] > 1) {
+      if (p[0] > BAD_LEVEL_HEAD) {
         sendResp(ST_BAD_ARGS, nullptr, 0);
         break;
       }
-      badFrameReports = p[0] != 0;
+      badFrameLevel = p[0];
       sendResp(ST_OK, p, 1);
       break;
     }

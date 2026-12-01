@@ -204,7 +204,7 @@ func parseCSLQueueEvent(status byte, data []byte) (*CSLQueueEvent, error) {
 		}
 		return &CSLQueueEvent{Inbound: frame}, nil
 	}
-	if data[0] == cslQueueBadFrame {
+	if data[0] == cslQueueBadFrame || data[0] == cslQueueBadFrameHead {
 		bad := parseBadFrame(data)
 		if status != 0 || bad == nil {
 			return nil, fmt.Errorf("CSL queue bad frame record is malformed")

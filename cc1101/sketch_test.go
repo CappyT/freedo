@@ -57,6 +57,12 @@ func TestSketchBadFrameContract(t *testing.T) {
 		fmt.Sprintf("CMD_BADFRAMES = 0x%02x", cmdBadFrames),
 		fmt.Sprintf("respBuf[0] = %d;", cslQueueBadFrame),
 		fmt.Sprintf("sendResp(ST_OK, respBuf, %d);", badFrameRecordLen),
+		fmt.Sprintf("respBuf[0] = %d;", cslQueueBadFrameHead),
+		"sendResp(ST_OK, respBuf, 9 + bad->headLen);",
+		fmt.Sprintf("CSL_BAD_HEAD = %d;", badFrameHeadMax),
+		fmt.Sprintf("BAD_LEVEL_SHORT = %d;", badFrameLevelShort),
+		fmt.Sprintf("BAD_LEVEL_HEAD = %d;", badFrameLevelHead),
+		"if (p[0] > BAD_LEVEL_HEAD) {",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the sketch does not say %q", want)
