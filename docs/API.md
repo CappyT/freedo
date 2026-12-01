@@ -131,7 +131,7 @@ banner.
 |---|---|
 | `GET /api/health` | State of the daemon, the radio and the devices, with alerts. |
 | `GET /api/nodes`, `GET /api/nodes/{id}` | Devices with telemetry, battery, faults and settings. |
-| `GET /api/zones` | Zones with members, demand, target, window state and external temperature. The device temperature and demand come from the zone owner: the demand reporter, else the measuring device. A member value counts only while the owner has sent none for `offline_after_sec`. |
+| `GET /api/zones` | Zones with members, demand, target, window state and external temperature. The device temperature and demand come from the zone owner: the elected device (see Installation model). A member value counts only while the owner has sent none for `offline_after_sec`. |
 | `GET /api/circuits` | Heating circuits as the engine sees them. |
 | `GET /api/boiler` | Boiler values, flow limit state, energy and gas estimate. |
 | `GET /api/home` | Home and away state, the scheduled setpoint of each zone and the active preset. |
@@ -276,6 +276,11 @@ one or more zones to a heat source. The three have separate identifiers.
 - The hot water zone holds the wall thermostat.
 - `measuring_device` selects the measurement the zone uses. `reporter` selects the member
   that publishes the aggregated demand. The loader rejects a missing or ambiguous reference.
+  A heating zone that a device owns and that declares no `reporter` elects one all the same:
+  the declared measuring device, else a wireless sensor member, else the wall thermostat member,
+  else the first member. The firmware needs one device with role bit 3
+  in each such zone. The elected device gets role bit 3 in its `015e` record, and the zone
+  document names it as owner. The `reporter` field of the API lists only a declared reporter.
 - A zone number can be sparse. A valve answers to one logical zone number. The `zone` field
   of the device states it. The circuit number does not depend on the zone number.
 - A circuit needs a heat source, and the heat source must be a wall thermostat. A heating

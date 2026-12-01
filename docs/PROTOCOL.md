@@ -1251,9 +1251,15 @@ lag of up to one deadband step. Two different temperatures for one zone mean two
 that feed `4060|zone`: the owner and a member in fallback, two members in fallback, or two
 devices with role bit 3 (inferred).
 
-freedo takes `4060` and `40a0` of a zone from its owner only: the reporter that the
+freedo takes `4060` and `40a0` of a zone from its owner only: the device that the
 installation elects (a `015e` record that a device published never overrides it), else the
-reporter of a published `015e` record, else the measuring device. It reads them from `PUT z/p?lid=N`, `PUT h/<home>/z/N/act` and the relayed
+reporter of a published `015e` record, else the measuring device. A heating zone that a
+device owns always has an elected device: the declared reporter, else the declared measuring
+device, else a wireless sensor member, else the wall thermostat member, else the first member.
+That device alone gets role bit 3 in its `015e` record (`0x0d`, and `0x0b` for a wall
+thermostat that is member and heat source of the zone), and the zone document names it in
+`63a0` and `6040`. See "Who gives role bit 3". A zone that the coordinator owns and a hot-water zone
+keep their own rule. freedo reads the measure from `PUT z/p?lid=N`, `PUT h/<home>/z/N/act` and the relayed
 `2.05`. A tag of another member fills in only while the owner has sent none for the offline
 limit of a device (`offline_after_sec`, 1 hour by default). A zone with no resolvable owner
 takes every sender. `4160` and `0135` keep their sources. freedo logs a warning when a member
@@ -1369,6 +1375,178 @@ Sync icon:
 
 Open: the CoAP tick unit, config URIs 0x1d6 and 0x1d7, the meaning of `62a0` in the `z/p`
 answer, and whether the owner sends its push to its own `8000` entry over the air.
+
+### Who gives role bit 3
+
+These facts come from static analysis of the valve image (V), the wall thermostat image (T)
+and the bridge image (B), and from captures of the commercial bridge. Bit 3 as `ZONE_LEADER`
+is inferred.
+
+- The tado cloud decides. It builds each `d/config` document with its `015e` records. The
+  bridge only forwards: B holds no code for `6340`, `6300`, `6020` or `17d`, and no notion of a
+  zone owner. The documents, and the answer to each device `GET d/<serial>/config`, arrive
+  complete from the cloud.
+- The device firmware does not elect itself and has no takeover. The role byte `6340|slot` has
+  two writers. The `015e` callback of `d/config` copies the role as received, with no test
+  (V 0x1fb06, T 0x1e44a). The default builder writes slot 0 = zone 1, role `0x0d`. It runs on a
+  device that has no table, not on a member that lost its owner. `zone_primary_select`
+  (V 0x30b88, T 0x31dbc) is not an election: it picks the slot with kind 1 and
+  `(role & 0xc) == 4`. The 1800 s watchdog of a valve changes `0182`, not the role.
+- Bit 3 is the cloud duty `ZONE_LEADER` (inferred), which is the "Measuring Device" of the app.
+  The cloud API describes it as the temperature measuring device of the zone. A heating zone
+  has one. The user can change it in the app or with `PUT /homes/{homeId}/zones/{zoneId}/measuringDevice`.
+  The tado help article recommends the wall thermostat as measuring device when a room has a
+  thermostat and a radiator valve. No capture pairs a `duties` list with a `015e` record.
+- Captured cloud behavior: a lone valve gets `0d` (zones 2, 3, 10, 15, 16, 17). A thermostat
+  with a valve in zone 1 holds `0b01`. A valve that moves into a room that has a device gets
+  `0505` and the valve that was there first keeps `0d05`, within seconds of the move. The
+  hot-water zone holds `0d00` on the thermostat. The wireless sensor `0d0b` comes from a third
+  party coordinator, not from the cloud.
+- Not captured: a change of the measuring device in the app, the removal of a leader, and the
+  cloud default when a thermostat or a sensor joins a room that has a valve.
+- The firmware needs one holder of bit 3 in each heating zone and does not check which device
+  it is.
+
+The rule that freedo uses in a heating zone that a device owns:
+
+1. The declared reporter.
+2. The declared `measuring_device`.
+3. A wireless sensor member (a sensor without bit 3 gives the zone nothing).
+4. The wall thermostat member.
+5. The first member. Members keep the order in which they entered the room, as the cloud keeps
+   the device that was in the room first.
+
+Steps 3 and 4 are an inference from the tado recommendation and the captured plant. A lone
+member is the elected device whatever its kind. freedo gives the same device bit 3, `63a0` and
+`6040`. The election is computed from the installation. When the elected device leaves its
+zone, by a member change or a device removal, the next reload elects again and writes the new
+`015e` records: the firmware does not take over.
+
+### Bridge as a tunnel
+
+These facts come from static analysis of the bridge image (B), the valve image (V) and the wall
+thermostat image (T). No capture confirms the hop behavior of a sleeping target.
+
+- The bridge is a UDP tunnel on port 4005 (`relay_udp4005_open` B 0x247d4). `udp4005_rx_cb`
+  (B 0x31458) does not parse a datagram: it sends the source address, the source port and the
+  payload to the cloud. `wss_relay_event_cb` (B 0x2482c) takes the destination, the port and the
+  payload from the cloud and sends the payload unchanged from port 4005, one datagram for each
+  cloud message. It keeps no state, no MID, no timer and no retry. So each CoAP message that a
+  device receives from port 4005 is a cloud document: `PUT d/<serial>/config`, `PUT z/s?id=N`
+  and each answer to a device `GET`.
+- The relay between two devices is IPv6 forwarding (`uip_process` B 0x2c6d8), not a CoAP proxy.
+  It takes the hop limit minus 1 and sends. MID, token, path, query, options and payload are
+  not read. A hop limit of 1 or less gives ICMPv6 type 3 code 0 to the sender (B 0x2c94e). A
+  datagram over 1280 bytes gives ICMPv6 type 2 with MTU 1280 (B 0x2c93a). The bridge sends no
+  CoAP answer for the target: the sender gets the MAC ACK, and the answer of the target comes
+  back on the same path (inferred).
+- The bridge answers `2.04` in every case to a `PUT z/s` or `PUT z/p` addressed to itself
+  (B 0x42b08, 0x42bc4). It gives its URIs to a device with `PUT z/extui`: `01d4` is
+  `[bridge]/z/s` and `01d5` is `[bridge]/z/p`.
+- The bridge holds no device ETag and no re-read logic. It builds no request on a device
+  `d/config`. It holds no zone, role or owner table: the cloud elects the device with bit 3.
+- Any `PUT d/config` to a device, with or without payload, means "read the document again"
+  for every device kind. The handler sets a one-byte flag, writes `ff..ff` to `015a` and
+  answers `2.04`, or `2.31` with a Block1 echo when more blocks follow (valve
+  `config_block1_upload_handle` V 0x1f8ec, thermostat T 0x1e230, bridge B 0x3528c). A second
+  `PUT` before the `GET` changes nothing. The cloud decides when to send it. Its timing and
+  rate limit are not known.
+- A `4.xx` or `5.xx` answer of a device goes to the cloud, or to the other device, unread. The
+  bridge does not retry, drop, trigger or report. Its own `PUT z/s?lid=N` treats a `4.02` as
+  a `2.04`.
+- A device `PUT d/<serial>/fallback` (tag `0182`) goes to port 4005 and the cloud receives it
+  unread. The bridge has no code for `0182`, `0181`, `6400`, `63a0`, `6040` or `6340`.
+
+So the election, the re-read triggers and the reaction to `0182` are cloud decisions. freedo
+holds the cloud role and takes them over. It pushes each changed `d/config` document at once:
+a wall thermostat or a wireless sensor, which takes a document only on its own `GET`, gets
+the re-read trigger, and a valve gets the `d/config` write. A valve with no known logical id
+takes the new document at its next own read. freedo has no reaction to a `4.02` answer.
+
+### Zone with no device that has role bit 3
+
+These facts come from static analysis of the valve image (V) and the wall thermostat nRF52
+image (T). No capture confirms them. A statement marked (inferred) comes from the code
+structure and not from a traced path.
+
+Answers of `PUT z/s` and `GET z/s`:
+
+- `PUT z/s` answers `4.02` in two cases only (`zone_state_put_handler` V 0x1150c, T 0x11284).
+  The query is bad: no `id` and no `lid` key, a value longer than 3 characters, or a value
+  that is not decimal (`lid` also takes `pzh` and `pzw`). Or the zone id is not known. T
+  searches the id in the first `cfg 0x17d` entries of its table. V needs `cfg 0x17d` not 0
+  and the id equal to its active zone id.
+- The handler reads no role bit, no zone kind and no option other than Block1. A TLV parse
+  error sets 0x82, but the handler then overwrites it with `2.04` or `2.31`. It answers `5.03`
+  when the report gate byte is 1.
+- `4.00` comes from `GET z/s` (T 0x113b4) and from `PUT z/p` (V 0x2eabc, T 0x2d3ec), for the
+  same two failures. The `z/cpe` handler is not traced.
+- Each `015e` record n of `d/config` writes `6300|n` (zone id), `6340|n` (role) and map[n]
+  (zone id). The callback does not test the role (V 0x1f9a4, T 0x1e432).
+- The device takes the table of `d/config` when `015c` is not 0, the record count is not 0 and
+  one record has a zone id other than 0. It then writes `cfg 0x17d` = record count. If not,
+  it calls the default builder (`config_report_response_handle` T 0x1e4b4). The default
+  builder writes slot 0 = zone 1, role `0x0d`, kind 1, `cfg 0x17d` = 1. A thermostat with
+  hot water gets role `0x02` for slot 0 and slot 1 = zone 0, role 4, kind 2 (T 0xad28,
+  V 0x1fe2c). It also runs at boot when `015c` is absent and at factory reset.
+- So a zone that has a `015e` record on a device never makes that device answer `4.02`,
+  whatever the role bit. A device answers `4.02` when its table holds no such zone: an older
+  document, or the default table.
+
+Pending mask by role (`coap_report_subscription_state_update` V 0x28500):
+
+| Role | Pending mask |
+| --- | --- |
+| bit 3 | `0x1ffff`: the 16 `8000` URIs and bit 16 |
+| bit 0, no bit 3 | `0x10001`: bit 0 is `63a0`, bit 16 is config URI 0x1d6 (the `z/extui` tag `01d4`) |
+| no bit 0 | 0 |
+
+A valve with role `0x05` and a thermostat with role `0x03` push to `63a0` and to the `z/extui`
+URI only. Only `2.xx` or `4.04` clears a pending bit (V 0x11c7c: `0x84` clears, any other
+code with bit 7 keeps the bit). After 10 minutes attribute `0x17c` = 2 lights the sync icon
+(V 0x28824). So a `4.02` from the receiver keeps the icon on the device that pushed. When
+`63a0` names a device with no role bit 3, that device pushes to its own address. The push
+loop has no test for the own address. Whether that request gets an answer is not traced.
+
+A heating zone with no role bit 3 is not valid for the firmware:
+
+- Only a slot with kind 1 and role bit 3 feeds the own sensor `012d` to `4060|zone`
+  (`zone_child_config_scan` T 0x28664, V 0x2920c). With no bit 3, no device measures the zone.
+- A valve with role bit 2 and no bit 3 starts the 1800 s watchdog (`zone_binding_rebuild`
+  V 0x282f4). Only a `PUT z/p` for its zone (V 0x2eabc) or an answer to its `GET z/s`
+  restarts it. A `z/p` push needs a change of the cached zone value (V 0x2ed40).
+- With no measuring device the values do not change and the pushes stop (inferred). Each valve
+  then reaches the expiry, reports `0182` = 1, feeds its own sensor and runs its own
+  controller. Its `z/p` brings the other members back, then the cycle repeats.
+- A thermostat with role bit 1 and no bit 3 (`0x03`, `0x02`) gets an observe slot on `6040`
+  (`coap_observe_config_load` T 0x28d24) and a fallback record, `(role & 0x0a) == 2`
+  (`fallback_manager_process` T 0x31954). If `6040` names a device with no fresh measure, or
+  the thermostat itself, the slot gets no notification (inferred).
+- Every captured heating zone has one device with role bit 3: `0d0a` for a reporter valve,
+  `0b01` for the wall thermostat that is the heat source of its own zone, `0d0b` for a
+  wireless sensor. The firmware default is `0x0d`. The only mode with no device that has bit 3
+  and still works is the coordinator as owner.
+- A wall thermostat that is member and heat source of the zone has role `0x0b` when it is the
+  device that `63a0` names, as captured. It has `0x03` when another member holds bit 3.
+
+Fallback of the wall thermostat after a `d/config` reload:
+
+- `0182` on the thermostat is the mode byte of the fallback manager. `zone_demand_apply`
+  (T 0x316cc) runs at each write of `6400|z`. A value 0 sets the zone bit in `0181`. At the
+  first bit, `zone_mode_validate` (T 0x31498) gives mode 1 (hold) when each record holds a
+  valid `4060` and `40a0`, else mode 3 (frost).
+- The observe module writes `6400|slot` (T 0x28bb0). `coap_observe_config_load` resets all
+  slots after a reload. Each zone then stays in fallback until its first notification from
+  `6040`. With no elected device, or an elected device with no fresh measure, that
+  notification does not come (inferred). The `4.02` path never writes `6400`.
+
+Tag `0182` on `PUT d/<serial>/fallback` of a valve:
+
+- `coap_zone_ctrl_attr_write` (V 0x30ad8) writes it at each write of `6400|zone`. `6400` = 0
+  gives `0182` = 1 and `0181` = `1 << zone`. `6400` = 1 gives `0182` = 0 and `0181` = 0.
+- Mode 1: the watchdog expired and the valve runs the zone on its own `012d`. Mode 0: the
+  valve follows the zone values again. A valve that reports mode 0 after 30 minutes with no
+  `z/p` from a peer reports the end of a fallback, not a fault of the zone.
 
 ### Delta reports
 

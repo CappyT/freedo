@@ -240,7 +240,11 @@ room form the last group, No room. The page and the settings of a room do these 
   heat source of a circuit cannot be removed. The delete sends no frame, and the device keeps talking on
   the network.
 - In the settings of a room: choose the circuit and the demand reporter, and add a device that the
-  installation already holds. A room takes a device that is in no room. The wall
+  installation already holds. A room that a device owns and that names no demand reporter still
+  has one: freedo elects the measuring device of the room, else a wireless sensor, else the wall
+  thermostat, else the first device of the room. That device measures the room, and the install
+  check names it in a warning. When that device leaves the room, freedo elects the next one at the
+  next reload. A room takes a device that is in no room. The wall
   thermostat is the exception: it can be in the hot water room and in one heated room.
 - In the settings of a heated room, under Room temperature: one list chooses who measures the room,
   a device of the room or the Home Assistant thermometer. A device becomes the measuring device and
