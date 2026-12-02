@@ -68,6 +68,12 @@ export function boilerDataStale(boiler: Pick<Boiler, 'DataStale'> | null): boole
 	return boiler?.DataStale === true;
 }
 
+/** The Unix time of a report time of the daemon. Null before a report, and with an older daemon that sends no time. */
+export function reportUnix(at: string | null | undefined): number | null {
+	const ms = at ? Date.parse(at) : Number.NaN;
+	return Number.isNaN(ms) ? null : ms / 1000;
+}
+
 /** "Boiler fault: 10, 12 (diagnostic code 77)". The caller gives the translated words. */
 export function boilerFaultLine(alert: BoilerFaultAlert, title: string, diagnostic: (code: number) => string): string {
 	const codes = alert.codes.length > 0 ? `: ${alert.codes.join(', ')}` : '';

@@ -26,7 +26,8 @@
 // - The room screen shows the room temperature that Home Assistant pushes: the source, the reading, its age and the
 //   owner. A push that a device-owned room refuses shows as a warning there and next to the select of the room temperature source.
 // - The burner badge of the boiler page follows the burner flag, also while no room asks for heat.
-//   A boiler fault, with or without a code, shows on the boiler page and as a banner.
+//   A boiler fault, with or without a code, shows on the boiler page and as a banner. The age of the
+//   last boiler report grows on an open page while no new report arrives.
 // - The boiler setup saves the energy data and the flow options, with a comma as the decimal separator,
 //   and refuses the default curve without a highest flow temperature. With a fuel flow set, the boiler
 //   page saves a meter reading, refuses a lower one before it is sent and undoes the last after a confirm.
@@ -1069,6 +1070,14 @@ try {
 	check(
 		await tab.evaluate(`((cells) => cells.length === 3 && cells.every((d) => getComputedStyle(d).backgroundColor === 'rgba(0, 0, 0, 0)'))([...document.querySelectorAll('.hero dl > div')])`),
 		'the return, hot water and outside readings of the boiler page have no tile background'
+	);
+	// The time of the report stays the same in every answer: only the clock of the page can move its age.
+	boilerPatch = { Present: true, ReportAt: new Date(Date.now() - 40_000).toISOString() };
+	await open('#/boiler', `document.querySelector('[data-testid=report-age]')`);
+	const ageAtOpen = await tab.evaluate(`document.querySelector('[data-testid=report-age]').textContent`);
+	check(
+		await tab.waitFor(`document.querySelector('[data-testid=report-age]').textContent !== ${JSON.stringify(ageAtOpen)}`, 12_000).then(() => true, () => false),
+		`the age of the last boiler report grows while no new report arrives (${ageAtOpen})`
 	);
 	boilerPatch = null;
 

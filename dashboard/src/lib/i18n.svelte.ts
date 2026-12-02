@@ -33,7 +33,7 @@ export const fmt = {
 	when: (v: string | number | Date) => format.when(v, prefs.locale),
 	dateTime: (v: string | number | Date) => format.dateTime(v, prefs.locale),
 	decimal: () => format.decimalSeparator(prefs.locale),
-	ago: (unixSeconds: number) => format.ago(unixSeconds, prefs.locale),
+	ago: (unixSeconds: number, nowMs?: number) => format.ago(unixSeconds, prefs.locale, nowMs),
 	duration: format.duration,
 	uptime: format.uptime,
 	day: (d: Day, width: 'short' | 'long' = 'short') => format.dayName(d, prefs.locale, width),

@@ -327,6 +327,10 @@ export interface Boiler {
 	DiagnosticCode: number | null;
 	/** True while a circuit demands heat and the boiler data did not change for 70 minutes. */
 	DataStale: boolean;
+	/** The time of the last boiler report, RFC 3339. Null before a report. An older daemon sends none. */
+	ReportAt?: string | null;
+	/** The time of the last report of the circuit demand, RFC 3339. Null before a report. */
+	CircuitDemandAt?: string | null;
 	flowLimit: {
 		defaultC: number | null;
 		outdoor: { tempC: number; ageSec: number; stale: boolean } | null;

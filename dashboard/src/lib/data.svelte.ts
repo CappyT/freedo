@@ -25,6 +25,10 @@ class Data {
 	/** When the wait after an import ends, on the clock of this page. Null while the daemon does not wait. */
 	waitEnd = $state<number | null>(null);
 	#now = $state(Date.now());
+	/** The clock of this page, moved at each poll. An age that reads it grows while no new data arrives. */
+	get now(): number {
+		return this.#now;
+	}
 	/** The seconds of the wait that are left. Zero while the daemon starts after the wait. */
 	waitSec = $derived(this.waitEnd === null ? null : secondsLeft(this.waitEnd, this.#now));
 	loaded = $state(false);
@@ -47,6 +51,7 @@ class Data {
 		void this.refresh();
 		// A tick while a read is in flight is skipped: the read in flight is as fresh as the tick.
 		this.#timer = setInterval(() => {
+			this.#now = Date.now();
 			if (!this.#reads.busy()) void this.refresh();
 		}, POLL_MS);
 		this.#clock = setInterval(() => {
