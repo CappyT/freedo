@@ -456,3 +456,14 @@ pre-release has its notes here.
   again within 35 minutes. freedo then restarts the thermostat by itself, at most once every 2
   hours. With transmit off it only alerts.
 - Log: the content of a device error report (`PUT d/<serial>/err`).
+
+## 0.12.0-beta.15
+
+- Heating: freedo serves the room measure on `z<N>` again (`z1`, `z10`), as before beta.14. With
+  the two-digit paths of beta.14 the wall thermostat of one plant subscribed to rooms 8 and 10
+  only, so the boiler ignored the other rooms. The reset detection, the `heatDemandLost` alert and
+  the automatic thermostat restart of beta.14 stay. After the update, freedo asks the wall
+  thermostat once to read its configuration again.
+- Heating, known limit: a thermostat that subscribes to room 1 and to room 10 (or to room 2 and a
+  room from 20 to 29, and so on) drops one of the two about every 30 minutes and subscribes again
+  by itself. The log shows each drop, and the alert follows only when it does not subscribe again.
