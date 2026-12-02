@@ -18,7 +18,7 @@
 	import { act } from './actions.ts';
 	import DebugStats from './DebugStats.svelte';
 	import { alertKeys, conditionText } from './describe.ts';
-	import type { DeviceRow } from './devices.ts';
+	import { deviceState, type DeviceRow } from './devices.ts';
 	import { fmt, t } from './i18n.svelte.ts';
 	import InterfaceModule from './InterfaceModule.svelte';
 	import Icon, { type IconName } from './Icon.svelte';
@@ -49,13 +49,16 @@
 
 	type Tone = 'idle' | 'offline' | 'warning' | 'fault';
 
-	/** The one state a closed row shows: offline first, then a fault, then a warning. */
+	const weakLinkText = (link: NonNullable<DeviceRow['weakLink']>) => t('devices.weakLink', { acked: link.txAcked, sent: link.tx });
+
+	/** The text and the tone of the one state a closed row shows. */
 	function status(device: DeviceRow): { tone: Tone; text: string } {
-		if (device.offline) return { tone: 'offline', text: t('devices.offline') };
-		if (device.faults.length > 0) return { tone: 'fault', text: conditionText(device.faults[0]!) };
-		const alert = device.alerts.find((a) => a !== 'deviceOffline');
-		if (alert) return { tone: alert === 'deviceFault' ? 'fault' : 'warning', text: alertText(device, alert) };
-		if (device.warnings.length > 0) return { tone: 'warning', text: conditionText(device.warnings[0]!) };
+		const state = deviceState(device);
+		if (state.kind === 'offline') return { tone: 'offline', text: t('devices.offline') };
+		if (state.kind === 'fault') return { tone: 'fault', text: conditionText(state.name) };
+		if (state.kind === 'alert') return { tone: state.alert === 'deviceFault' ? 'fault' : 'warning', text: alertText(device, state.alert) };
+		if (state.kind === 'weakLink') return { tone: 'warning', text: weakLinkText(state) };
+		if (state.kind === 'warning') return { tone: 'warning', text: conditionText(state.name) };
 		const others = device.zones.filter((z) => z.number !== room);
 		if (room !== undefined && others.length > 0) {
 			return { tone: 'idle', text: t('devices.alsoIn', { rooms: others.map((z) => zoneName(z, t('zone.hotWaterName'))).join(', ') }) };
@@ -68,6 +71,7 @@
 		const all = [
 			...device.faults.map((f) => ({ tone: 'fault' as Tone, text: conditionText(f) })),
 			...device.warnings.map((w) => ({ tone: 'warning' as Tone, text: conditionText(w) })),
+			...(device.weakLink && !device.offline ? [{ tone: 'warning' as Tone, text: weakLinkText(device.weakLink) }] : []),
 			// The status line names an unreachable device already.
 			...device.alerts.filter((a) => a !== 'deviceOffline').map((a) => ({ tone: 'warning' as Tone, text: alertText(device, a) }))
 		];

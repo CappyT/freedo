@@ -439,6 +439,7 @@ export const de: Record<Key, string> = {
 	'devices.zone': 'Raum',
 	'devices.online': 'Erreichbar',
 	'devices.offline': 'Nicht erreichbar',
+	'devices.weakLink': 'Schwache Verbindung · Funkbestätigungen {acked} von {sent} in der letzten Stunde',
 	'devices.lastSeen': 'Zuletzt gesehen',
 	'devices.firmware': 'Firmware',
 	'devices.identify': 'Identifizieren',

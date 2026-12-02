@@ -39,6 +39,8 @@ export interface HealthDevice {
 	offline: boolean;
 	lastSeen: string | null;
 	fallbackMode: number;
+	/** The radio frames to the device and their acknowledgements in the window. An older daemon sends none. */
+	link?: { windowSec: number; tx: number; txAcked: number; weak: boolean };
 }
 
 export interface ZoneFallback {

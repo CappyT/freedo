@@ -12,6 +12,8 @@ export interface DeviceRow {
 	lastSeenUnix: number;
 	firmware: string | null;
 	offline: boolean;
+	/** The frames sent and acknowledged on a weak radio link. Null when the link is not weak or the daemon sends none. */
+	weakLink: { tx: number; txAcked: number } | null;
 	alerts: AlertKey[];
 	/** With heatDemandLost: the names of the rooms whose heat demand the thermostat no longer observes. */
 	lostRooms: string[];
@@ -21,6 +23,23 @@ export interface DeviceRow {
 	/** Null on a device with no child lock. */
 	childLock: boolean | null;
 	canIdentify: boolean;
+}
+
+export type DeviceState =
+	| { kind: 'offline' | 'ok' }
+	| { kind: 'fault' | 'warning'; name: string }
+	| { kind: 'alert'; alert: AlertKey }
+	| { kind: 'weakLink'; tx: number; txAcked: number };
+
+/** The one state a closed row shows: offline first, then a fault, then an alert, then a weak radio link, then a warning. */
+export function deviceState(device: DeviceRow): DeviceState {
+	if (device.offline) return { kind: 'offline' };
+	if (device.faults.length > 0) return { kind: 'fault', name: device.faults[0]! };
+	const alert = device.alerts.find((a) => a !== 'deviceOffline');
+	if (alert) return { kind: 'alert', alert };
+	if (device.weakLink) return { kind: 'weakLink', ...device.weakLink };
+	if (device.warnings.length > 0) return { kind: 'warning', name: device.warnings[0]! };
+	return { kind: 'ok' };
 }
 
 /** One row for each device the installation declares. */
@@ -57,6 +76,7 @@ export function buildDevices(nodes: NodeView[], health: Health | null, models: Z
 			lastSeenUnix: node?.LastSeenUnix ?? 0,
 			firmware: firmwareOf(node),
 			offline: h.offline,
+			weakLink: h.link?.weak ? { tx: h.link.tx, txAcked: h.link.txAcked } : null,
 			alerts,
 			lostRooms,
 			faults,

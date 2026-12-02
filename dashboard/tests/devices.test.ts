@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildDevices } from '../src/lib/devices.ts';
+import { buildDevices, deviceState } from '../src/lib/devices.ts';
 import type { Health, NodeView } from '../src/lib/types.ts';
 import { buildZones } from '../src/lib/zones.ts';
 import { demand, device, zone } from './fixtures.ts';
@@ -70,6 +70,34 @@ describe('device rows', () => {
 		const models = buildZones([zone()], [demand()], [], null, false);
 		const rows = buildDevices([], { devices: [device({ kind: 'thermostat', batteryMV: 0 })] } as unknown as Health, models);
 		expect(rows[0]).toMatchObject({ canIdentify: true, childLock: null });
+	});
+
+	it('carry the counts of a weak radio link, and nothing for a good link or a daemon that sends none', () => {
+		const link = { windowSec: 3600, tx: 42, txAcked: 31, weak: true };
+		const health = {
+			devices: [device({ link }), device({ short: '0202', link: { ...link, txAcked: 41, weak: false } }), device({ short: '0203' })]
+		} as unknown as Health;
+		const rows = buildDevices([], health, []);
+		expect(rows.map((r) => r.weakLink)).toEqual([{ tx: 42, txAcked: 31 }, null, null]);
+		expect(rows.map((r) => deviceState(r).kind)).toEqual(['weakLink', 'ok', 'ok']);
+		expect(deviceState(rows[0]!)).toEqual({ kind: 'weakLink', tx: 42, txAcked: 31 });
+	});
+
+	it('show a weak radio link after offline, a fault and an alert, and before a warning', () => {
+		const link = { windowSec: 3600, tx: 42, txAcked: 31, weak: true };
+		const state = (over: Parameters<typeof device>[0]) =>
+			deviceState(buildDevices([], { devices: [device({ link, ...over })] } as unknown as Health, [])[0]!);
+		expect(state({ offline: true })).toEqual({ kind: 'offline' });
+		expect(state({ fault: true, faults: ['stall'] })).toEqual({ kind: 'fault', name: 'stall' });
+		expect(state({ lowBattery: true, deviceWarnings: ['notMounted'] })).toEqual({ kind: 'alert', alert: 'lowBattery' });
+		expect(state({ deviceWarnings: ['notMounted'] }).kind).toBe('weakLink');
+	});
+
+	it('show the first alert, then the first warning, on a good link', () => {
+		const state = (over: Parameters<typeof device>[0]) =>
+			deviceState(buildDevices([], { devices: [device(over)] } as unknown as Health, [])[0]!);
+		expect(state({ lowBattery: true, deviceWarnings: ['notMounted'] })).toEqual({ kind: 'alert', alert: 'lowBattery' });
+		expect(state({ deviceWarnings: ['notMounted'], commsWarnings: ['noConfigAnswer'] })).toEqual({ kind: 'warning', name: 'notMounted' });
 	});
 
 	it('leave out what a device cannot do', () => {

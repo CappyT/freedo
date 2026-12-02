@@ -439,6 +439,7 @@ export const fr: Record<Key, string> = {
 	'devices.zone': 'Pièce',
 	'devices.online': 'Joignable',
 	'devices.offline': 'Injoignable',
+	'devices.weakLink': 'Liaison faible · confirmations radio {acked} sur {sent} dans la dernière heure',
 	'devices.lastSeen': 'Dernier contact',
 	'devices.firmware': 'Micrologiciel',
 	'devices.identify': 'Identifier',

@@ -439,6 +439,7 @@ export const en = {
 	'devices.zone': 'Room',
 	'devices.online': 'Online',
 	'devices.offline': 'Offline',
+	'devices.weakLink': 'Weak link · radio acknowledgements {acked} of {sent} in the last hour',
 	'devices.lastSeen': 'Last seen',
 	'devices.firmware': 'Firmware',
 	'devices.identify': 'Identify',
