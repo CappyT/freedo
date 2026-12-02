@@ -114,6 +114,9 @@ func (d *daemon) tickHeatDemand(e *tado.EmuState) {
 		if at, ok := d.heatDemandRebootAt[target]; ok && now.Sub(at) < rebootRepairEvery {
 			continue
 		}
+		if slices.ContainsFunc(e.Queue(target), func(q tado.QueueEntry) bool { return q.Kind == "reboot" }) {
+			continue
+		}
 		if err := d.rebootForObservers(e, inst, x.dev, target); err != nil {
 			why := "the reboot is not queued: " + err.Error()
 			blocked[ref] = why

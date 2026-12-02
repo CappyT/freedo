@@ -363,8 +363,9 @@ func TestHeatDemandSurvivesRestart(t *testing.T) {
 	}
 }
 
-// TestHeatDemandReboot: the alarm queues the reboot of the thermostat once,
-// not again within 2 hours, and again after 2 hours.
+// TestHeatDemandReboot: the alarm queues the reboot of the thermostat once.
+// The reboot leaves the queue and the thermostat still registers nothing: the
+// next reboot is queued 2 hours after the first, not at 119 minutes.
 func TestHeatDemandReboot(t *testing.T) {
 	r := newLostRig(t, false, nil)
 	r.lose()
@@ -376,15 +377,40 @@ func TestHeatDemandReboot(t *testing.T) {
 	if r.reboots() != 1 || r.logged("warning: rebooting hall to restore its zone observations") != 1 {
 		t.Fatalf("at 35 min: %d reboots queued, want 1:\n%s", r.reboots(), r.logs)
 	}
+	dropQueue(t, r.d, r.thermostat)
 	for range 3 {
 		r.advance(30 * time.Minute)
 	}
-	if r.reboots() != 1 || r.logged("rebooting hall") != 1 {
-		t.Errorf("1h30 later: %d reboots queued, want still 1", r.reboots())
+	r.advance(29 * time.Minute)
+	if r.reboots() != 0 || r.logged("rebooting hall") != 1 {
+		t.Errorf("119 min later: %d reboots queued and %d reboot lines, want 0 and 1", r.reboots(), r.logged("rebooting hall"))
 	}
-	r.advance(30 * time.Minute) // 2 h after the first reboot, with the thermostat still silent
-	if r.logged("rebooting hall") != 2 {
-		t.Errorf("2 h later: %d reboot lines, want 2:\n%s", r.logged("rebooting hall"), r.logs)
+	r.advance(time.Minute)
+	if r.reboots() != 1 || r.logged("rebooting hall") != 2 {
+		t.Errorf("2 h later: %d reboots queued and %d reboot lines, want 1 and 2:\n%s", r.reboots(), r.logged("rebooting hall"), r.logs)
+	}
+}
+
+// TestHeatDemandRebootNotQueuedTwice: a reboot that the thermostat does not
+// answer stays in the queue. No second one is queued behind it after 2 hours.
+// The next one is queued when the first has left the queue.
+func TestHeatDemandRebootNotQueuedTwice(t *testing.T) {
+	r := newLostRig(t, false, nil)
+	r.lose()
+	r.advance(35 * time.Minute)
+	if r.reboots() != 1 {
+		t.Fatalf("at 35 min: %d reboots queued, want 1", r.reboots())
+	}
+	for range 4 {
+		r.advance(30 * time.Minute)
+	}
+	if r.reboots() != 1 || r.logged("rebooting hall") != 1 {
+		t.Fatalf("2 h later: %d reboots queued and %d reboot lines, want 1 and 1: %+v", r.reboots(), r.logged("rebooting hall"), r.queue())
+	}
+	dropQueue(t, r.d, r.thermostat)
+	r.advance(time.Minute)
+	if r.reboots() != 1 || r.logged("rebooting hall") != 2 {
+		t.Errorf("with the queue empty: %d reboots queued and %d reboot lines, want 1 and 2", r.reboots(), r.logged("rebooting hall"))
 	}
 }
 
