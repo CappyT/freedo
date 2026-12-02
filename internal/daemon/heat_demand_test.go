@@ -74,13 +74,17 @@ func newLostRigOwning(t *testing.T, dryRun bool, edit func(*tado.EmuConfig), mor
 }
 
 // start runs a daemon on the stored database at time at. The daemon counts the
-// silence of a device and the lost time of an observer from its start.
+// silence of a device and the lost time of an observer from its start. Its
+// queues start empty.
 func (r *lostRig) start(at time.Time, dryRun bool, edit func(*tado.EmuConfig)) {
 	r.t.Helper()
 	r.clock = newTestClock(at)
 	r.d, r.url = newWindowDaemonOn(r.t, r.stored, r.clock, r.a.store, dryRun, edit)
 	if _, err := r.d.do(func(e *tado.EmuState) (any, error) {
 		r.d.started = r.clock.now()
+		if err := r.d.restoreObserverReboots(); err != nil {
+			return nil, err
+		}
 		return nil, r.d.restoreZoneObservers(e)
 	}); err != nil {
 		r.t.Fatal(err)
@@ -381,6 +385,44 @@ func TestHeatDemandReboot(t *testing.T) {
 	r.advance(30 * time.Minute) // 2 h after the first reboot, with the thermostat still silent
 	if r.logged("rebooting hall") != 2 {
 		t.Errorf("2 h later: %d reboot lines, want 2:\n%s", r.logged("rebooting hall"), r.logs)
+	}
+}
+
+// TestHeatDemandRebootLimitSurvivesRestart: the time of the automatic reboot
+// is stored. The daemon restarts 10 minutes after it with the observer still
+// lost: the alarm holds again 35 minutes after the start, and the next reboot
+// waits for 2 hours after the first.
+func TestHeatDemandRebootLimitSurvivesRestart(t *testing.T) {
+	r := newLostRig(t, false, nil)
+	r.lose()
+	r.advance(35 * time.Minute)
+	if r.logged("rebooting hall") != 1 {
+		t.Fatalf("no first reboot:\n%s", r.logs)
+	}
+	first := r.clock.now()
+	stored, err := r.a.store.ObserverReboots(t.Context())
+	if err != nil || len(stored) != 1 || stored[r.thermostat] != first.UnixMilli() {
+		t.Fatalf("stored reboots = %v (err %v), want %s at %d", stored, err, r.thermostat, first.UnixMilli())
+	}
+
+	r.start(first.Add(10*time.Minute), false, nil)
+	r.tick()
+	for range 7 {
+		r.advance(5 * time.Minute)
+	}
+	if !r.lostDemand() || r.reboots() != 0 || r.logged("rebooting hall") != 1 {
+		t.Fatalf("35 min after the start: alarm %t, %d reboots queued, %d reboot lines, want the alarm and no second reboot",
+			r.lostDemand(), r.reboots(), r.logged("rebooting hall"))
+	}
+	for r.clock.now().Before(first.Add(119 * time.Minute)) {
+		r.advance(min(10*time.Minute, first.Add(119*time.Minute).Sub(r.clock.now())))
+	}
+	if r.reboots() != 0 || r.logged("rebooting hall") != 1 {
+		t.Errorf("119 min after the first reboot: %d reboots queued, %d reboot lines, want 0 and 1", r.reboots(), r.logged("rebooting hall"))
+	}
+	r.advance(time.Minute)
+	if r.reboots() != 1 || r.logged("rebooting hall") != 2 {
+		t.Errorf("2 h after the first reboot: %d reboots queued, %d reboot lines, want 1 and 2:\n%s", r.reboots(), r.logged("rebooting hall"), r.logs)
 	}
 }
 

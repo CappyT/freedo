@@ -110,10 +110,11 @@ func (d *daemon) tickHeatDemand(e *tado.EmuState) {
 			}
 			continue
 		}
-		if at, ok := d.heatDemandRebootAt[ref]; ok && now.Sub(at) < rebootRepairEvery {
+		target := hex.EncodeToString(x.dev.WireEUI())
+		if at, ok := d.heatDemandRebootAt[target]; ok && now.Sub(at) < rebootRepairEvery {
 			continue
 		}
-		if err := d.rebootForObservers(e, inst, x.dev); err != nil {
+		if err := d.rebootForObservers(e, inst, x.dev, target); err != nil {
 			why := "the reboot is not queued: " + err.Error()
 			blocked[ref] = why
 			if d.heatDemandBlocked[ref] != why {
@@ -124,7 +125,8 @@ func (d *daemon) tickHeatDemand(e *tado.EmuState) {
 		if d.heatDemandRebootAt == nil {
 			d.heatDemandRebootAt = map[string]time.Time{}
 		}
-		d.heatDemandRebootAt[ref] = now
+		d.heatDemandRebootAt[target] = now
+		d.saveObserverReboots(now)
 		log.Printf("warning: rebooting %s to restore its zone observations", label)
 	}
 	d.heatDemandLogged, d.heatDemandBlocked = logged, blocked
@@ -146,8 +148,7 @@ func (d *daemon) repairBlock(e *tado.EmuState, dev *tado.Device) string {
 }
 
 // rebootForObservers queues the reboot as POST /api/nodes/{id}/reboot does with an empty body.
-func (d *daemon) rebootForObservers(e *tado.EmuState, inst *tado.Install, dev *tado.Device) error {
-	target := hex.EncodeToString(dev.WireEUI())
+func (d *daemon) rebootForObservers(e *tado.EmuState, inst *tado.Install, dev *tado.Device, target string) error {
 	id, err := resolveID(e, inst, dev.Short(), nil)
 	if err != nil {
 		return err
@@ -157,6 +158,42 @@ func (d *daemon) rebootForObservers(e *tado.EmuState, inst *tado.Install, dev *t
 	}
 	d.dispatchQueued(e, target)
 	d.saveEngineState(context.Background(), e, "reboot for the zone observers")
+	return nil
+}
+
+// saveObserverReboots stores the time of the last automatic reboot of each
+// device (meta observer_reboots), so a restart of the daemon keeps
+// rebootRepairEvery. A time that is rebootRepairEvery old limits nothing and is
+// dropped.
+func (d *daemon) saveObserverReboots(now time.Time) {
+	if d.state == nil {
+		return
+	}
+	stored := map[string]int64{}
+	for target, at := range d.heatDemandRebootAt {
+		if now.Sub(at) < rebootRepairEvery {
+			stored[target] = at.UnixMilli()
+		}
+	}
+	if err := d.state.SetObserverReboots(context.Background(), stored); err != nil {
+		log.Printf("persist the observer reboots: %v", err)
+	}
+}
+
+// restoreObserverReboots loads the stored reboot times before the engine
+// starts.
+func (d *daemon) restoreObserverReboots() error {
+	if d.state == nil {
+		return nil
+	}
+	stored, err := d.state.ObserverReboots(context.Background())
+	if err != nil {
+		return err
+	}
+	d.heatDemandRebootAt = map[string]time.Time{}
+	for target, ms := range stored {
+		d.heatDemandRebootAt[target] = time.UnixMilli(ms).UTC()
+	}
 	return nil
 }
 

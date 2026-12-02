@@ -308,7 +308,8 @@ type daemon struct {
 
 	// The state of the lost zone observers, see tickHeatDemand: the lost time
 	// that was logged for each device and zone, the reason a reboot is blocked
-	// for each device, and when each device was last rebooted for them.
+	// for each device, and when each device, by wire EUI hex, was last rebooted
+	// for them. The reboot times are stored (meta observer_reboots).
 	heatDemandLogged   map[string]time.Time
 	heatDemandBlocked  map[string]string
 	heatDemandRebootAt map[string]time.Time
@@ -3274,7 +3275,7 @@ func (d *daemon) tickHomeState(e *tado.EmuState) {
 // restoreHomeState loads the home state the engine keeps in the database: the
 // away flag, the program presets, the windows, the heat-up models, the
 // adapted flow limits, the room temperatures, the observe registrations of the
-// owned zones, the block each zone last took, the
+// owned zones, the automatic reboots for them, the block each zone last took, the
 // zone rewrites still owed and the early starts running. With that baseline the
 // first tick writes each zone whose program moved while the daemon was down, and
 // each owed write, and no other.
@@ -3303,6 +3304,9 @@ func (d *daemon) restoreHomeState(e *tado.EmuState) error {
 		return err
 	}
 	if err := d.restoreZoneObservers(e); err != nil {
+		return err
+	}
+	if err := d.restoreObserverReboots(); err != nil {
 		return err
 	}
 	if err := d.restoreWarmState(e); err != nil {

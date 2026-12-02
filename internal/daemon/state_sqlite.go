@@ -845,6 +845,24 @@ func (s *stateStore) SetZoneObservers(ctx context.Context, stored []storedZoneOb
 	return err
 }
 
+// ObserverReboots returns the time in Unix milliseconds of the last automatic
+// reboot of each device, by wire EUI hex, see heat_demand_alert.go.
+func (s *stateStore) ObserverReboots(ctx context.Context) (map[string]int64, error) {
+	var stored map[string]int64
+	err := s.metaJSON(ctx, "observer_reboots", &stored)
+	return stored, err
+}
+
+// SetObserverReboots replaces the stored reboot times.
+func (s *stateStore) SetObserverReboots(ctx context.Context, stored map[string]int64) error {
+	raw, err := json.Marshal(stored)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT OR REPLACE INTO meta (key, value) VALUES ('observer_reboots', ?)`, string(raw))
+	return err
+}
+
 // WarmState returns the state a short restart keeps, see warm_state.go. The
 // zero value means none is stored.
 func (s *stateStore) WarmState(ctx context.Context) (storedWarmState, error) {
