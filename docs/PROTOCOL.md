@@ -116,17 +116,55 @@ owner. It never consumes a member's `h/<home>/z/N/act`. The observe works this w
   GET came back every two minutes, and the thermostat held 100 % for 25 minutes.
 - When the deadline lapses, the thermostat only GETs again under a new token. The demand it
   stored stays until a new notification arrives.
+- A notification under a token that the thermostat does not hold gets an empty RST with the
+  MID of the notification (`coap_sub_notify_dispatch`@0x21930, `coap_send_simple_response`@0x21770).
+  This path changes no state. No other path of the thermostat sends such an RST. On the plant
+  the logs hold 56 of them, each for a notification under a dead token.
+- A slot waits for its registration in two states with no timeout (5 and 9). Only the callback
+  of the answer moves it (`coap_observe_notify_handler`@0x29048). One registration runs at a time:
+  a slot sends only when `busy` (0x2000656c) is free or its own, else it waits 120 s. When
+  another slot frees the entry of a slot in state 5 or 9 (a stale handle at expiry, or the
+  prefix match above), the callback never comes. That slot stays in the state. If `busy` names
+  it, no slot registers again. The thermostat has no retry counter and no give-up path. The
+  fallback report `6400` does not follow: a subscription that another slot freed writes none.
+  The block itself is an inference from the code. The logs show its effect: a boiler that
+  ignored the rooms of a thermostat for 19 hours.
+- Two things clear this state. A `d/config` answer with a body (`2.05`) reaches
+  `config_report_response_handle`@0x1e4b4, which raises attribute 0x16c, and
+  `coap_observe_config_load` frees all entries and sets `busy` free. A reboot does the same
+  (init). A `2.03` returns before that. No message from freedo clears a lost slot: its token is
+  unknown to the thermostat and no transaction is open. The thermostat may GET `d/config`
+  again at its next hourly check. The time of that GET after a trigger is not readable
+  statically.
 - The thermostat reads `h/<home>/z/N/config` again, a conditional GET with the ETag, after
   each of its `d/config` polls: hourly, or within seconds after a write to its own
   `d/config`. It accepts the coordinator as owner.
 
 As owner, freedo answers the registering GET with an ACK `2.05` that carries Observe (a
 sequence number above 0) and Max-Age 1800, and registers the requester and its token for the
-zone. A new registration of the same requester for the same zone replaces the old one. After that it sends a NON `2.05`
+zone. A new registration of the same requester for the same zone replaces the old one, and
+drops the notifications of the old token that wait in the queue. After that it sends a NON `2.05`
 under that token, with the next sequence number, Max-Age 1800 and the measure, each time the
 measure changes and at least every 10 minutes. A GET with no Observe option gets the plain
 `2.05` with Max-Age 1800. A change of the owner sends the thermostat that is the heat source
 of the zone its re-read trigger (`TestZoneMeasureObserve`, `TestOwnerChangeRereadsHeatSource`).
+
+freedo keeps the MID, zone and token of the last 16 notifications that it sent to each
+requester, no older than 15 minutes. An empty RST (type RST, code 0.00) from that requester with
+one of these MIDs, while the observer of that zone still holds that token, marks the observer
+lost. A lost observer gets no notification, and its queued notifications that are not on the
+air are dropped. An RST for an older token, a MID that freedo did not send, or from another
+node changes nothing. A new registration clears the lost mark. The daemon log and the API show
+both changes (see [OPERATION.md](OPERATION.md#lost-zone-observations)).
+
+A thermostat learns the new `6040` paths through its `d/config`. The ETag of that document
+hashes the `6040` endpoints of the zones that the thermostat serves (`measureETagInput`). When
+the form of the endpoints changes, as for the step from `/z1` to `/z01`, the rebuilt document has
+another ETag than the stored one, and freedo queues the re-read trigger (an empty `PUT d/config`)
+as for any moved ETag (`TestRestoreWithOtherETagQueuesRereadForOwnedZone`). The thermostat
+GETs `d/config` with its old ETag, gets `2.05`, and reloads its observe table. Its slots then
+register on the new paths. Without the trigger the same `2.05` follows its next hourly check. A
+read of the zone document alone does not move the slots. freedo adds no trigger for this change.
 
 Tag `2040` never appears in these frames.
 

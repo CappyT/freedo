@@ -729,6 +729,36 @@ lost the zone measure and runs on its own sensor. Set the option with
 `PATCH /api/install/zones/{n}`: see [Zone options](API.md#zone-options). The dashboard does not
 show it.
 
+## Lost zone observations
+
+The wall thermostat keeps one observe subscription for each zone that the coordinator owns. It
+can lose one and not register again: the boiler then ignores that zone, because the thermostat
+holds the last demand of the zone with no end. The thermostat answers each notification under
+the lost token with an empty RST. The daemon reads that RST:
+
+- `warning: zone N: <label> reset a notification under tok=XX: it no longer observes the zone`.
+  The observer is lost. The daemon sends it no notification and drops its queued notifications.
+  `GET /api/zones` shows `lost: true` and `lostSince` for it.
+- `zone N: <label> observes the zone again after M min`. A new registration cleared the lost
+  mark.
+- `warning: zone N: <label> has not observed the zone for 35 min: the boiler does not follow this
+  zone`. The observer stayed lost for 35 minutes (Max-Age 1800 s, 15 s and a margin), counted
+  from the later of the lost mark and the start of the daemon. The alert `heatDemandLost` is in
+  `alerts` of `GET /api/health`, with the zone numbers in `zones`, until the zone registers
+  again.
+- `warning: rebooting <label> to restore its zone observations`. The daemon queued a reboot of
+  the wall thermostat, as `POST /api/nodes/{id}/reboot` does. A reboot is the repair known for a
+  thermostat that registers nothing: it reloads its observe table. The daemon reboots one device
+  at most once in 2 hours, and keeps the count in memory, so a restart of the daemon resets it.
+- `warning: <label> holds lost zone observations and is not rebooted: <reason>`. The daemon logs
+  the reason once. It is one of: the device is not a wall thermostat, transmit is not allowed,
+  automatic writes are off (`--no-auto-queue`), the device is offline, or the reboot cannot be
+  queued (a thermostat of several zones needs its logical id: send one report, or use
+  `POST /api/nodes/{id}/reboot` with `{"id": N}`).
+
+The daemon also logs the payload of each `PUT d/<serial>/err` of a device: `<label> PUT
+d/<serial>/err: 01a3=00000000 ...`, the tags and the hex of each value.
+
 ## Listen before talk
 
 `--lbt` is experimental and the add-ons do not offer it. On a 9-device plant with no other 868 MHz

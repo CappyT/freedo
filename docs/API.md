@@ -694,9 +694,13 @@ With the daemon as owner:
   and `offset_mode` together.
 - `declared[].owner` in `GET /api/zones` shows `mode`, and for an owned zone `tempC`, `source`
   (`external` or `device`), `demandPct`, `pushedAt` and `observers`: one entry per observe
-  registration, with `device`, `token` (hex), `seq` (the last Observe value sent) and
-  `notifiedAt`. The daemon stores the registrations, so after a restart the first step
-  notifies each observer under its token with the next `seq`.
+  registration, with `device`, `token` (hex), `seq` (the last Observe value sent),
+  `notifiedAt`, `lost` and `lostSince`. `lost` is true after the requester reset a notification
+  under that token: it holds no subscription for it, and the daemon sends it no notification.
+  `lostSince` is the time of the reset (RFC 3339), `null` while `lost` is false. A new
+  registration clears both. The daemon stores the registrations and the lost mark, so after a
+  restart the first step notifies each observer that is not lost under its token with the next
+  `seq`.
 - The daemon logs every zone-plane request a member addresses to it for an owned zone, with
   the method, the URI, whether it carries the observe option and the body of a measure. It logs
   one line per observe registration and one per notification.
@@ -852,6 +856,11 @@ at least one alarm. `/api/nodes` shows the same data as `LowBattery`, `Fault`, `
   daemon does not store the fault state: after a restart the alert is gone until the next
   `hvac/codes` report. The thermostat repeats a report group about every 30 minutes (inferred,
   see [Delta reports](PROTOCOL.md#delta-reports)), so the alert can come back that late.
+- `alerts` lists a device with `heatDemandLost` while it has an observer lost for 35 minutes
+  or more: the boiler does not follow that zone. The entry carries `zones`, the sorted numbers
+  of the zones. The time counts from the later of the lost mark and the start of the daemon.
+  A new registration of the zone clears the alert. See
+  [Lost zone observations](OPERATION.md#lost-zone-observations).
 - `low_battery_cell_mv` is the threshold per cell: 2200 mV for a valve (two cells) and
   3300 mV for the wall thermostat or wireless temperature sensor (three cells). The level is the highest `0162` reading of
   the last three hours. `lowBattery` turns on below the threshold and off above the threshold
