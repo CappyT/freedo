@@ -99,7 +99,8 @@
               "device_fault": "Device fault",
               "valve_warning": "Valve warning",
               "device_offline": "Device offline",
-              "boiler_fault": "Boiler fault"
+              "boiler_fault": "Boiler fault",
+              "heat_demand_lost": "Heat demand lost"
             }
           }
         }

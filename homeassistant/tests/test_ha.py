@@ -4188,6 +4188,7 @@ async def test_alert_event_announces_each_new_alert_once(hass, client):
     alert = entity_id(hass, entry, "event", "alert")
     assert hass.states.get(alert).attributes["event_types"] == [
         "low_battery", "device_fault", "valve_warning", "device_offline", "boiler_fault",
+        "heat_demand_lost",
     ]
     # The low battery of aaaa and the fault of cccc hold at the start: no event.
     assert hass.states.get(alert).state == "unknown"
@@ -4225,6 +4226,32 @@ async def test_alert_event_announces_each_new_alert_once(hass, client):
     health_device(client, "aaaa")["offline"] = True
     await refresh(hass, entry)
     assert [a["event_type"] for a in seen[3:]] == ["device_offline"]
+
+
+async def test_alert_event_announces_a_lost_heat_demand_with_the_rooms(hass, client):
+    entry = await setup_entry(hass, client)
+    alert = entity_id(hass, entry, "event", "alert")
+    seen = []
+    hass.bus.async_listen(
+        "state_changed",
+        lambda e: seen.append(e.data["new_state"].attributes)
+        if e.data["entity_id"] == alert else None,
+    )
+    lost = {"device": "RU0000000001", "short": "cccc", "label": "Hall",
+            "alerts": ["heatDemandLost"], "zones": [1, 2, 7]}
+    client.health_json["alerts"] = [lost]
+    await refresh(hass, entry)
+    assert [(a["event_type"], a["device"], a["details"]) for a in seen] == [
+        ("heat_demand_lost", "Hall (RU0000000001)", ["Living", "Bedroom", "7"]),
+    ]
+    # It raises nothing more while it holds, and a new event when it comes back.
+    await refresh(hass, entry)
+    assert len(seen) == 1
+    client.health_json["alerts"] = []
+    await refresh(hass, entry)
+    client.health_json["alerts"] = [lost]
+    await refresh(hass, entry)
+    assert len(seen) == 2
 
 
 # --- changes of the installation ---

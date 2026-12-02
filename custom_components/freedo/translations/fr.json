@@ -99,7 +99,8 @@
               "device_fault": "Défaut d'un appareil",
               "valve_warning": "Alerte de la vanne",
               "device_offline": "Appareil injoignable",
-              "boiler_fault": "Défaut chaudière"
+              "boiler_fault": "Défaut chaudière",
+              "heat_demand_lost": "Demande de chauffe perdue"
             }
           }
         }

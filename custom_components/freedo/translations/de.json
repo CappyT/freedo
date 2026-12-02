@@ -99,7 +99,8 @@
               "device_fault": "Gerätestörung",
               "valve_warning": "Ventilwarnung",
               "device_offline": "Gerät nicht erreichbar",
-              "boiler_fault": "Kesselfehler"
+              "boiler_fault": "Kesselfehler",
+              "heat_demand_lost": "Wärmeanforderung verloren"
             }
           }
         }

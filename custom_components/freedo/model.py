@@ -150,6 +150,9 @@ class FreedoData:
     nodes: dict[str, dict[str, Any]] = field(default_factory=dict)
     # GET /api/health "devices": by short address.
     devices: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # GET /api/health "alerts": the alert names of each device by short address,
+    # with the zone numbers some of them name.
+    health_alerts: dict[str, dict[str, Any]] = field(default_factory=dict)
     # GET /api/health "zoneFallback": active fallbacks by zone number.
     fallback: dict[int, dict[str, Any]] = field(default_factory=dict)
     # GET /api/install/devices devices[]: the declared devices by short address.
@@ -253,6 +256,9 @@ def parse(
     for dev in health.get("devices") or []:
         if dev.get("short"):
             data.devices[dev["short"]] = dict(dev)
+    for entry in health.get("alerts") or []:
+        if entry.get("short"):
+            data.health_alerts[entry["short"]] = dict(entry)
     for fb in health.get("zoneFallback") or []:
         data.fallback[int(fb["zone"])] = dict(fb)
     return data
@@ -496,20 +502,23 @@ ALERT_DEVICE_FAULT = "device_fault"
 ALERT_VALVE_WARNING = "valve_warning"
 ALERT_DEVICE_OFFLINE = "device_offline"
 ALERT_BOILER_FAULT = "boiler_fault"
+ALERT_HEAT_DEMAND_LOST = "heat_demand_lost"
 ALERTS = (
     ALERT_LOW_BATTERY,
     ALERT_DEVICE_FAULT,
     ALERT_VALVE_WARNING,
     ALERT_DEVICE_OFFLINE,
     ALERT_BOILER_FAULT,
+    ALERT_HEAT_DEMAND_LOST,
 )
 
 
 def active_alerts(data: FreedoData) -> dict[tuple[str, str], dict[str, Any]]:
     """The alerts that hold now, by (alert, short address); the boiler fault
     has no address. Each value names the room and the device, and lists the
-    details: the fault names, the warning names or the boiler codes. The
-    diagnostic code of the boiler is the last detail, as "diagnostic <code>"."""
+    details: the fault names, the warning names, the boiler codes or the rooms
+    that a thermostat lost the heat demand of. The diagnostic code of the boiler
+    is the last detail, as "diagnostic <code>"."""
     out: dict[tuple[str, str], dict[str, Any]] = {}
     rooms = device_zones(data)
     for short, dev in data.devices.items():
@@ -530,6 +539,19 @@ def active_alerts(data: FreedoData) -> dict[tuple[str, str], dict[str, Any]]:
         ):
             if dev.get(field):
                 out[(alert, short)] = {**where, "details": list(dev.get(details) or []) if details else []}
+    for short, entry in data.health_alerts.items():
+        if "heatDemandLost" not in (entry.get("alerts") or []):
+            continue
+        zone = data.zones.get(rooms.get(short, -1))
+        serial = entry.get("device") or short
+        label = entry.get("label")
+        out[(ALERT_HEAT_DEMAND_LOST, short)] = {
+            "room": zone.name if zone else None,
+            "device": f"{label} ({serial})" if label else serial,
+            "details": [
+                data.zones[n].name if n in data.zones else str(n) for n in entry.get("zones") or []
+            ],
+        }
     if boiler_fault(data):
         details = [str(code) for code in boiler_fault_codes(data) or []]
         diagnostic = boiler_diagnostic_code(data)

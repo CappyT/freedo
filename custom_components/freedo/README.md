@@ -64,7 +64,7 @@ The integration and the options of the add-on have English, Italian, German and 
 | binary_sensor Valve warning | valve | `/api/health` `devices[]` `deviceWarnings` |
 | binary_sensor Boiler fault | hub | `/api/boiler` `Fault`, `FaultCodes`, `DiagnosticCode` |
 | binary_sensor Boiler data not updated | hub | `/api/boiler` `DataStale` |
-| event Alert | hub | `/api/health` `devices[]` `lowBattery`, `fault`, `deviceWarnings`, `offline`, `/api/boiler` `Fault`, `FaultCodes`, `DiagnosticCode` |
+| event Alert | hub | `/api/health` `devices[]` `lowBattery`, `fault`, `deviceWarnings`, `offline`, `/api/health` `alerts[]` `heatDemandLost`, `/api/boiler` `Fault`, `FaultCodes`, `DiagnosticCode` |
 | sensor Battery, Battery voltage | device | `/api/nodes` `BatteryPct`, `/api/health` `batteryMV` |
 | sensor Firmware version, Temperature, Humidity | device | `/api/nodes` `Telemetry` `fw_run_version`, `TempC`, `HumidityPct` |
 | sensor Heating demand | heating zone | `/api/zones` `demand` `DemandPct` |
@@ -500,10 +500,16 @@ the devices with their kind, label and serial.
   unknown for a daemon that does not send the flag. It is no radio link
   problem: the Communication warning sensors do not show it.
 - Event Alert, on the hub device, raises one event when an alert starts:
-  `low_battery`, `device_fault`, `valve_warning`, `device_offline` or
-  `boiler_fault`. The event attributes are `room`, `device` and `details` (the
-  fault names, the warning names or the boiler codes, the last one as
-  `diagnostic <code>` when the report holds a diagnostic code).
+  `low_battery`, `device_fault`, `valve_warning`, `device_offline`,
+  `boiler_fault` or `heat_demand_lost`. The event attributes are `room`,
+  `device` and `details` (the fault names, the warning names, the boiler codes,
+  the last one as `diagnostic <code>` when the report holds a diagnostic code,
+  or the rooms of `heat_demand_lost`).
+- The alert `heat_demand_lost` starts while a wall thermostat no longer observes
+  the heat demand of one or more rooms, so the boiler does not follow them
+  (`heatDemandLost` in `alerts[]` of `GET /api/health`). The daemon reboots the
+  thermostat by itself, at most once per 2 hours. The `details` hold the names
+  of those rooms, or the room number for a room that has no name.
 - The alerts that hold when the integration starts raise no event, and an alert
   raises no second event while it holds. So a restart or a reload repeats
   nothing. The alerts of one poll go out one second apart, because a trigger on
@@ -1035,7 +1041,7 @@ select Create automation and fill the inputs. The blueprint needs Home Assistant
 |---|---|---|
 | Alert event | none | The freedo event entity Alert. |
 | Send to | none | The `notify` entities that get the notification, for example the one of a phone with the Home Assistant app. |
-| Alerts | all | Low battery, Device fault, Valve warning, Device offline, Boiler fault. Keep at least one: with none the automation does not load. |
+| Alerts | all | Low battery, Device fault, Valve warning, Device offline, Boiler fault, Heat demand lost. Keep at least one: with none the automation does not load. |
 | Window sensors | none | Optional. The freedo Window sensors of the rooms to watch. |
 | Open for | 30 minutes | A window stays open for this time before its notification. |
 | Rooms | none | Optional, for the reminder Warmer outside. The freedo climate entities of the rooms to watch. |

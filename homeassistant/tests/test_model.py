@@ -9,6 +9,7 @@ import pytest
 
 from model import (
     ALERT_BOILER_FAULT,
+    ALERT_HEAT_DEMAND_LOST,
     OFFSET_MODES,
     active_alerts,
     boiler_energy,
@@ -896,3 +897,30 @@ def test_boiler_fault_alert_follows_fault(boiler, alert):
     d = parse(HEALTH, ZONES, NODES, dict(BOILER, **boiler), HOME)
     got = active_alerts(d).get((ALERT_BOILER_FAULT, ""))
     assert (got["details"] if got else None) == alert
+
+
+LOST = {"device": "RU0000000001", "short": "cccc", "label": "Hall", "alerts": ["heatDemandLost"],
+        "zones": [1, 2, 7]}
+
+
+def test_heat_demand_lost_alert_names_the_rooms():
+    d = parse(dict(HEALTH, alerts=[LOST]), ZONES, NODES, BOILER, HOME, install_devices=INSTALL_DEVICES)
+    got = active_alerts(d)[(ALERT_HEAT_DEMAND_LOST, "cccc")]
+    # Zone 7 is not declared: its number stands for its name.
+    assert got["details"] == ["Living", "Bedroom", "7"]
+    assert got["device"] == "Hall (RU0000000001)"
+    assert got["room"] == "DHW"
+
+
+def test_heat_demand_lost_alert_keeps_other_names_apart():
+    other = dict(LOST, alerts=["lowBattery", "setInterfaceModule"])
+    d = parse(dict(HEALTH, alerts=[other]), ZONES, NODES, BOILER, HOME)
+    assert (ALERT_HEAT_DEMAND_LOST, "cccc") not in active_alerts(d)
+    d = parse(dict(HEALTH, alerts=[dict(LOST, alerts=["boilerFault", "heatDemandLost"])]), ZONES, NODES, BOILER, HOME)
+    assert (ALERT_HEAT_DEMAND_LOST, "cccc") in active_alerts(d)
+
+
+def test_heat_demand_lost_alert_clears_with_the_entry():
+    for health in (HEALTH, dict(HEALTH, alerts=[]), dict(HEALTH, alerts=None)):
+        d = parse(health, ZONES, NODES, BOILER, HOME)
+        assert (ALERT_HEAT_DEMAND_LOST, "cccc") not in active_alerts(d)

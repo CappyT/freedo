@@ -99,7 +99,8 @@
               "device_fault": "Guasto di un dispositivo",
               "valve_warning": "Avviso valvola",
               "device_offline": "Dispositivo non raggiungibile",
-              "boiler_fault": "Errore caldaia"
+              "boiler_fault": "Errore caldaia",
+              "heat_demand_lost": "Richiesta di calore persa"
             }
           }
         }
