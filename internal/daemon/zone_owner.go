@@ -150,6 +150,10 @@ func (d *daemon) tickZoneOwners(e *tado.EmuState) {
 		log.Printf("zone %d: %s answered a zone measure again after %d in a row with no answer", s.Zone, s.Device, s.Rounds)
 	}
 	for _, ev := range e.TakeObserverEvents() {
+		if ev.Lost && ev.TokenZone != 0 {
+			log.Printf("warning: zone %d: %s no longer observes the zone: its token %s now belongs to zone %d", ev.Zone, ev.Device, ev.Token, ev.TokenZone)
+			continue
+		}
 		if ev.Lost {
 			log.Printf("warning: zone %d: %s reset a notification under tok=%s: it no longer observes the zone", ev.Zone, ev.Device, ev.Token)
 			continue

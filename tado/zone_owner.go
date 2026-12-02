@@ -318,6 +318,9 @@ type ObserverEvent struct {
 	// again, After a time lost.
 	Lost  bool
 	After time.Duration
+	// TokenZone is the zone that the requester registered under Token, when
+	// that is what marked the observer lost. Zero when it reset a notification.
+	TokenZone int
 }
 
 // TakeObserverEvents returns the events recorded since the last call.
@@ -387,11 +390,37 @@ func observeOption(seq uint32) CoAPOption { return CoAPOption{Num: 6, Val: encod
 // value of a registration.
 func nextObserveSeq(seq uint32) uint32 { return max((seq+1)&0xffffff, 1) }
 
+// releaseToken marks lost each observer of src for a zone other than zone that
+// still holds token, and drops its queued notifications. The thermostat matches
+// a notification by its token alone (coap_sub_find_by_token), its tokens are
+// one byte and they start again at 01 after a reboot. A notification of the
+// other zone under token would be taken as the measure of zone, with no RST.
+func (e *EmuState) releaseToken(zone int, src, token []byte) {
+	now := e.cfg.Now()
+	dropped := false
+	for _, other := range slices.Sorted(maps.Keys(e.zoneObservers)) {
+		s := e.zoneObservers[other][hexEUI(src)]
+		if other == zone || s == nil || !bytes.Equal(s.token, token) || !s.lostAt.IsZero() {
+			continue
+		}
+		s.lostAt = now
+		if !dropped {
+			e.dropQueuedNotifications(src, token, "token-reused")
+			dropped = true
+		}
+		e.observerEvents = append(e.observerEvents, ObserverEvent{
+			Zone: other, Device: e.name(src), Token: hex.EncodeToString(token), Lost: true, TokenZone: zone,
+		})
+	}
+}
+
 // observeZone registers src as an observer of the measure of zone under token.
 // A new registration of the same requester for the same zone replaces the old
 // one, and its sequence numbers keep rising. It drops the notifications of the
-// old token that wait in the queue, and clears the lost mark.
+// old token that wait in the queue, and clears the lost mark. An observer of
+// src for another zone that holds token is lost, see releaseToken.
 func (e *EmuState) observeZone(zone int, src, token []byte) {
+	e.releaseToken(zone, src, token)
 	if e.zoneObservers == nil {
 		e.zoneObservers = map[int]map[string]*zoneObserver{}
 	}

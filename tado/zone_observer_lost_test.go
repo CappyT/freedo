@@ -1,6 +1,7 @@
 package tado
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -276,5 +277,120 @@ func TestResetSurvivesRestoredObserver(t *testing.T) {
 	r.e.SetZoneMeasure(4, r.measure())
 	if n := r.e.NotifyZoneObservers(4); len(n) != 0 {
 		t.Errorf("a restored lost observer was notified: %+v", n)
+	}
+}
+
+// TestRegistrationUnderHeldTokenMarksOtherZoneLost: the thermostat matches a
+// notification by its token alone, and its one-byte tokens start again at 01
+// after a reboot. A registration of zone 1 under the token that the observer
+// of zone 5 holds marks that observer lost and drops its queued notifications,
+// so no measure of zone 5 goes out as the measure of zone 1. The observer of
+// zone 8 under another token stays.
+func TestRegistrationUnderHeldTokenMarksOtherZoneLost(t *testing.T) {
+	in := fixtureInstall(t)
+	in.Options.ZoneOwners = map[int]string{1: ZoneOwnerCoordinator, 5: ZoneOwnerCoordinator, 8: ZoneOwnerCoordinator}
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	cfg := in.EmuConfig()
+	cfg.Now = func() time.Time { return now }
+	e := NewEmu(cfg, nil)
+	ru, err := in.Resolve("RU1000000001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := hexEUI(ru.WireEUI())
+	level := 0
+	step := func(zone int) {
+		level++
+		e.SetZoneMeasure(zone, ZoneMeasureBody(19+float64(level)/10, 40, 500))
+	}
+	register := func(zone int, mid uint16, token byte) {
+		t.Helper()
+		m := synthAnswer(t, in, e.OnFrame(synthZoneUplink(t, in, ru.WireEUI(), CoAPReq{
+			Type: "CON", Code: "0.01", MID: mid, Token: []byte{token}, Path: []string{ownerZoneResource(zone)},
+			Options: []CoAPOption{{Num: 6, Val: []byte{}}},
+		})), mid)
+		if _, ok := m.Option(6); !ok {
+			t.Fatalf("registration of zone %d under %02x got no Observe: %s", zone, token, m.Code)
+		}
+	}
+	// waiting lists the descriptions of the notifications that are not on the air.
+	waiting := func() []string {
+		var out []string
+		for _, d := range e.queue[key] {
+			if d.kind == "zone" && !d.inFlight {
+				out = append(out, d.desc)
+			}
+		}
+		return out
+	}
+	observer := func(zone int) ZoneObserver {
+		t.Helper()
+		obs := e.ZoneObservers(zone)
+		if len(obs) != 1 {
+			t.Fatalf("observers of zone %d = %+v, want one", zone, obs)
+		}
+		return obs[0]
+	}
+
+	for _, zone := range []int{1, 5, 8} {
+		step(zone)
+	}
+	register(5, 0x7a01, 0x04)
+	register(8, 0x7a02, 0x05)
+	step(5)
+	if n := e.NotifyZoneObservers(5); len(n) != 1 {
+		t.Fatalf("notified of zone 5 = %+v, want one", n)
+	}
+	if _, ok, err := e.NextQueuedDownlink(key); err != nil || !ok {
+		t.Fatalf("dispatch ok=%t err=%v", ok, err)
+	}
+	step(5)
+	step(8)
+	if a, b := e.NotifyZoneObservers(5), e.NotifyZoneObservers(8); len(a) != 1 || len(b) != 1 {
+		t.Fatalf("notified = %+v and %+v, want one of each zone", a, b)
+	}
+	if got := waiting(); len(got) != 2 {
+		t.Fatalf("waiting before the registration = %v, want one of zone 5 and one of zone 8", got)
+	}
+	e.TakeObserverEvents()
+
+	now = now.Add(time.Minute)
+	register(1, 0x7a03, 0x04)
+
+	if o := observer(5); !o.Lost || !o.LostSince.Equal(now) || o.Token != "04" {
+		t.Errorf("observer of zone 5 = %+v, want lost since %s under 04", o, now)
+	}
+	if o := observer(8); o.Lost || o.Token != "05" {
+		t.Errorf("observer of zone 8 = %+v, want 05 and not lost", o)
+	}
+	if o := observer(1); o.Lost || o.Token != "04" {
+		t.Errorf("observer of zone 1 = %+v, want 04 and not lost", o)
+	}
+	evs := e.TakeObserverEvents()
+	if len(evs) != 1 || !evs[0].Lost || evs[0].Zone != 5 || evs[0].Token != "04" || evs[0].TokenZone != 1 {
+		t.Errorf("events = %+v, want one lost event of zone 5: token 04 belongs to zone 1", evs)
+	}
+	if got := waiting(); len(got) != 1 || !strings.Contains(got[0], "lid=8") {
+		t.Errorf("waiting after the registration = %v, want the notification of zone 8 alone", got)
+	}
+
+	now = now.Add(zoneNotifyEvery)
+	for _, zone := range []int{1, 5, 8} {
+		step(zone)
+		e.NotifyZoneObservers(zone)
+	}
+	for _, desc := range waiting() {
+		if strings.Contains(desc, "lid=5") || (strings.Contains(desc, "tok=04") && !strings.Contains(desc, "lid=1")) {
+			t.Errorf("queued %q: zone 5 is lost and token 04 belongs to zone 1", desc)
+		}
+	}
+	if got := waiting(); len(got) != 2 {
+		t.Errorf("waiting = %v, want one notification of zone 1 and one of zone 8", got)
+	}
+
+	// The same registration again marks nothing more.
+	register(1, 0x7a04, 0x04)
+	if evs := e.TakeObserverEvents(); len(evs) != 0 {
+		t.Errorf("a second registration of zone 1 under 04 gave events %+v", evs)
 	}
 }

@@ -43,11 +43,21 @@ type lostRig struct {
 // minutes of the alarm.
 func newLostRig(t *testing.T, dryRun bool, edit func(*tado.EmuConfig)) *lostRig {
 	t.Helper()
+	return newLostRigOwning(t, dryRun, edit)
+}
+
+// newLostRigOwning is newLostRig with the coordinator as the owner of the
+// zones more too. Only zone 3 gets a program and a temperature.
+func newLostRigOwning(t *testing.T, dryRun bool, edit func(*tado.EmuConfig), more ...int) *lostRig {
+	t.Helper()
 	logs := &bytes.Buffer{}
 	log.SetOutput(logs)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	a := newInstallAPIOn(t, windowInstall(t, func(in *tado.Install) {
 		in.Options.ZoneOwners = map[int]string{3: tado.ZoneOwnerCoordinator}
+		for _, zone := range more {
+			in.Options.ZoneOwners[zone] = tado.ZoneOwnerCoordinator
+		}
 		offline := 20 * 60
 		in.Options.OfflineAfterSec = &offline
 	}))
@@ -371,6 +381,55 @@ func TestHeatDemandReboot(t *testing.T) {
 	r.advance(30 * time.Minute) // 2 h after the first reboot, with the thermostat still silent
 	if r.logged("rebooting hall") != 2 {
 		t.Errorf("2 h later: %d reboot lines, want 2:\n%s", r.logged("rebooting hall"), r.logs)
+	}
+}
+
+// TestHeatDemandTokenTaken: the thermostat registers zone 3 under the token
+// that its observer of zone 5 holds. The log names the cause, and the observer
+// of zone 5 is lost.
+func TestHeatDemandTokenTaken(t *testing.T) {
+	r := newLostRigOwning(t, true, nil, 5)
+	seedBlock(t, r.d, r.stored, "VA1000000006", 5)
+	var view map[string]any
+	if code := postJSON(t, http.MethodPut, r.url+"/api/zones/5/schedule",
+		allDayProgram(map[string]any{"minute": 0, "setpoint_c": 19.5}), &view); code != http.StatusOK {
+		t.Fatalf("schedule: code=%d %v", code, view)
+	}
+	if code := postJSON(t, http.MethodPost, r.url+"/api/zones/5/temperature", map[string]any{"tempC": 18.0}, &view); code != http.StatusOK {
+		t.Fatalf("temperature: code=%d %v", code, view)
+	}
+	r.setTemp()
+	r.advance(time.Minute)
+	get := func(path string, mid uint16) {
+		t.Helper()
+		if _, err := r.d.do(func(e *tado.EmuState) (any, error) {
+			e.OnFrame(uplinkFrame(t, r.stored, "RU1000000001", true, tado.CoAPReq{
+				Type: "CON", Code: "0.01", MID: mid, Token: []byte{0x04},
+				Path: []string{path}, Options: []tado.CoAPOption{{Num: 6, Val: []byte{}}},
+			}))
+			return nil, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		r.tick()
+	}
+	get("z05", 0x7a01)
+	if n := r.logged("zone 5 owner: a205 observes z05 tok=04"); n != 1 {
+		t.Fatalf("the registration of zone 5 was logged %d times, want 1:\n%s", n, r.logs)
+	}
+	get("z03", 0x7a02)
+	if n := r.logged("warning: zone 5: hall no longer observes the zone: its token 04 now belongs to zone 3"); n != 1 {
+		t.Errorf("the token line was logged %d times, want 1:\n%s", n, r.logs)
+	}
+	if n := r.logged("reset a notification"); n != 0 {
+		t.Errorf("%d reset lines, want none", n)
+	}
+	if obs := r.observer(); obs["lost"] != false || obs["token"] != "04" {
+		t.Errorf("observer of zone 3 = %v, want 04 and not lost", obs)
+	}
+	rows, err := r.a.store.ZoneObservers(t.Context())
+	if err != nil || len(rows) != 2 || rows[0].Zone != 3 || rows[0].LostMs != 0 || rows[1].Zone != 5 || rows[1].LostMs == 0 {
+		t.Errorf("stored observers = %+v (err %v), want zone 3 not lost and zone 5 lost", rows, err)
 	}
 }
 
