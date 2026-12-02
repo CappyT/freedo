@@ -61,7 +61,7 @@ export const en = {
 	'banner.restarting': 'freedo restarts. The page reconnects by itself.',
 	'banner.importWait': 'freedo starts again in {seconds} s after the restore of the backup. The devices keep their last target. The page reconnects by itself.',
 	'banner.radioError': 'The radio stopped: {error}',
-	'banner.bridge': 'Another coordinator is on air, so freedo has stopped transmitting.',
+	'banner.bridge': 'Another coordinator controls the devices. freedo only listens and does not transmit: the targets, programs and demands shown here are those of freedo, not those in use on the devices.',
 	'banner.dryRun': 'Dry run: freedo decides but sends nothing to the devices.',
 	'banner.noRadio': 'No radio is connected. freedo shows its data but cannot reach the devices.',
 

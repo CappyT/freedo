@@ -61,7 +61,7 @@ export const fr: Record<Key, string> = {
 	'banner.restarting': 'freedo redémarre. La page se reconnecte seule.',
 	'banner.importWait': 'freedo redémarre dans {seconds} s après la restauration de la sauvegarde. Les appareils gardent leur dernière consigne. La page se reconnecte seule.',
 	'banner.radioError': 'La radio s’est arrêtée : {error}',
-	'banner.bridge': 'Un autre coordinateur émet, donc freedo a cessé d’émettre.',
+	'banner.bridge': 'Un autre coordinateur commande les appareils. freedo écoute seulement et n’émet pas : les consignes, programmes et demandes affichés ici sont ceux de freedo, pas ceux en service sur les appareils.',
 	'banner.dryRun': 'Essai à blanc : freedo décide mais n’envoie rien aux appareils.',
 	'banner.noRadio': 'Aucune radio n’est connectée. freedo affiche ses données mais ne joint pas les appareils.',
 

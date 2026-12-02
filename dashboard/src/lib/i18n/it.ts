@@ -61,7 +61,7 @@ export const it: Record<Key, string> = {
 	'banner.restarting': 'freedo si riavvia. La pagina si ricollega da sola.',
 	'banner.importWait': 'freedo riparte tra {seconds} s dopo il ripristino del backup. I dispositivi mantengono l’ultimo obiettivo. La pagina si ricollega da sola.',
 	'banner.radioError': 'La radio si è fermata: {error}',
-	'banner.bridge': 'Un altro coordinatore è in onda, quindi freedo ha smesso di trasmettere.',
+	'banner.bridge': 'Un altro coordinatore comanda i dispositivi. freedo ascolta soltanto e non trasmette: obiettivi, programmi e richieste mostrati qui sono quelli di freedo, non quelli in uso sui dispositivi.',
 	'banner.dryRun': 'Prova a vuoto: freedo decide ma non invia nulla ai dispositivi.',
 	'banner.noRadio': 'Nessuna radio collegata. freedo mostra i suoi dati ma non raggiunge i dispositivi.',
 

@@ -16,3 +16,19 @@ export function serialLink(health: Health | null): SerialLink {
 export function downlinkCounts(downlink: Health['downlink']): string {
 	return `${downlink.sent} / ${downlink.delivered} / ${downlink.dropped}`;
 }
+
+export type RadioBanner = 'radioError' | 'bridge' | 'dryRun' | 'noRadio';
+
+/**
+ * The banners of the radio state, in the order of the page. The banner of another coordinator says
+ * that freedo does not transmit, so the dry run banner stays out with it.
+ */
+export function radioBanners(health: Health | null): RadioBanner[] {
+	if (!health) return [];
+	const list: RadioBanner[] = [];
+	if (health.radioError) list.push('radioError');
+	if (health.bridgePresent) list.push('bridge');
+	else if (health.mode === 'live' && !health.tx) list.push('dryRun');
+	if (health.mode !== 'live') list.push('noRadio');
+	return list;
+}

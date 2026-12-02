@@ -61,7 +61,7 @@ export const de: Record<Key, string> = {
 	'banner.restarting': 'freedo startet neu. Die Seite verbindet sich selbst wieder.',
 	'banner.importWait': 'freedo startet in {seconds} s nach der Wiederherstellung der Sicherung wieder. Die Geräte behalten ihren letzten Sollwert. Die Seite verbindet sich selbst wieder.',
 	'banner.radioError': 'Das Funkmodul ist ausgefallen: {error}',
-	'banner.bridge': 'Ein anderer Koordinator sendet, deshalb hat freedo das Senden eingestellt.',
+	'banner.bridge': 'Ein anderer Koordinator steuert die Geräte. freedo hört nur zu und sendet nicht: Die hier gezeigten Sollwerte, Programme und Anforderungen sind die von freedo, nicht die auf den Geräten aktiven.',
 	'banner.dryRun': 'Probelauf: freedo entscheidet, sendet aber nichts an die Geräte.',
 	'banner.noRadio': 'Kein Funkmodul angeschlossen. freedo zeigt seine Daten, erreicht aber die Geräte nicht.',
 

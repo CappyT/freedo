@@ -2,6 +2,7 @@
 	import { boilerFaultAlert } from './boiler.ts';
 	import { boilerFaultText } from './describe.ts';
 	import { data } from './data.svelte.ts';
+	import { radioBanners } from './health.ts';
 	import Icon, { type IconName } from './Icon.svelte';
 	import { t } from './i18n.svelte.ts';
 	import type { Tone } from './zones.ts';
@@ -20,10 +21,11 @@
 		const h = data.health;
 		if (data.restarting) list.push({ tone: 'warning', icon: 'refresh', text: t('banner.restarting') });
 		else if (!data.reachable) list.push({ tone: 'fault', icon: 'offline', text: t('banner.unreachable') });
-		if (h?.radioError) list.push({ tone: 'fault', icon: 'fault', text: t('banner.radioError', { error: h.radioError }) });
-		if (h?.bridgePresent) list.push({ tone: 'fault', icon: 'warning', text: t('banner.bridge') });
-		if (h && h.mode === 'live' && !h.tx) list.push({ tone: 'warning', icon: 'warning', text: t('banner.dryRun') });
-		if (h && h.mode !== 'live') list.push({ tone: 'warning', icon: 'warning', text: t('banner.noRadio') });
+		for (const banner of radioBanners(h)) {
+			if (banner === 'radioError') list.push({ tone: 'fault', icon: 'fault', text: t('banner.radioError', { error: h?.radioError ?? '' }) });
+			else if (banner === 'bridge') list.push({ tone: 'fault', icon: 'warning', text: t('banner.bridge') });
+			else list.push({ tone: 'warning', icon: 'warning', text: t(`banner.${banner}`) });
+		}
 		const fault = boilerFaultAlert(data.boiler);
 		if (fault) list.push({ tone: 'fault', icon: 'fault', text: boilerFaultText(fault) });
 		return list;
