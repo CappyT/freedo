@@ -157,7 +157,8 @@ func TestResetNotificationMarksObserverLost(t *testing.T) {
 
 // TestResetIgnoredWhenItProvesNothing: an RST for an older token, for a MID
 // the daemon did not send, from another node, or older than the memory, and
-// anything that is not an empty RST, leaves the observer alone.
+// anything that is not an empty RST, leaves the observer alone. An ACK or a NON
+// under the MID of the notification is not an RST.
 func TestResetIgnoredWhenItProvesNothing(t *testing.T) {
 	r := newLostRig(t)
 	r.register(0x7a01, 0xa1)
@@ -171,6 +172,8 @@ func TestResetIgnoredWhenItProvesNothing(t *testing.T) {
 	for what, req := range map[string]CoAPReq{
 		"an empty ACK": {Type: "ACK", Code: "0.00", MID: current, Token: []byte{}},
 		"a 2.05 ACK":   {Type: "ACK", Code: "2.05", MID: current, Token: []byte{0xb2}},
+		"an empty NON": {Type: "NON", Code: "0.00", MID: current, Token: []byte{}},
+		"a 2.05 NON":   {Type: "NON", Code: "2.05", MID: current, Token: []byte{0xb2}},
 	} {
 		r.e.OnFrame(synthZoneUplink(t, r.in, r.ru.WireEUI(), req))
 		if o := r.observer(); o.Lost {

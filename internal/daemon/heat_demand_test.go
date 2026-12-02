@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -222,9 +223,47 @@ func (r *lostRig) reset(mid uint16) {
 	r.tick()
 }
 
+// bridgeFrame feeds a Data frame that carries the source prefix of the
+// coordinator: the commercial bridge transmits.
+func (r *lostRig) bridgeFrame() {
+	r.t.Helper()
+	dev, err := r.stored.Resolve("RU1000000001")
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	pkt, err := tado.BuildContextCoAP(tado.CoAPReq{
+		Type: "CON", Code: "0.01", MID: 0x7c01, Token: []byte{0x01}, Path: []string{"z", "p"},
+		SrcEUI: r.stored.CoordinatorEUI(), DstEUI: dev.WireEUI(),
+	})
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	frame, err := tado.BuildData(r.stored.NetworkKey(), 0x32, dev.WireEUI(), r.stored.CoordinatorEUI()[:5],
+		tado.WrapAppPayload(pkt, 901, nil))
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	if _, err := r.d.do(func(e *tado.EmuState) (any, error) {
+		e.OnFrame(frame.Bytes())
+		if !e.BridgeSeen() {
+			r.t.Error("the frame of the bridge was not taken as one")
+		}
+		return nil, nil
+	}); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
 // heatAlerts returns the alert names and the zones of the thermostat in
 // /api/health.
 func (r *lostRig) heatAlerts() (heatAlert, bool) {
+	r.t.Helper()
+	return r.alertsOf("RU1000000001")
+}
+
+// alertsOf returns the alert names and the zones of the device serial in
+// /api/health.
+func (r *lostRig) alertsOf(serial string) (heatAlert, bool) {
 	r.t.Helper()
 	var h struct {
 		Alerts []heatAlert `json:"alerts"`
@@ -233,7 +272,7 @@ func (r *lostRig) heatAlerts() (heatAlert, bool) {
 		r.t.Fatalf("GET /api/health: status %d", code)
 	}
 	for _, a := range h.Alerts {
-		if a.Device == "RU1000000001" {
+		if a.Device == serial {
 			return a, true
 		}
 	}
@@ -242,7 +281,13 @@ func (r *lostRig) heatAlerts() (heatAlert, bool) {
 
 func (r *lostRig) lostDemand() bool {
 	r.t.Helper()
-	a, ok := r.heatAlerts()
+	return r.lostDemandOf("RU1000000001")
+}
+
+// lostDemandOf reports whether the device serial holds the alert heatDemandLost.
+func (r *lostRig) lostDemandOf(serial string) bool {
+	r.t.Helper()
+	a, ok := r.alertsOf(serial)
 	if !ok {
 		return false
 	}
@@ -452,6 +497,45 @@ func TestHeatDemandRebootLimitSurvivesRestart(t *testing.T) {
 	}
 }
 
+// TestHeatDemandValveIsNotRebooted: a lost observer that is not a wall
+// thermostat raises the alert on its device, and gets no reboot.
+func TestHeatDemandValveIsNotRebooted(t *testing.T) {
+	r := newLostRig(t, false, nil)
+	valve := wireOf(t, r.stored, earlyValve)
+	at := r.clock.now()
+	if err := r.a.store.SetZoneObservers(t.Context(), []storedZoneObserver{
+		{Zone: 3, Target: valve, Token: "a1", Seq: 1, NotifiedMs: at.UnixMilli(), LostMs: at.UnixMilli()},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r.start(at.Add(time.Minute), false, nil)
+	r.tick()
+	r.advance(34 * time.Minute)
+	if r.lostDemandOf(earlyValve) {
+		t.Error("alarm on the valve after 34 min")
+	}
+	r.advance(time.Minute)
+	if a, _ := r.alertsOf(earlyValve); !r.lostDemandOf(earlyValve) || !slices.Equal(a.Zones, []int{3}) {
+		t.Errorf("alert of the valve = %+v, want heatDemandLost with zones [3]", a)
+	}
+	r.advance(time.Minute)
+	v, err := r.d.do(func(e *tado.EmuState) (any, error) { return e.Queue(valve), nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range v.([]tado.QueueEntry) {
+		if q.Kind == "reboot" {
+			t.Errorf("a reboot is queued to the valve: %+v", q)
+		}
+	}
+	if r.reboots() != 0 || r.logged("warning: rebooting") != 0 {
+		t.Errorf("%d reboots queued to the thermostat, %d reboot lines, want none", r.reboots(), r.logged("warning: rebooting"))
+	}
+	if n := r.logged("office holds lost zone observations and is not rebooted: only a wall thermostat is rebooted"); n != 1 {
+		t.Errorf("the reason was logged %d times, want once:\n%s", n, r.logs)
+	}
+}
+
 // TestHeatDemandTokenTaken: the thermostat registers zone 3 under the token
 // that its observer of zone 5 holds. The log names the cause, and the observer
 // of zone 5 is lost.
@@ -502,7 +586,8 @@ func TestHeatDemandTokenTaken(t *testing.T) {
 }
 
 // TestHeatDemandRebootBlocked: no reboot with automatic writes off, with
-// transmit off, or on an offline device. The reason is logged once.
+// transmit off, with the commercial bridge on the air, or on an offline device.
+// The reason is logged once.
 func TestHeatDemandRebootBlocked(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -510,15 +595,20 @@ func TestHeatDemandRebootBlocked(t *testing.T) {
 		edit   func(*tado.EmuConfig)
 		reason string
 		silent bool
+		bridge bool // a frame of the commercial bridge is heard
 	}{
-		{"no auto queue", false, func(c *tado.EmuConfig) { c.NoAutoQueue = true }, "automatic writes are off", false},
-		{"transmit off", true, nil, "transmit is not allowed", false},
-		{"offline", false, nil, "the device is offline", true},
+		{"no auto queue", false, func(c *tado.EmuConfig) { c.NoAutoQueue = true }, "automatic writes are off", false, false},
+		{"transmit off", true, nil, "transmit is not allowed", false, false},
+		{"bridge seen", false, nil, "transmit is not allowed", false, true},
+		{"offline", false, nil, "the device is offline", true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newLostRig(t, tc.dryRun, tc.edit)
 			r.lose()
 			r.silent = tc.silent
+			if tc.bridge {
+				r.bridgeFrame()
+			}
 			for range 5 {
 				r.advance(10 * time.Minute)
 			}
