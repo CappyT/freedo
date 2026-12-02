@@ -41,13 +41,24 @@ func windowInstall(t *testing.T, edit func(*tado.Install)) *tado.Install {
 // optional store, and returns it with its API base URL.
 func newWindowDaemon(t *testing.T, in *tado.Install, clock *testClock, store *stateStore) (*daemon, string) {
 	t.Helper()
+	return newWindowDaemonOn(t, in, clock, store, true, nil)
+}
+
+// newWindowDaemonOn is newWindowDaemon with the dry-run flag, and an edit of
+// the engine configuration. A daemon that is not a dry-run has transmit
+// allowed, and its mock radio takes no frame.
+func newWindowDaemonOn(t *testing.T, in *tado.Install, clock *testClock, store *stateStore, dryRun bool, edit func(*tado.EmuConfig)) (*daemon, string) {
+	t.Helper()
 	cfg := in.EmuConfig()
 	cfg.Now = clock.now
+	if edit != nil {
+		edit(&cfg)
+	}
 	emu := tado.NewEmu(cfg, tado.NewUnhandledLogger(io.Discard))
 	if err := restoreDesiredState(store, emu); err != nil {
 		t.Fatal(err)
 	}
-	d := newDaemon(in, emu, radio.NewMock(nil), true, "mock")
+	d := newDaemon(in, emu, radio.NewMock(nil), dryRun, "mock")
 	d.retryNow = clock.now
 	d.state = store
 	if err := d.restorePresets(context.Background(), emu); err != nil {

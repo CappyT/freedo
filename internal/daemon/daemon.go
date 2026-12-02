@@ -305,6 +305,13 @@ type daemon struct {
 	// pacedLogAt is the last time the log said that the bootstrap pace held a job
 	// that an uplink offered.
 	pacedLogAt time.Time
+
+	// The state of the lost zone observers, see tickHeatDemand: the lost time
+	// that was logged for each device and zone, the reason a reboot is blocked
+	// for each device, and when each device was last rebooted for them.
+	heatDemandLogged   map[string]time.Time
+	heatDemandBlocked  map[string]string
+	heatDemandRebootAt map[string]time.Time
 }
 
 type cslAdmissionWait uint8
@@ -544,6 +551,7 @@ func (d *daemon) run(ctx context.Context) {
 			d.noteUnknownModules(d.emu)
 			d.tickHomeState(d.emu)
 			d.tickZoneOwners(d.emu)
+			d.tickHeatDemand(d.emu)
 			d.tickWarmState(d.emu)
 			d.tickWindows(d.emu)
 			d.tickPairWindow(d.emu)
@@ -2620,6 +2628,7 @@ func (d *daemon) deviceHealth(e *tado.EmuState) ([]map[string]any, []map[string]
 	}
 	now := d.retryNow()
 	stalled := d.noteUnknownModules(e)
+	lostDemands := d.lostDemands(e, inst, now)
 	heat, _ := inst.BoilerTarget()
 	devices := make([]map[string]any, 0, len(inst.Devices))
 	alerts := []map[string]any{}
@@ -2655,6 +2664,11 @@ func (d *daemon) deviceHealth(e *tado.EmuState) ([]map[string]any, []map[string]
 			raised = append(raised, alertSetInterfaceModule)
 		}
 		var boiler map[string]any
+		var lostZones []int
+		if x := lostDemands[dev.Ref()]; x != nil {
+			raised = append(raised, alertHeatDemandLost)
+			lostZones = x.zones
+		}
 		if isHeat {
 			if f, ok := e.BoilerFault(dev); ok {
 				raised = append(raised, alertBoilerFault)
@@ -2666,6 +2680,9 @@ func (d *daemon) deviceHealth(e *tado.EmuState) ([]map[string]any, []map[string]
 				"device": name, "short": dev.Short(), "label": dev.Label, "alerts": raised,
 			}
 			maps.Copy(alert, boiler)
+			if lostZones != nil {
+				alert["zones"] = lostZones
+			}
 			alerts = append(alerts, alert)
 		}
 	}
