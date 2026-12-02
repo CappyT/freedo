@@ -116,8 +116,7 @@ func BuildZoneConfigDocument(in *Install, zone int) (*ZoneConfigDocument, error)
 			// The thermostat keeps one outgoing observe subscription per peer,
 			// port and path: coap_sub_add@0x218ac frees a match through
 			// coap_sub_remove_match@0x21850. Every owned zone of the coordinator
-			// therefore needs its own path, /z<NN>: two digits keep one path
-			// from being a prefix of another.
+			// therefore needs its own path, /z<N> (4 characters with N <= 99).
 			TLV{Tag: zoneConfigTagMeasure, Val: []byte(measure)},
 			zoneConfigU16(zoneConfigTagKp, pid.Kp),
 			zoneConfigU16(zoneConfigTagKi, pid.Ki),

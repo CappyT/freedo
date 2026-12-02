@@ -77,20 +77,19 @@ owner. It never consumes a member's `h/<home>/z/N/act`. The observe works this w
   option, so an inner `/` stays inside that option.
 - `coap_sub_add`@0x218ac stores the path in a field of 5 bytes, so the path with its slash has
   at most 4 characters. It calls `coap_sub_remove_match`@0x21850, which frees every
-  subscription with the same peer and port whose stored path is a prefix of the new path: for
-  each entry it takes `n = strlen(stored)` and compares `memcmp(stored, new, n)`. The thermostat
-  has one observe slot per zone (11 slots) and keeps one outgoing subscription per peer, port
-  and path. When several zones name the same URI, each registration deletes the one before, and
-  the other slots lapse into their fallback and register again in a loop (seen on the plant
-  with zones 1, 3 and 8). A path that starts with another stored path has the same effect: a
-  new `/z10` frees a stored `/z1` (three bytes equal), while a new `/z1` does not free a stored
-  `/z10` (the byte after the match is a NUL against `0`). Two paths of equal length that
-  differ never match. With the coordinator as owner, freedo therefore writes `/z<NN>` in `6040`
-  of owned zone N, with two digits (`/z01`, `/z08`, `/z10`): no such path is a prefix of
-  another. The URI stays about 43 characters, below the buffer of 0x35 bytes. freedo accepts
-  `z1` as well as `z01` in a GET, for a thermostat that still holds the previous zone
-  document, and the legacy `z/p` with no query stays an accepted request for a thermostat that
-  holds an older one. These are facts of static analysis of the thermostat firmware.
+  subscription with the same peer and port whose stored path is a prefix of the new path
+  (`memcmp` over the stored length, static analysis). The thermostat has one observe slot per
+  zone (11 slots). When several zones name the same URI, each registration deletes the one
+  before, and the other slots lapse into their fallback and register again in a loop (seen on
+  the plant with zones 1, 3 and 8). With the coordinator as owner, freedo writes `/z<N>` in
+  `6040` of owned zone N (`/z1`, `/z8`, `/z10`), `N` of at most 2 digits and with no leading
+  zero. With this form a registration of `/z10` frees the entry of `/z1`: zone N (1 to 9)
+  collides with the zones N0 to N9. Seen on a plant with zones 1 and 10: the two zones register
+  again in turn, each about 30 minutes after the other. A two-digit form (`/z01`) has no such
+  prefix, but on that plant the thermostat registered `/z08` and `/z10` and never `/z01`,
+  `/z02`, `/z03` and `/z05` (two runs, cause not known), so freedo does not serve it. A request
+  can use both forms, and the legacy `z/p` with no query stays an accepted request for a
+  thermostat that holds an older document.
 - A notification matches its subscription by token alone (`coap_sub_find_by_token`@0x2181c).
   `coap_sub_notify_dispatch`@0x21930 drops a notification whose Observe value equals the last
   one and accepts a lower one, so each notification of a registration needs a new value.
@@ -167,14 +166,14 @@ of that requester for another zone that still holds that token, and drops its qu
 notifications that are not on the air. The observer of the other zone stays lost until its
 zone registers again (`TestRegistrationUnderHeldTokenMarksOtherZoneLost`).
 
-A thermostat learns the new `6040` paths through its `d/config`. The ETag of that document
+A thermostat learns a changed `6040` path through its `d/config`. The ETag of that document
 hashes the `6040` endpoints of the zones that the thermostat serves (`measureETagInput`). When
-the form of the endpoints changes, as for the step from `/z1` to `/z01`, the rebuilt document has
-another ETag than the stored one, and freedo queues the re-read trigger (an empty `PUT d/config`)
-as for any moved ETag (`TestRestoreWithOtherETagQueuesRereadForOwnedZone`). The thermostat
-GETs `d/config` with its old ETag, gets `2.05`, and reloads its observe table. Its slots then
-register on the new paths. Without the trigger the same `2.05` follows its next hourly check. A
-read of the zone document alone does not move the slots. freedo adds no trigger for this change.
+an endpoint changes, the rebuilt document has another ETag than the stored one, and freedo
+queues the re-read trigger (an empty `PUT d/config`) as for any moved ETag
+(`TestRestoreWithOtherETagQueuesRereadForOwnedZone`). The thermostat GETs `d/config` with its
+old ETag, gets `2.05`, and reloads its observe table. Its slots then register on the new
+paths. Without the trigger the same `2.05` follows its next hourly check. A read of the zone
+document alone does not move the slots.
 
 Tag `2040` never appears in these frames.
 

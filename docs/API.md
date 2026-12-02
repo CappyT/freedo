@@ -668,9 +668,8 @@ With the daemon as owner:
   `0135`, and pushes it to every member as `PUT z/p?lid=N` on the zone plane once a minute,
   under the Max-Age of 1800 s the measure carries. The wall thermostat observes the measure of
   each owned zone and takes the demand from the observe notifications alone. The zone
-  document names `/z<NN>` as the measuring endpoint (tag `6040`) of an owned zone, `NN` in
-  decimal with two digits (`/z01`, `/z08`, `/z10`). The daemon also takes a GET of `z1` for a
-  thermostat that still holds the previous document. A zone that a device owns keeps
+  document names `/z<N>` as the measuring endpoint (tag `6040`) of an owned zone, `N` in
+  decimal without leading zeros (`/z1`, `/z8`, `/z10`). A zone that a device owns keeps
   `/z/p`. The thermostat keeps one outgoing observe subscription per peer, port and path.
   With one path for all owned zones, each registration would replace the one before, so one
   zone would keep its observer. With one path per zone the thermostat holds one registration

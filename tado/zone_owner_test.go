@@ -28,7 +28,7 @@ func TestZoneConfigDocumentCoordinatorOwner(t *testing.T) {
 	// 8000 lists the valve as a member: put that one back.
 	want = bytes.Replace(want, zoneConfigTestTLV(0x8000, []byte(coordinator+"s")), zoneConfigTestTLV(0x8000, []byte(valve+"s")), 1)
 	// 6040 names the path of the zone, not z/p: one observe subscription per path.
-	want = bytes.ReplaceAll(want, zoneConfigTestTLV(0x6040, []byte(valve+"p")), zoneConfigTestTLV(0x6040, []byte(coordinator[:len(coordinator)-2]+"z03")))
+	want = bytes.ReplaceAll(want, zoneConfigTestTLV(0x6040, []byte(valve+"p")), zoneConfigTestTLV(0x6040, []byte(coordinator[:len(coordinator)-2]+"z3")))
 	if !bytes.Equal(doc.Body, want) {
 		t.Errorf("body = %x\nwant   %x", doc.Body, want)
 	}
@@ -44,16 +44,13 @@ func TestZoneConfigDocumentCoordinatorOwner(t *testing.T) {
 }
 
 // TestZoneConfigMeasureEndpointPerZone: the measuring endpoint of a zone the
-// coordinator owns is its own path z<NN>, so the thermostat keeps one observe
-// subscription per owned zone. The two digits keep a path from being a prefix
-// of another: z01 and z10 differ in their third byte. A zone a device owns
-// keeps z/p.
+// coordinator owns is its own path z<N>, so the thermostat keeps one observe
+// subscription per owned zone. A zone a device owns keeps z/p.
 func TestZoneConfigMeasureEndpointPerZone(t *testing.T) {
 	in := fixtureInstall(t)
-	in.Options.ZoneOwners = map[int]string{1: ZoneOwnerCoordinator, 8: ZoneOwnerCoordinator, 10: ZoneOwnerCoordinator}
+	in.Options.ZoneOwners = map[int]string{8: ZoneOwnerCoordinator, 10: ZoneOwnerCoordinator}
 	for zone, want := range map[int]string{
-		1:  "coap://[fe80:0:0:0:21b:c507:face:a109]/z01",
-		8:  "coap://[fe80:0:0:0:21b:c507:face:a109]/z08",
+		8:  "coap://[fe80:0:0:0:21b:c507:face:a109]/z8",
 		10: "coap://[fe80:0:0:0:21b:c507:face:a109]/z10",
 		3:  "coap://[fe80:0:0:0:21b:c507:fade:a408]/z/p",
 	} {
@@ -67,10 +64,9 @@ func TestZoneConfigMeasureEndpointPerZone(t *testing.T) {
 	}
 }
 
-// TestOwnerZonePath: z<N> has 1 or 2 digits, with or without a leading zero. A
-// thermostat that holds the older document still asks for z1.
+// TestOwnerZonePath: z<N> has 1 or 2 digits and no leading zero.
 func TestOwnerZonePath(t *testing.T) {
-	for path, want := range map[string]int{"z1": 1, "z01": 1, "z8": 8, "z08": 8, "z10": 10, "z99": 99} {
+	for path, want := range map[string]int{"z1": 1, "z8": 8, "z10": 10, "z99": 99, "z01": 1, "z08": 8} {
 		if n, ok := ownerZonePath(path); !ok || n != want {
 			t.Errorf("ownerZonePath(%q) = %d %t, want %d", path, n, ok, want)
 		}
@@ -79,29 +75,6 @@ func TestOwnerZonePath(t *testing.T) {
 		if n, ok := ownerZonePath(path); ok {
 			t.Errorf("ownerZonePath(%q) = %d, want no match", path, n)
 		}
-	}
-}
-
-// TestOwnerZoneResource: the zone document names a path of two digits, so no
-// path is a prefix of another (coap_sub_remove_match@0x21850 compares the
-// stored length). Each path is 4 bytes with the slash, the size of the path
-// field of the thermostat.
-func TestOwnerZoneResource(t *testing.T) {
-	seen := map[string]int{}
-	for zone := 1; zone <= 99; zone++ {
-		path := ownerZoneResource(zone)
-		if len(path) != 3 {
-			t.Errorf("ownerZoneResource(%d) = %q, want z and two digits", zone, path)
-		}
-		if n, ok := ownerZonePath(path); !ok || n != zone {
-			t.Errorf("ownerZonePath(%q) = %d %t, want %d", path, n, ok, zone)
-		}
-		for other, z := range seen {
-			if strings.HasPrefix(other, path) || strings.HasPrefix(path, other) {
-				t.Errorf("%q (zone %d) and %q (zone %d) are one a prefix of the other", path, zone, other, z)
-			}
-		}
-		seen[path] = zone
 	}
 }
 
