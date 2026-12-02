@@ -146,6 +146,7 @@ func (e *EmuState) SetInstall(in *Install) (added, removed []string, err error) 
 	e.selfEUI = self
 
 	e.rebuildZones(oldZones, newZones)
+	e.dropStrayTimers()
 	e.pruneZoneObservers()
 	e.refreshLowBattery()
 	written := e.refreshConfigDocuments()
@@ -293,11 +294,6 @@ func (e *EmuState) rebuildZones(oldZones, newZones map[int]map[string]bool) {
 }
 
 func (e *EmuState) dropZoneState(zone int) {
-	for key, timer := range e.boostTimers {
-		if timer.id == zone {
-			delete(e.boostTimers, key)
-		}
-	}
 	delete(e.zoneRep, zone)
 	delete(e.zoneFallback, zone)
 	prefix := strconv.Itoa(zone) + "|"

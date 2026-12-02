@@ -198,6 +198,7 @@ func (e *EmuState) RestoreDesiredState(in DesiredState) error {
 		}
 		e.boostTimers[zoned] = e.restoredTimer(value)
 	}
+	e.dropStrayTimers()
 	live := e.moduleID
 	e.moduleID = moduleID
 	e.moduleSource = make(map[string]string, len(moduleID))
