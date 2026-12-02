@@ -1137,6 +1137,7 @@ func (d *daemon) handleFrame(fr []byte, paired bool) {
 	defer d.takeWindowReports(d.emu)
 	defer d.takeOverlayReports(d.emu)
 	defer d.logTimerRefusals(d.emu)
+	defer d.logErrReports(d.emu)
 	defer d.logFallbackEvents(d.emu)
 	defer d.logZoneStateReports(d.emu)
 	defer d.saveLearned(d.emu)
@@ -2737,6 +2738,14 @@ func (d *daemon) logZoneStateReports(e *tado.EmuState) {
 			note = " (member has not taken the device overlay, setpoint not taken)"
 		}
 		log.Printf("zone %d z/s from %s: %s%s", r.Zone, r.Device, tado.ZoneStateSummary(r.Body), note)
+	}
+}
+
+// logErrReports logs the payload of each PUT d/<serial>/err: the tags and the
+// hex of each value.
+func (d *daemon) logErrReports(e *tado.EmuState) {
+	for _, r := range e.TakeErrReports() {
+		log.Printf("%s PUT %s: %s", r.Device, r.Path, r.Body)
 	}
 }
 
