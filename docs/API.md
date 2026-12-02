@@ -696,9 +696,9 @@ With the daemon as owner:
   (`external` or `device`), `demandPct`, `pushedAt` and `observers`: one entry per observe
   registration, with `device`, `token` (hex), `seq` (the last Observe value sent),
   `notifiedAt`, `lost` and `lostSince`. `lost` is true after the requester reset a notification
-  under that token: it holds no subscription for it, and the daemon sends it no notification.
-  `lostSince` is the time of the reset (RFC 3339), `null` while `lost` is false. A new
-  registration clears both. The daemon stores the registrations and the lost mark, so after a
+  under that token, or registered another zone under it: it holds no subscription of this zone
+  for it, and the daemon sends it no notification. `lostSince` is the time of that event
+  (RFC 3339), `null` while `lost` is false. A new registration of the zone clears both. The daemon stores the registrations and the lost mark, so after a
   restart the first step notifies each observer that is not lost under its token with the next
   `seq`.
 - The daemon logs every zone-plane request a member addresses to it for an owned zone, with

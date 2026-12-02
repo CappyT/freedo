@@ -149,13 +149,23 @@ measure changes and at least every 10 minutes. A GET with no Observe option gets
 `2.05` with Max-Age 1800. A change of the owner sends the thermostat that is the heat source
 of the zone its re-read trigger (`TestZoneMeasureObserve`, `TestOwnerChangeRereadsHeatSource`).
 
-freedo keeps the MID, zone and token of the last 16 notifications that it sent to each
-requester, no older than 15 minutes. An empty RST (type RST, code 0.00) from that requester with
-one of these MIDs, while the observer of that zone still holds that token, marks the observer
-lost. A lost observer gets no notification, and its queued notifications that are not on the
-air are dropped. An RST for an older token, a MID that freedo did not send, or from another
-node changes nothing. A new registration clears the lost mark. The daemon log and the API show
-both changes (see [OPERATION.md](OPERATION.md#lost-zone-observations)).
+freedo keeps the MID, zone and token of the last 16 notifications that it queued to each
+requester, no older than 15 minutes. It records a notification when it queues it, so a
+notification that a newer one superseded in the queue also takes one of the 16 places. An
+empty RST (type RST, code 0.00) from that requester with one of these MIDs, while the observer
+of that zone still holds that token, marks the observer lost. A lost observer gets no
+notification, and its queued notifications that are not on the air are dropped. An RST for an
+older token, a MID that freedo did not queue, or from another node changes nothing. A new
+registration clears the lost mark. The daemon log and the API show both changes (see
+[OPERATION.md](OPERATION.md#lost-zone-observations)).
+
+The thermostat matches a notification by its token alone (`coap_sub_find_by_token`). Its
+tokens are one byte, and they start again at `01` after a reboot. A notification of zone A
+under a token that the thermostat now uses for zone B is taken as the measure of zone B, with
+no RST. So when a requester registers a zone under a token, freedo marks lost each observer
+of that requester for another zone that still holds that token, and drops its queued
+notifications that are not on the air. The observer of the other zone stays lost until its
+zone registers again (`TestRegistrationUnderHeldTokenMarksOtherZoneLost`).
 
 A thermostat learns the new `6040` paths through its `d/config`. The ETag of that document
 hashes the `6040` endpoints of the zones that the thermostat serves (`measureETagInput`). When

@@ -739,6 +739,11 @@ the lost token with an empty RST. The daemon reads that RST:
 - `warning: zone N: <label> reset a notification under tok=XX: it no longer observes the zone`.
   The observer is lost. The daemon sends it no notification and drops its queued notifications.
   `GET /api/zones` shows `lost: true` and `lostSince` for it.
+- `warning: zone N: <label> no longer observes the zone: its token XX now belongs to zone M`.
+  The device registered zone M under the token that its observer of zone N held. The thermostat
+  matches a notification by the token alone, and its tokens start again at `01` after a reboot:
+  a notification of zone N under that token would be taken as the measure of zone M. The
+  observer of zone N is lost, as after an RST, until zone N registers again.
 - `zone N: <label> observes the zone again after M min`. A new registration cleared the lost
   mark.
 - `warning: zone N: <label> has not observed the zone for 35 min: the boiler does not follow this
@@ -749,15 +754,17 @@ the lost token with an empty RST. The daemon reads that RST:
 - `warning: rebooting <label> to restore its zone observations`. The daemon queued a reboot of
   the wall thermostat, as `POST /api/nodes/{id}/reboot` does. A reboot is the repair known for a
   thermostat that registers nothing: it reloads its observe table. The daemon reboots one device
-  at most once in 2 hours, and keeps the count in memory, so a restart of the daemon resets it.
+  at most once in 2 hours. It stores the time of the reboot, so a restart of the daemon keeps
+  the 2 hours. It queues no reboot while the queue of the device still holds one.
 - `warning: <label> holds lost zone observations and is not rebooted: <reason>`. The daemon logs
   the reason once. It is one of: the device is not a wall thermostat, transmit is not allowed,
   automatic writes are off (`--no-auto-queue`), the device is offline, or the reboot cannot be
   queued (a thermostat of several zones needs its logical id: send one report, or use
   `POST /api/nodes/{id}/reboot` with `{"id": N}`).
 
-The daemon also logs the payload of each `PUT d/<serial>/err` of a device: `<label> PUT
-d/<serial>/err: 01a3=00000000 ...`, the tags and the hex of each value.
+The daemon also logs the payload of each `PUT d/<serial>/err` that a device addresses to the
+coordinator: `<label> PUT d/<serial>/err: 01a3=00000000 ...`, the tags and the hex of each
+value. A CoAP retransmission of the same message gives no second line.
 
 ## Listen before talk
 
