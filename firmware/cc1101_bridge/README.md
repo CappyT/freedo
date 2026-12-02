@@ -150,7 +150,8 @@ which drains a frame longer than the 64-byte FIFO. The firmware does not poll
 RXBYTES in a loop with nothing to read. A tick every 8 ms pumps the
 FIFO anyway and finds an overflow, which raises no interrupt. The FIFO overflows
 about 11 ms after the frame starts, so one lost GDO2 edge costs latency and not
-the frame.
+the frame. The read of a frame in flight can cost a weak frame one bit: see
+[Weak frames and the RX FIFO read](../../docs/PROTOCOL.md#weak-frames-and-the-rx-fifo-read).
 
 **Idle receive.** Between transactions the chip stays in RX, because MCSM1 has
 TXOFF_MODE=RX and RXOFF_MODE=RX. `CMD_RECV` and `CMD_AUTOACK` also end in RX,
@@ -270,8 +271,8 @@ A clear channel is followed by the first frame, sent with STX from RX. MCSM1
 CCA_MODE=3 (RSSI below the chip threshold and no packet in reception) is a second
 gate. When the chip does not leave RX, or a frame sits in the RX FIFO, the bridge
 sends nothing and the job ends with `1B` at once. The carrier sense point of the chip
-comes from the AGC registers: about -90 dBm by estimate, not measured at 50 kBaud.
-So this gate can be stricter than the threshold of the host.
+comes from the AGC registers (AGCCTRL2 0x47, AGCCTRL1 0x49): about -88 dBm by estimate,
+not measured at 50 kBaud. So this gate can be stricter than the threshold of the host.
 
 An anchored train starts at the same instant as without the listen. The listen
 starts 500 us before the start instant (`LBT_LEAD_US`: 250 us for the RSSI, 160 us

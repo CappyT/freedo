@@ -2813,3 +2813,76 @@ sources, FSCTRL0 0x34 -> 0x2f`, then `FSCTRL0 0x2f measured on 20 frames of 8 so
 readings came from the CMD_RECV and AUTOACK paths while the daemon transmitted. The cause is not
 known. The live measurement is therefore accepted only inside `TuneAccept`: from 0x34 that reading
 leaves the register where it is.
+
+### Weak frames and the RX FIFO read
+
+A frame that fills the RX FIFO to its threshold makes the firmware read the FIFO over SPI while the
+rest of the frame is on air. On a module on wires, that read damages the bits that the chip receives
+at that instant when the signal is weak. The FIFO holds 64 bytes, so a frame above 61 bytes needs at
+least one read while it arrives.
+
+Measurement of 2026-12-02, tree of release 0.12.0-beta.15, on the plant of the owner, in receive
+only, with the commercial coordinator on. The bridge is an ESP32 devkit with a CC1101 module on
+wires and SPI at 6 MHz. An Enhanced ACK of the coordinator proves that the coordinator received the
+Data frame of a device. Each such frame counts as intact or corrupted at the bridge, at the RSSI
+that the bridge reads:
+
+| RSSI of the frame | AGCCTRL2 0x43, AGCCTRL1 0x40 | AGCCTRL2 0x47, AGCCTRL1 0x49 |
+|---|---|---|
+| -66 dBm or more | 100 of 100 intact | 57 of 57 intact |
+| -67 to -69 dBm | 44 of 50 | 16 of 16 |
+| -70 to -71 dBm | 21 of 59 | 51 of 56 |
+| -72 to -73 dBm | 33 of 72 | 24 of 34 |
+| -74 to -75 dBm | 15 of 77 | 8 of 16 |
+| -76 to -77 dBm | 5 of 31 | 5 of 16 |
+| -78 dBm or less | 0 of 37 | 1 of 17 |
+
+The noise floor reads -102 dBm in the 135 kHz filter, so thermal noise is not the limit at -72 dBm.
+
+The corrupted copies show where the damage comes from:
+
+- A corrupted copy has one wrong bit in most cases. A repair finds the wrong bits: it flips one or
+  two bits, or a burst inside 12 bits, until the CCM MIC and the MAC FCS verify. It repairs 148 of
+  the 208 corrupted copies of the first column, and 97 of these have one wrong bit.
+- The wrong bits sit where the firmware reads the FIFO. With the threshold at 33 bytes (FIFOTHR
+  0x47), 58 of the 209 wrong bits of these copies are in frame byte 32 and 30 in bytes 64 and 65.
+  An even spread gives about 3 for each byte.
+- The peak follows the threshold. At 56 bytes (0x4D), 72 of 134 wrong bits are in byte 56. At 60
+  bytes (0x4E), 13 of 32 are in byte 60. At 4 bytes (0x40) the wrong bits spread over the frame.
+- The 29-byte Enhanced ACK of a device puts 32 bytes in the FIFO, under the threshold of 33, so no
+  read falls inside it: 29 of 502 arrive corrupted. With the threshold at 4 bytes, 21 of 96 do.
+- With IOCFG2 at 0x2F the chip gives no threshold edge. The peak at byte 32 goes away, and 3 of 12
+  long frames of the two strongest devices do not arrive, against none of 92.
+
+Four receiver settings leave the share of intact long frames where the Tado values have it (126 of
+369, from the 7 devices at -68 dBm or weaker): AGC freeze at the sync word (AGCCTRL0 0x95, 32%), no
+frequency offset compensation (FOCCFG 0x14, 31%), a data rate offset compensation of 3.125% (BSCFG
+0x6D, 28%) and the carrier sense gate (FOCCFG 0x36, 32%). A 203 kHz filter (MDMCFG4 0x8A) gives 8%.
+
+The register set of the host loads AGCCTRL2 0x47 for this reason: MAGN_TARGET 7 (42 dB) in place of
+the 3 (33 dB) of the Tado firmware. In captures of 12 minutes that alternate the two sets, the level
+at which half of the copies are intact moves from -72.4 dBm (90 frames) to -74.5 dBm (212 frames):
+2.1 dB, standard error 0.7. Against all four captures with the Tado values of that evening (426
+frames, -71.2 dBm) the gain is 3.3 dB, standard error 0.5. Of 230 Enhanced ACKs of the devices, 1
+arrives corrupted. The wrong bits that remain are at the same FIFO reads. Why a higher AGC target
+helps is not known.
+
+AGCCTRL1 0x49 goes with it. The carrier sense point of the chip follows MAGN_TARGET, 9 dB up by the
+datasheet, and MCSM1 CCA_MODE=3 uses that point as a gate before a transmission.
+CARRIER_SENSE_ABS_THR at -7 dB, its lowest step, takes 7 dB back. The point itself is not measured:
+the traffic of the plant has too few frames near it. Measured with both sets: at -96 dBm and below,
+the chip shows a
+clear channel in all but 2 of about 7900 samples, and it shows a carrier on the coordinator at
+-22 dBm.
+The RSSI reading does not move with MAGN_TARGET. The coordinator reads -22 dBm and the device with
+the most frames reads -72 dBm with both values, so the threshold of the listen before talk keeps
+its meaning.
+
+FIFOTHR stays 0x47. A threshold of 56 bytes moves the level by 0.0 dB (standard error 0.6, 292
+frames): half of the device frames are 75 to 88 bytes long and need one read in any case. It also
+leaves 1.3 ms between the threshold and the overflow of the FIFO, in place of 5 ms.
+
+Open points. The path of the disturbance is not measured: the SPI lines to the antenna, or the
+supply of the module. A device at -78 dBm or less still loses almost every long frame. The cure is
+in the firmware (a shorter or slower read, fewer reads inside a frame) or in the hardware (a board
+in place of wires).
