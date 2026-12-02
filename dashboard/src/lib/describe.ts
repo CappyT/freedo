@@ -46,7 +46,8 @@ export const alertKeys: Record<AlertKey, Key> = {
 	deviceWarning: 'alert.deviceWarning',
 	windowUndelivered: 'alert.windowUndelivered',
 	setInterfaceModule: 'alert.setInterfaceModule',
-	boilerFault: 'alert.boilerFault'
+	boilerFault: 'alert.boilerFault',
+	heatDemandLost: 'alert.heatDemandLost'
 };
 
 /** "Boiler fault: 10 (diagnostic code 77)". The codes are numbers of the boiler maker. */

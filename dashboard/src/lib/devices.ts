@@ -13,6 +13,8 @@ export interface DeviceRow {
 	firmware: string | null;
 	offline: boolean;
 	alerts: AlertKey[];
+	/** With heatDemandLost: the names of the rooms whose heat demand the thermostat no longer observes. */
+	lostRooms: string[];
 	/** The names the daemon gives to the faults, the valve warnings and the radio link warnings of the fault word. */
 	faults: string[];
 	warnings: string[];
@@ -40,6 +42,10 @@ export function buildDevices(nodes: NodeView[], health: Health | null, models: Z
 			alerts.push('setInterfaceModule');
 		}
 		if (health?.alerts?.some((a) => a.short === h.short && a.alerts.includes('boilerFault'))) alerts.push('boilerFault');
+		// The daemon raises it while a wall thermostat no longer observes the heat demand of some rooms.
+		const lost = health?.alerts?.find((a) => a.short === h.short && a.alerts.includes('heatDemandLost'));
+		if (lost) alerts.push('heatDemandLost');
+		const lostRooms = (lost?.zones ?? []).map((n) => models.find((m) => m.zone.number === n)?.zone.name ?? String(n));
 		return {
 			short: h.short,
 			label: h.label || h.device,
@@ -52,6 +58,7 @@ export function buildDevices(nodes: NodeView[], health: Health | null, models: Z
 			firmware: firmwareOf(node),
 			offline: h.offline,
 			alerts,
+			lostRooms,
 			faults,
 			warnings: [...(h.deviceWarnings ?? []), ...(h.commsWarnings ?? [])],
 			childLock: node?.ChildLock ?? null,

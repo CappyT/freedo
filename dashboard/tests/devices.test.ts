@@ -50,6 +50,22 @@ describe('device rows', () => {
 		expect(rows[1]!.alerts).toEqual([]);
 	});
 
+	it('mark a wall thermostat that lost the heat demand of rooms, and name them', () => {
+		const health = {
+			devices: [device({ short: '0301', kind: 'thermostat' }), device({ short: '0302', kind: 'thermostat' })],
+			alerts: [{ device: 'RU1', short: '0301', label: 'Hall', alerts: ['lowBattery', 'heatDemandLost'], zones: [2, 7] }]
+		} as unknown as Health;
+		const models = buildZones([zone()], [demand()], [], null, false);
+		const rows = buildDevices([], health, models);
+		expect(rows[0]).toMatchObject({ alerts: ['heatDemandLost'], lostRooms: ['Bath', '7'] });
+		expect(rows[1]).toMatchObject({ alerts: [], lostRooms: [] });
+	});
+
+	it('clear the lost heat demand with the entry', () => {
+		const health = { devices: [device({ short: '0301', kind: 'thermostat' })], alerts: [] } as unknown as Health;
+		expect(buildDevices([], health, [])[0]!.alerts).toEqual([]);
+	});
+
 	it('let a wall thermostat of a zone identify itself', () => {
 		const models = buildZones([zone()], [demand()], [], null, false);
 		const rows = buildDevices([], { devices: [device({ kind: 'thermostat', batteryMV: 0 })] } as unknown as Health, models);

@@ -35,6 +35,8 @@ export const fr: Record<Key, string> = {
 	'alert.setInterfaceModule': 'Pas d’ID de module d’interface : le thermostat mural ne pilote pas la chaudière',
 	'alert.boilerFault': 'Défaut chaudière',
 	'alert.boilerFault.diagnostic': 'code de diagnostic {code}',
+	'alert.heatDemandLost': 'Demande de chauffe perdue',
+	'alert.heatDemandLost.rooms': 'Demande de chauffe perdue : {rooms}',
 
 	'condition.notMounted': 'Non montée sur un radiateur',
 	'condition.calibrationNoPinContact': 'Le calibrage ne trouve pas la tige de la vanne',

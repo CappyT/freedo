@@ -35,6 +35,8 @@ export const de: Record<Key, string> = {
 	'alert.setInterfaceModule': 'Keine Schnittstellenmodul-ID: Das Wandthermostat steuert den Kessel nicht',
 	'alert.boilerFault': 'Kesselfehler',
 	'alert.boilerFault.diagnostic': 'Diagnosecode {code}',
+	'alert.heatDemandLost': 'Wärmeanforderung verloren',
+	'alert.heatDemandLost.rooms': 'Wärmeanforderung verloren: {rooms}',
 
 	'condition.notMounted': 'Nicht an einem Heizkörper montiert',
 	'condition.calibrationNoPinContact': 'Kalibrierung findet keinen Ventilstift',

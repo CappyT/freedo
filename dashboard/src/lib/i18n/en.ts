@@ -35,6 +35,8 @@ export const en = {
 	'alert.setInterfaceModule': 'No interface module id: the wall thermostat does not drive the boiler',
 	'alert.boilerFault': 'Boiler fault',
 	'alert.boilerFault.diagnostic': 'diagnostic code {code}',
+	'alert.heatDemandLost': 'Heat demand lost',
+	'alert.heatDemandLost.rooms': 'Heat demand lost: {rooms}',
 
 	'condition.notMounted': 'Not mounted on a radiator',
 	'condition.calibrationNoPinContact': 'Calibration found no valve pin',

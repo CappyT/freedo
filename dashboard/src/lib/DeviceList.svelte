@@ -23,7 +23,7 @@
 	import InterfaceModule from './InterfaceModule.svelte';
 	import Icon, { type IconName } from './Icon.svelte';
 	import { api } from './session.ts';
-	import { zoneName } from './zones.ts';
+	import { zoneName, type AlertKey } from './zones.ts';
 
 	interface Props {
 		devices: DeviceRow[];
@@ -39,6 +39,14 @@
 
 	const kindIcon = (kind: string): IconName => (kind === 'thermostat' || kind === 'sensor' ? 'thermostat' : kind === 'valve' ? 'valve' : 'devices');
 
+	/** The text of an alert. The lost heat demand names its rooms. */
+	function alertText(device: DeviceRow, alert: AlertKey): string {
+		if (alert === 'heatDemandLost' && device.lostRooms.length > 0) {
+			return t('alert.heatDemandLost.rooms', { rooms: device.lostRooms.join(', ') });
+		}
+		return t(alertKeys[alert]);
+	}
+
 	type Tone = 'idle' | 'offline' | 'warning' | 'fault';
 
 	/** The one state a closed row shows: offline first, then a fault, then a warning. */
@@ -46,7 +54,7 @@
 		if (device.offline) return { tone: 'offline', text: t('devices.offline') };
 		if (device.faults.length > 0) return { tone: 'fault', text: conditionText(device.faults[0]!) };
 		const alert = device.alerts.find((a) => a !== 'deviceOffline');
-		if (alert) return { tone: alert === 'deviceFault' ? 'fault' : 'warning', text: t(alertKeys[alert]) };
+		if (alert) return { tone: alert === 'deviceFault' ? 'fault' : 'warning', text: alertText(device, alert) };
 		if (device.warnings.length > 0) return { tone: 'warning', text: conditionText(device.warnings[0]!) };
 		const others = device.zones.filter((z) => z.number !== room);
 		if (room !== undefined && others.length > 0) {
@@ -61,7 +69,7 @@
 			...device.faults.map((f) => ({ tone: 'fault' as Tone, text: conditionText(f) })),
 			...device.warnings.map((w) => ({ tone: 'warning' as Tone, text: conditionText(w) })),
 			// The status line names an unreachable device already.
-			...device.alerts.filter((a) => a !== 'deviceOffline').map((a) => ({ tone: 'warning' as Tone, text: t(alertKeys[a]) }))
+			...device.alerts.filter((a) => a !== 'deviceOffline').map((a) => ({ tone: 'warning' as Tone, text: alertText(device, a) }))
 		];
 		const shown = status(device).text;
 		return all.filter((issue, i) => issue.text !== shown && all.findIndex((other) => other.text === issue.text) === i);

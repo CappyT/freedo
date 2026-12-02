@@ -62,6 +62,8 @@ export interface HealthAlert {
 	short: string;
 	label: string;
 	alerts: string[];
+	/** With heatDemandLost: the numbers of the rooms whose heat demand the thermostat no longer observes. */
+	zones?: number[];
 	/** With boilerFault: the OEM fault codes of the boiler. Empty for a fault with no code. */
 	faultCodes?: number[];
 	/** With boilerFault: the OEM diagnostic code, null when the report holds none. */
