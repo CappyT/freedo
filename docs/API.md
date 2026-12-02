@@ -1351,6 +1351,15 @@ the fault state:
   that carries a demand above 0. The thermostat sends that report on a change, so a demand that
   holds across the restart arms the rule only at the next change. The daemon then misses a frozen
   boiler (no false alarm). See [Boiler data not updated](OPERATION.md#boiler-data-not-updated).
+- `ReportAt` is the time of the last `hvac/mon` report, with a new value or not, as an RFC 3339
+  time in UTC to the second. It is `null` before the first report. The daemon stores it with the
+  boiler values: a start that restores those values restores the time of their report too.
+- `CircuitDemandAt` is the time of the last report that carried the circuit demand (`4080`), in
+  the same form. It is `null` before the first one, and after a restart: the daemon does not store
+  the demand. Both times also come from the frames that a dry-run daemon hears. With two heat
+  sources, `GET /api/boiler` gives each time from the node that gives the value: `ReportAt` from
+  the node in `SourceShort`, `CircuitDemandAt` from the node of `CircuitDemandPct`. `Boiler` of
+  a circuit gives the times of its own heat source.
 
 A value that the boiler declares unsupported (tag `0481`) is `null` and listed in `Unsupported`.
 

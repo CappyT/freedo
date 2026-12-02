@@ -271,6 +271,9 @@ type NodeState struct {
 	// does not survive a restart.
 	hvacMonAt     time.Time
 	hvacChangedAt time.Time
+	// circuitDemandAt is when the last report carrying 4080 arrived, zero before
+	// one. It does not survive a restart, and neither does the demand.
+	circuitDemandAt time.Time
 	// tempAt is when the last report carrying 012d arrived, zero before one.
 	tempAt time.Time
 
@@ -2208,6 +2211,10 @@ func (e *EmuState) cacheTLVs(ns *NodeState, tlvs []TLV, uri string, class FrameC
 			e.noteBattery(ns, rawInt(t.Val))
 		case "012d":
 			ns.tempAt = e.cfg.Now()
+		case "4080":
+			if len(t.Val) > 0 {
+				ns.circuitDemandAt = e.cfg.Now()
+			}
 		}
 		info, ok := tagFor(t.Tag, res)
 		if !ok {
