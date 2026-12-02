@@ -97,6 +97,30 @@ type downlinkKindsRadio interface {
 	DownlinkKinds() map[string]radio.KindCount
 }
 
+// linkCountsRadio reports the CSL jobs of a live radio by destination device.
+type linkCountsRadio interface {
+	LinkCounts() map[string]radio.LinkCount
+}
+
+const (
+	// weakLinkMinTx is the fewest transmissions in the window that rate a link:
+	// under it, a few lost frames would flag a device that seldom gets a downlink.
+	weakLinkMinTx = 20
+	// weakLinkAckedPct is the share of acknowledged transmissions, in percent,
+	// under which a link is weak.
+	weakLinkAckedPct = 80
+)
+
+// linkView is the link object of one device in health.
+func linkView(c radio.LinkCount) map[string]any {
+	return map[string]any{
+		"windowSec": int(radio.LinkWindow / time.Second),
+		"tx":        c.Tx,
+		"txAcked":   c.Acked,
+		"weak":      c.Tx >= weakLinkMinTx && c.Acked*100 < c.Tx*weakLinkAckedPct,
+	}
+}
+
 // bridgeSettings is what the daemon sets in the bridge and the radio at the start.
 type bridgeSettings struct {
 	lbt cc1101.LBT
@@ -2633,6 +2657,10 @@ func (d *daemon) deviceHealth(e *tado.EmuState) ([]map[string]any, []map[string]
 	stalled := d.noteUnknownModules(e)
 	lostDemands := d.lostDemands(e, inst, now)
 	heat, _ := inst.BoilerTarget()
+	var links map[string]radio.LinkCount
+	if lr, ok := d.radio.(linkCountsRadio); ok {
+		links = lr.LinkCounts()
+	}
 	devices := make([]map[string]any, 0, len(inst.Devices))
 	alerts := []map[string]any{}
 	for i := range inst.Devices {
@@ -2652,6 +2680,7 @@ func (d *daemon) deviceHealth(e *tado.EmuState) ([]map[string]any, []map[string]
 			"deviceWarnings": vv.DeviceWarnings, "commsWarnings": vv.CommsWarnings,
 			"offline": vv.Offline, "lastSeen": lastSeen,
 			"fallbackMode": vv.FallbackMode,
+			"link":         linkView(links[dev.Short()]),
 		})
 		var raised []string
 		if vv.LowBattery {

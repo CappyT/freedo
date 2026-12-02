@@ -125,6 +125,7 @@ type Live struct {
 	lifecycleErr    atomic.Value
 	closeErr        error
 	kindCounters
+	linkCounters
 	// airtimeLimit is the airtime limit option: it never changes after the start.
 	airtimeLimit bool
 	// airtime is the last reading of the firmware budget. The loop goroutine
@@ -952,6 +953,7 @@ func (r *Live) drainCSL() (bool, error) {
 		r.noteUnbookedTrain(pending.action.Bytes, completion.Result)
 	}
 	r.countJob(pending.action, completion.Result)
+	r.countLink(pending.action.Bytes, completion.Result, r.now())
 	logCSLTx(pending.action, pending.bootstrap, completion.Result, completion.Err)
 	if pending.group != 0 {
 		group := r.cslGroups[pending.group]
@@ -1294,6 +1296,7 @@ func (r *Live) sendActions(actions []tado.Action) (ImmediateResult, error) {
 				r.noteUnbookedTrain(action.Bytes, cslResult)
 			}
 			r.countJob(action, cslResult)
+			r.countLink(action.Bytes, cslResult, r.now())
 			logCSLTx(action, bootstrap, cslResult, err)
 			if err != nil {
 				return result, err

@@ -945,6 +945,8 @@ for each valid frame that comes back in the follow window of a job that waits fo
   queued downlink, `-` for a job that is no queued downlink. The error "invalid Enhanced ACK" means that
   the bridge received a frame with bit errors in the ACK window. The frame can come from another
   node, so it does not prove that the device had the frame. The downlink is retried.
+  `GET /api/health` counts the lines with `sent` above 0 for each device in `link`, and sets
+  `weak` when less than 80 % of at least 20 transmissions of the last hour had `ack=true`.
 - `csl follow` has `node`, `request` (the URI of the job), `response` (the URI of the answer), `code`,
   `mid` (the MID of the answer), `mid-match` and `token-match` (the answer carries the MID and the
   token of the request; compare `mid` with the `mid` of the `csl tx` line),

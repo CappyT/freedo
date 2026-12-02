@@ -847,6 +847,15 @@ at least one alarm. `/api/nodes` shows the same data as `LowBattery`, `Fault`, `
   neighbour) and `noConfigAnswer` (`0x80`, no answer to the `d/config` GET for 90 minutes, or
   since start). They do not set `fault` and do not appear in `alerts`. A boiler problem
   never appears here: see `DataStale` of `GET /api/boiler`.
+- `link` of each device counts the CSL downlink to it in the last hour, in memory only:
+  `{"windowSec": 3600, "tx": 42, "txAcked": 31, "weak": true}`. `tx` is the jobs that sent at
+  least one frame, one for each `csl tx` line (one for each frame of a fragmented datagram), and
+  `txAcked` the ones with a valid Enhanced ACK (`ack=true`). A job that sent no frame and a
+  broadcast do not count. `weak` is `true` from 20 transmissions with less than 80 % of them
+  acknowledged. It does not set `fault` and does not appear in `alerts`. The counts are in
+  buckets of one minute, so a transmission leaves them 59 to 60 minutes later. A restart
+  clears them, and so does a clock that steps back. The object is always there: a device with no transmission, and every device on a
+  radio that does not count (mock, replay), has `tx` 0 and `weak` `false`.
 - `alerts` lists the heat source thermostat with `boilerFault` while its last `hvac/codes`
   report holds a fault entry, with or without an OEM code. That entry also carries
   `faultCodes` (the OEM fault codes, empty for a fault without a code) and `diagnosticCode`
