@@ -70,8 +70,11 @@ var tadoRegs = []struct{ addr, val byte }{
 	{MCSM0, 0x08},   // manual calibration only, no autocal on RX entry (Tado firmware value)
 	{FOCCFG, 0x16},
 	{BSCFG, 0x6C},
-	{AGCCTRL2, 0x43},
-	{AGCCTRL1, 0x40},
+	// The Tado firmware loads 0x43 and 0x40. MAGN_TARGET 7 keeps weak frames intact
+	// through the SPI reads of the RX FIFO that the bridge does while a frame arrives.
+	// The carrier sense point follows MAGN_TARGET, so CARRIER_SENSE_ABS_THR takes 7 dB back.
+	{AGCCTRL2, 0x47},
+	{AGCCTRL1, 0x49},
 	{AGCCTRL0, 0x91},
 	{FREND1, 0x56},
 	{FREND0, 0x10},
