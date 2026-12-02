@@ -739,6 +739,7 @@ type EmuState struct {
 	timerRereadAt map[string]time.Time
 	timerRefusals []TimerRefusal
 	errReports    []ErrReport
+	errReportSeen map[string]errReportMark
 	// fwLock holds the devices a firmware upload owns, fwReply the terminal
 	// answer of each device's last d/fw exchange, and fwPut and fwGet the last
 	// fw/state each device PUT on its own or answered to our GET. fwSeq orders
@@ -1068,6 +1069,7 @@ func (e *EmuState) onData(class FrameClass, raw []byte) []Action {
 		e.cacheBody(ns, srcEUI, m, nil, class, srcLbl, dstLbl, f.Hex())
 	}
 
+	e.noteErrReport(srcEUI, msg, f)
 	if dup, ok := e.answerDuplicate(srcEUI, msg, srcLbl, false); ok {
 		e.acceptedInboundIPv6 = append(e.acceptedInboundIPv6[:0], srcEUI...)
 		actions = append(actions, dup...)
@@ -2140,7 +2142,6 @@ func (e *EmuState) cacheBody(ns *NodeState, srcEUI []byte, m *CoAPMessage, fallb
 		e.cacheTLVs(ns, fallback, "", class, srcLbl, dstLbl, hexFrame)
 		return
 	}
-	e.noteErrReport(srcEUI, m)
 	num, more, szx, present, err := responseBlock2(m)
 	if err != nil {
 		// A malformed Block2 names no block, so the payload is no document.
