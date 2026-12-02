@@ -42,24 +42,23 @@ func (o Options) ZoneOwner(zone int) string {
 func (o Options) CoordinatorOwns(zone int) bool { return o.ZoneOwner(zone) == ZoneOwnerCoordinator }
 
 // ownerZoneResource is the path of the measure of an owned zone on the
-// coordinator: z<N>, N in decimal without leading zeros. The wall thermostat
-// keeps one outgoing observe subscription per peer, port and path
-// (coap_sub_add@0x218ac, coap_sub_remove_match@0x21850), so each owned zone
-// needs a path of its own. The path field holds 4 bytes with the slash
-// (coap_sub_add), so N has at most 2 digits.
-func ownerZoneResource(zone int) string { return "z" + strconv.Itoa(zone) }
+// coordinator: z<NN>, N in decimal with two digits. The wall thermostat keeps
+// one outgoing observe subscription per peer, port and path, and
+// coap_sub_remove_match@0x21850 frees an entry when the new path starts with
+// the stored one (memcmp over the stored length). So each owned zone needs a
+// path of its own that is not a prefix of another: z1 would free z10. The path
+// field holds 4 bytes with the slash (coap_sub_add@0x218ac), so zNN fits.
+func ownerZoneResource(zone int) string { return fmt.Sprintf("z%02d", zone) }
 
-// ownerZonePath returns N of a path z<N>: 1 or 2 digits and no leading zero.
-// The path "z" and the resources "z/p" or "z/s" are not owner zone paths.
+// ownerZonePath returns N of a path z<N>: 1 or 2 digits, with or without a
+// leading zero. A thermostat that holds the older zone document still reads
+// z1. The path "z" and the resources "z/p" or "z/s" are not owner zone paths.
 func ownerZonePath(path string) (int, bool) {
-	digits, ok := strings.CutPrefix(path, "z")
-	if !ok || len(digits) == 0 || len(digits) > 2 || (len(digits) == 2 && digits[0] == '0') {
+	num, ok := strings.CutPrefix(path, "z")
+	if !ok || len(num) == 0 || len(num) > 2 || !isAllDigits(num) {
 		return 0, false
 	}
-	if !isAllDigits(digits) {
-		return 0, false
-	}
-	n, _ := strconv.Atoi(digits)
+	n, _ := strconv.Atoi(num)
 	return n, true
 }
 

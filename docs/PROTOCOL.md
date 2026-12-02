@@ -77,13 +77,20 @@ owner. It never consumes a member's `h/<home>/z/N/act`. The observe works this w
   option, so an inner `/` stays inside that option.
 - `coap_sub_add`@0x218ac stores the path in a field of 5 bytes, so the path with its slash has
   at most 4 characters. It calls `coap_sub_remove_match`@0x21850, which frees every
-  subscription with the same peer, port and path. The thermostat has one observe slot per zone
-  (11 slots) and keeps one outgoing subscription per peer, port and path. When several zones
-  name the same URI, each registration deletes the one before, and the other slots lapse into
-  their fallback and register again in a loop (seen on the plant with zones 1, 3 and 8). With
-  the coordinator as owner, freedo writes `/z<N>` in `6040` of owned zone N (`/z1`, `/z8`,
-  `/z10`), `N` of at most 2 digits, and the legacy `z/p` with no query stays an accepted
-  request for a thermostat that holds an older document.
+  subscription with the same peer and port whose stored path is a prefix of the new path: for
+  each entry it takes `n = strlen(stored)` and compares `memcmp(stored, new, n)`. The thermostat
+  has one observe slot per zone (11 slots) and keeps one outgoing subscription per peer, port
+  and path. When several zones name the same URI, each registration deletes the one before, and
+  the other slots lapse into their fallback and register again in a loop (seen on the plant
+  with zones 1, 3 and 8). A path that starts with another stored path has the same effect: a
+  new `/z10` frees a stored `/z1` (three bytes equal), while a new `/z1` does not free a stored
+  `/z10` (the byte after the match is a NUL against `0`). Two paths of equal length that
+  differ never match. With the coordinator as owner, freedo therefore writes `/z<NN>` in `6040`
+  of owned zone N, with two digits (`/z01`, `/z08`, `/z10`): no such path is a prefix of
+  another. The URI stays about 43 characters, below the buffer of 0x35 bytes. freedo accepts
+  `z1` as well as `z01` in a GET, for a thermostat that still holds the previous zone
+  document, and the legacy `z/p` with no query stays an accepted request for a thermostat that
+  holds an older one. These are facts of static analysis of the thermostat firmware.
 - A notification matches its subscription by token alone (`coap_sub_find_by_token`@0x2181c).
   `coap_sub_notify_dispatch`@0x21930 drops a notification whose Observe value equals the last
   one and accepts a lower one, so each notification of a registration needs a new value.
