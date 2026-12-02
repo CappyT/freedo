@@ -126,6 +126,10 @@ async def settle(hass, freezer, **elapsed):
             "Boiler fault: codes 291 (diagnostic code 77).",
         ),
         (("boiler_fault", None, None, ["diagnostic 77"]), "Boiler fault (diagnostic code 77)."),
+        (
+            ("heat_demand_lost", "Hall", "Hall thermostat (RU0000000001)", ["Living", "Bedroom"]),
+            "Heat demand lost: Hall thermostat (RU0000000001) in Hall (Living, Bedroom).",
+        ),
     ],
 )
 async def test_each_alert_sends_one_notification(hass, freezer, event, message):
