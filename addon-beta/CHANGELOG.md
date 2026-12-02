@@ -442,3 +442,17 @@ pre-release has its notes here.
 - Bridge firmware (optional, still `v2.11`): with `radio_diagnostics` on, the log names the sender
   and the receiver of each bad radio frame. A bridge with the beta.12 firmware gives the short
   record, as before.
+
+## 0.12.0-beta.14
+
+- Heating: a wall thermostat could stop following the rooms that freedo owns, with no warning, so
+  the boiler ignored those rooms. The thermostat firmware drops its subscription of room 1 when it
+  registers room 10 (and of room 2 with rooms 20 to 29, and so on). freedo now serves each room on a
+  two-digit path (`z01` to `z99`) and asks the thermostat once to read its configuration again.
+- Heating: freedo now takes the reset that a thermostat sends for a subscription it no longer
+  holds. The log names the room, and `observers[]` of `GET /api/zones` shows `lost`.
+- Heating: new alert `heatDemandLost` ("Heat demand lost") on the thermostat in the dashboard, in
+  `GET /api/health` and as an event type in Home Assistant, when the thermostat does not subscribe
+  again within 35 minutes. freedo then restarts the thermostat by itself, at most once every 2
+  hours. With transmit off it only alerts.
+- Log: the content of a device error report (`PUT d/<serial>/err`).
