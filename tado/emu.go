@@ -711,8 +711,13 @@ type EmuState struct {
 	// zoneObservers holds the observe registrations of the z/p of each owned
 	// zone, keyed by the wire EUI hex of the requester.
 	zoneObservers map[int]map[string]*zoneObserver
-	circuitRep    map[int]*demandReport
-	obsRoles      map[string][]NodeTableRec
+	// sentNotifies keeps the recent notifications of each requester, by wire
+	// EUI hex, to match an RST to its zone and token. observerEvents holds
+	// the lost and found changes that the daemon has not taken.
+	sentNotifies   map[string][]sentNotify
+	observerEvents []ObserverEvent
+	circuitRep     map[int]*demandReport
+	obsRoles       map[string][]NodeTableRec
 	// zoneFallback holds the last 6460 of each zone and fallbackEvents the
 	// fallback changes the daemon has not taken yet. See fallback.go.
 	zoneFallback   map[int]*fallbackState
@@ -1150,6 +1155,7 @@ func (e *EmuState) handleCoAP(f *Frame, m *CoAPMessage, class FrameClass, srcLbl
 		return e.answerPing(f, m, class, srcLbl, dstLbl)
 	}
 	if m.Type != "CON" || !isRequestCode(m.Code) {
+		e.noteNotificationReset(f.SrcEUI(), m)
 		e.confirmByMID(f.SrcEUI(), m) // a NON 2.xx response to a queued GET, if any
 		return nil, false             // NON telemetry: MAC ACK only, by design
 	}
@@ -2488,9 +2494,14 @@ func zoneHopRoute(origin string, m *CoAPMessage) string {
 		return origin + "|" + m.Code + "|" + m.URI()
 	}
 	if _, observe := m.Option(6); observe && m.Type == "NON" && isResponseCode(m.Code) && len(m.Token) > 0 {
-		return origin + "|notify|" + hex.EncodeToString(m.Token)
+		return notifyRoute(origin, m.Token)
 	}
 	return ""
+}
+
+// notifyRoute is the route of the notifications that origin sends under token.
+func notifyRoute(origin string, token []byte) string {
+	return origin + "|notify|" + hex.EncodeToString(token)
 }
 
 // trimZoneHops drops the oldest waiting zone datagram that is not an ACK while

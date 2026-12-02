@@ -149,6 +149,13 @@ func (d *daemon) tickZoneOwners(e *tado.EmuState) {
 		}
 		log.Printf("zone %d: %s answered a zone measure again after %d in a row with no answer", s.Zone, s.Device, s.Rounds)
 	}
+	for _, ev := range e.TakeObserverEvents() {
+		if ev.Lost {
+			log.Printf("warning: zone %d: %s reset a notification under tok=%s: it no longer observes the zone", ev.Zone, ev.Device, ev.Token)
+			continue
+		}
+		log.Printf("zone %d: %s observes the zone again after %d min", ev.Zone, ev.Device, int(ev.After/time.Minute))
+	}
 	for _, r := range e.TakeOwnerRequests() {
 		body := ""
 		if r.Body != "" {
@@ -312,9 +319,14 @@ func (d *daemon) zoneOwnerView(e *tado.EmuState, inst *tado.Install, zone int) m
 	}
 	observers := []map[string]any{}
 	for _, o := range e.ZoneObservers(zone) {
+		var lostSince any
+		if o.Lost {
+			lostSince = o.LostSince.UTC().Format(time.RFC3339)
+		}
 		observers = append(observers, map[string]any{
 			"device": o.Device, "token": o.Token, "seq": o.Seq,
 			"notifiedAt": o.NotifiedAt.UTC().Format(time.RFC3339),
+			"lost":       o.Lost, "lostSince": lostSince,
 		})
 	}
 	out["observers"] = observers
@@ -324,12 +336,14 @@ func (d *daemon) zoneOwnerView(e *tado.EmuState, inst *tado.Install, zone int) m
 // storedZoneObserver is the JSON of one observe registration in meta
 // zone_observers. The measure last sent is not stored: the restored
 // registration notifies at the first step, as after a change of the measure.
+// LostMs is the lost mark, absent while the observer is not lost.
 type storedZoneObserver struct {
 	Zone       int    `json:"zone"`
 	Target     string `json:"target"` // wire EUI hex of the requester
 	Token      string `json:"token"`  // hex
 	Seq        uint32 `json:"seq"`
 	NotifiedMs int64  `json:"notifiedMs"`
+	LostMs     int64  `json:"lostMs,omitempty"`
 }
 
 // zoneObserverRows lists the observe registrations of every heating zone, in
@@ -345,9 +359,13 @@ func zoneObserverRows(e *tado.EmuState, inst *tado.Install) []storedZoneObserver
 	slices.Sort(zones)
 	for _, zone := range zones {
 		for _, o := range e.ZoneObservers(zone) {
-			out = append(out, storedZoneObserver{
+			row := storedZoneObserver{
 				Zone: zone, Target: o.Target, Token: o.Token, Seq: o.Seq, NotifiedMs: o.NotifiedAt.UnixMilli(),
-			})
+			}
+			if o.Lost {
+				row.LostMs = o.LostSince.UnixMilli()
+			}
+			out = append(out, row)
 		}
 	}
 	return out
@@ -390,7 +408,11 @@ func (d *daemon) restoreZoneObservers(e *tado.EmuState) error {
 			log.Printf("zone %d owner: stored observer %s tok=%s is not hex, dropped", s.Zone, s.Target, s.Token)
 			continue
 		}
-		if e.RestoreZoneObserver(s.Zone, requester, token, s.Seq, time.UnixMilli(s.NotifiedMs).UTC()) {
+		var lostAt time.Time
+		if s.LostMs != 0 {
+			lostAt = time.UnixMilli(s.LostMs).UTC()
+		}
+		if e.RestoreZoneObserver(s.Zone, requester, token, s.Seq, time.UnixMilli(s.NotifiedMs).UTC(), lostAt) {
 			log.Printf("zone %d owner: %s observes the measure tok=%s obs=%d, restored", s.Zone, tado.ShortFromWire(requester), s.Token, s.Seq)
 		}
 	}

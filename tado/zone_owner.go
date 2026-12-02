@@ -265,6 +265,9 @@ type zoneObserver struct {
 	seq       uint32    // the Observe value last sent
 	body      []byte    // the measure last sent
 	at        time.Time // when it was sent
+	// lostAt is when the requester reset a notification under token: it holds
+	// no subscription for that token. Zero while the observer is not lost.
+	lostAt time.Time
 }
 
 // ZoneObserver is an observe registration of the measure of an owned zone,
@@ -276,13 +279,105 @@ type ZoneObserver struct {
 	Token      string // hex
 	Seq        uint32
 	NotifiedAt time.Time
+	// Lost says that the requester reset a notification under Token, since
+	// LostSince. A new registration clears it.
+	Lost      bool
+	LostSince time.Time
 }
 
 func (s *zoneObserver) view(zone int) ZoneObserver {
 	return ZoneObserver{
 		Zone: zone, Device: ShortFromWire(s.requester), Target: hexEUI(s.requester),
 		Token: hex.EncodeToString(s.token), Seq: s.seq, NotifiedAt: s.at,
+		Lost: !s.lostAt.IsZero(), LostSince: s.lostAt,
 	}
+}
+
+const (
+	// notifyKeep and notifyAge bound the notifications remembered for each
+	// requester: the last 16, and no older than 15 minutes.
+	notifyKeep = 16
+	notifyAge  = 15 * time.Minute
+)
+
+// sentNotify is one notification sent to a requester, to match the RST that
+// answers it.
+type sentNotify struct {
+	mid   uint16
+	zone  int
+	token []byte
+	at    time.Time
+}
+
+// ObserverEvent tells the daemon that an observer was lost, or observes again.
+type ObserverEvent struct {
+	Zone   int
+	Device string // label of the requester
+	Token  string // hex; the token that was reset, or the new one
+	// Lost is true when the observer was marked lost. Otherwise it registered
+	// again, After a time lost.
+	Lost  bool
+	After time.Duration
+}
+
+// TakeObserverEvents returns the events recorded since the last call.
+func (e *EmuState) TakeObserverEvents() []ObserverEvent {
+	out := e.observerEvents
+	e.observerEvents = nil
+	return out
+}
+
+func (e *EmuState) noteNotifySent(requester []byte, mid uint16, zone int, token []byte) {
+	if e.sentNotifies == nil {
+		e.sentNotifies = map[string][]sentNotify{}
+	}
+	key := hexEUI(requester)
+	list := append(e.sentNotifies[key], sentNotify{mid: mid, zone: zone, token: slices.Clone(token), at: e.cfg.Now()})
+	e.sentNotifies[key] = list[max(len(list)-notifyKeep, 0):]
+}
+
+// noteNotificationReset takes an empty RST from src. The thermostat answers a
+// notification under a token it does not hold with an empty RST of the same
+// MID (coap_sub_notify_dispatch@0x21930), and no other message does. When the
+// MID is one of the recent notifications of src and the observer of that zone
+// still holds that token, the observer is lost. An RST for an older token, an
+// unknown MID or another node changes nothing.
+func (e *EmuState) noteNotificationReset(src []byte, m *CoAPMessage) {
+	if m.Type != "RST" || m.Code != "0.00" {
+		return
+	}
+	now := e.cfg.Now()
+	for _, n := range e.sentNotifies[hexEUI(src)] {
+		if n.mid != m.MID || now.Sub(n.at) > notifyAge {
+			continue
+		}
+		s := e.zoneObservers[n.zone][hexEUI(src)]
+		if s == nil || !bytes.Equal(s.token, n.token) || !s.lostAt.IsZero() {
+			return
+		}
+		s.lostAt = now
+		e.dropQueuedNotifications(src, s.token, "observer-lost")
+		e.observerEvents = append(e.observerEvents, ObserverEvent{
+			Zone: n.zone, Device: e.name(src), Token: hex.EncodeToString(s.token), Lost: true,
+		})
+		return
+	}
+}
+
+// dropQueuedNotifications removes the notifications under token that wait in
+// the queue of requester and are not on the air.
+func (e *EmuState) dropQueuedNotifications(requester, token []byte, reason string) {
+	key := hexEUI(requester)
+	route := notifyRoute(hexEUI(e.selfEUI), token)
+	kept := e.queue[key][:0]
+	for _, d := range e.queue[key] {
+		if d.kind == "zone" && d.route == route && !d.inFlight {
+			e.recordDownlinkOutcome(key, d, "superseded", reason)
+			continue
+		}
+		kept = append(kept, d)
+	}
+	e.queue[key] = kept
 }
 
 // observeOption is the Observe option with the sequence number seq.
@@ -294,7 +389,8 @@ func nextObserveSeq(seq uint32) uint32 { return max((seq+1)&0xffffff, 1) }
 
 // observeZone registers src as an observer of the measure of zone under token.
 // A new registration of the same requester for the same zone replaces the old
-// one, and its sequence numbers keep rising.
+// one, and its sequence numbers keep rising. It drops the notifications of the
+// old token that wait in the queue, and clears the lost mark.
 func (e *EmuState) observeZone(zone int, src, token []byte) {
 	if e.zoneObservers == nil {
 		e.zoneObservers = map[int]map[string]*zoneObserver{}
@@ -304,22 +400,32 @@ func (e *EmuState) observeZone(zone int, src, token []byte) {
 		subs = map[string]*zoneObserver{}
 		e.zoneObservers[zone] = subs
 	}
+	now := e.cfg.Now()
 	s := subs[hexEUI(src)]
 	if s == nil {
 		s = &zoneObserver{requester: slices.Clone(src)}
 		subs[hexEUI(src)] = s
+	} else {
+		e.dropQueuedNotifications(src, s.token, "new-registration")
+	}
+	if !s.lostAt.IsZero() {
+		e.observerEvents = append(e.observerEvents, ObserverEvent{
+			Zone: zone, Device: e.name(src), Token: hex.EncodeToString(token), After: now.Sub(s.lostAt),
+		})
+		s.lostAt = time.Time{}
 	}
 	s.token = append([]byte{}, token...)
 	s.seq = nextObserveSeq(s.seq)
 	s.body = slices.Clone(e.ownedMeasure[zone])
-	s.at = e.cfg.Now()
+	s.at = now
 }
 
 // RestoreZoneObserver adds a registration the daemon stored before a restart,
 // and reports whether it took it: the coordinator must still own zone and the
-// requester must still belong to it. The registration holds no body, so the
-// next NotifyZoneObservers sends the served measure under the next sequence.
-func (e *EmuState) RestoreZoneObserver(zone int, requester, token []byte, seq uint32, at time.Time) bool {
+// requester must still belong to it. lostAt is the lost mark, zero for none. The
+// registration holds no body, so the next NotifyZoneObservers sends the served
+// measure under the next sequence.
+func (e *EmuState) RestoreZoneObserver(zone int, requester, token []byte, seq uint32, at, lostAt time.Time) bool {
 	if e.inst == nil || !e.inst.Options.CoordinatorOwns(zone) || !e.zoneInvolves(zone, requester) {
 		return false
 	}
@@ -330,7 +436,7 @@ func (e *EmuState) RestoreZoneObserver(zone int, requester, token []byte, seq ui
 		e.zoneObservers[zone] = map[string]*zoneObserver{}
 	}
 	e.zoneObservers[zone][hexEUI(requester)] = &zoneObserver{
-		requester: slices.Clone(requester), token: slices.Clone(token), seq: seq, at: at,
+		requester: slices.Clone(requester), token: slices.Clone(token), seq: seq, at: at, lostAt: lostAt,
 	}
 	return true
 }
@@ -362,9 +468,9 @@ func measureWithoutHumidity(body []byte) []byte {
 
 // NotifyZoneObservers queues a notification of the served measure of zone to
 // each observer whose last one carried another measure, apart from the
-// humidity, or is zoneNotifyEvery old, and returns those observers. The notification is a NON 2.05 under the
-// token of the registration, so a newer one supersedes it in the queue
-// (queueZoneHop).
+// humidity, or is zoneNotifyEvery old, and returns those observers. A lost
+// observer gets none. The notification is a NON 2.05 under the token of the
+// registration, so a newer one supersedes it in the queue (queueZoneHop).
 func (e *EmuState) NotifyZoneObservers(zone int) []ZoneObserver {
 	body := e.ownedMeasure[zone]
 	if len(body) == 0 {
@@ -374,6 +480,9 @@ func (e *EmuState) NotifyZoneObservers(zone int) []ZoneObserver {
 	var out []ZoneObserver
 	for _, key := range slices.Sorted(maps.Keys(e.zoneObservers[zone])) {
 		s := e.zoneObservers[zone][key]
+		if !s.lostAt.IsZero() {
+			continue
+		}
 		if bytes.Equal(measureWithoutHumidity(s.body), measureWithoutHumidity(body)) && now.Sub(s.at) < zoneNotifyEvery {
 			continue
 		}
@@ -392,6 +501,7 @@ func (e *EmuState) NotifyZoneObservers(zone int) []ZoneObserver {
 			continue
 		}
 		e.queueZoneHop(s.requester, m, pkt, fmt.Sprintf("zone notify z/p lid=%d obs=%d tok=%x", zone, seq, s.token), e.selfEUI)
+		e.noteNotifySent(s.requester, m.MID, zone, s.token)
 		s.seq, s.body, s.at = seq, slices.Clone(body), now
 		out = append(out, s.view(zone))
 	}
