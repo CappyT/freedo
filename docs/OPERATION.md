@@ -420,6 +420,32 @@ The session is good when: the receive loop never stops, no answer is duplicated,
 only increase after a restart, the API state agrees with the received messages, and the CSL
 queue stays bounded and can be emptied.
 
+## Take a plant back from the commercial bridge
+
+A plant that ran on the commercial bridge again, for a test or a firmware update of a device, comes
+back as in the first session: switch the commercial bridge off, then start the daemon with `--tx`.
+The order matters: a daemon that hears the bridge after its start transmits nothing for the rest of
+the run (`bridgePresent` in [API.md](API.md)).
+
+The devices keep the network key and the address of the coordinator, so they answer at once. The
+cloud wrote its own documents while it had the plant. Each device holds them until it reads
+`d/config` again, and it does that by itself. On a plant of 9 devices, after one day on the
+commercial bridge (2026-12-03):
+
+- Every device acknowledged a wake-up train in the first 30 s.
+- The wall thermostat reset the notifications under the tokens that the daemon stored: see
+  [Lost zone observations](#lost-zone-observations). It read `d/config` and its zone documents 14
+  minutes after the start and registered every zone again, with no reboot. It reported fallback 3
+  for each zone for about 30 s.
+- The valves read `d/config` and their zone document between 2 and 40 minutes after the start.
+  Until its read, a valve that the cloud made the owner of its zone runs its own controller on its
+  own sensor, whatever the daemon pushes: see "Coordinator as zone owner" in [API.md](API.md).
+  After the read it reports zone control mode 1 for 4 s to 2 minutes, then it follows the measure
+  of the daemon.
+- The read brings back the temperature offset that the daemon stores for the device. Compare the
+  temperature of each device with the room after the read. `POST /api/nodes/{id}/config` with
+  `calibOffset` writes a new offset.
+
 ## Radio calibration
 
 The receiver needs a frequency calibration (register FSCTRL0) once for each chip. The receiver
