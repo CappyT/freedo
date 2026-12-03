@@ -204,8 +204,8 @@ func debugStatsResource(fn int) string { return "d/dbg/m?f=" + strconv.Itoa(fn) 
 // EnqueueDebugStats queues POST d/dbg/m?f=fn to a valve, fn 10 or 11. Both
 // functions only read; the other functions of the resource write radio
 // registers or device state and are not reachable here. The wall thermostat
-// registers d/dbg/m too, but its function table is not traced, so it is
-// refused.
+// registers d/dbg/m with the same 12 function numbers, but its readers are not
+// traced, so it is refused.
 func (e *EmuState) EnqueueDebugStats(target string, fn int) error {
 	if fn != DebugStatsStateTime && fn != DebugStatsCounters {
 		return errors.New("tado: debug statistics function " + strconv.Itoa(fn) + ": want 10 or 11")
