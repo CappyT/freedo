@@ -4539,6 +4539,12 @@ func (d *daemon) postNodeDbgStats(w http.ResponseWriter, r *http.Request) {
 	queued(w, v, err, nil)
 }
 
+// debugMemoryReadMax is the response buffer of the device. The d/dbg/m GET
+// handler copies len bytes into it with no check (valve 0x20280), so a longer
+// read overwrites what follows the buffer, and the answer still carries 134
+// bytes at most.
+const debugMemoryReadMax = 134
+
 func debugMemoryQuery(r *http.Request) ([]string, bool, error) {
 	q := r.URL.Query()
 	for name, values := range q {
@@ -4565,11 +4571,11 @@ func debugMemoryQuery(r *http.Request) ([]string, bool, error) {
 	}
 	ln := lenValues[0]
 	if ln == "" || strings.Trim(ln, "0123456789") != "" {
-		return nil, false, errors.New("len must be decimal 1-255")
+		return nil, false, errors.New("len must be decimal 1-134")
 	}
 	length, err := strconv.ParseUint(ln, 10, 8)
-	if err != nil || length == 0 {
-		return nil, false, errors.New("len must be decimal 1-255")
+	if err != nil || length == 0 || length > debugMemoryReadMax {
+		return nil, false, errors.New("len must be decimal 1-134")
 	}
 	if !debugMemoryReadable(address, length) {
 		return nil, false, errors.New("adr and len must stay inside flash 0-7ffff, FICR/UICR 10000000-10001fff, SRAM 20000000-2000ffff or external flash 80000000-ffffffff")

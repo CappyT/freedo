@@ -1368,6 +1368,7 @@ func TestDaemonMemActiveGetValidatesQuery(t *testing.T) {
 		"adr=0x20007b40&len=16",
 		"adr=20007b40&len=0",
 		"adr=20007b40&len=256",
+		"adr=20007b40&len=135",
 		"adr=20007b40&len=16&refresh=0",
 		"adr=20007b40&len=16&other=1",
 		"adr=80000&len=1",
@@ -1383,6 +1384,25 @@ func TestDaemonMemActiveGetValidatesQuery(t *testing.T) {
 		}
 		if code := getJSON(t, url+"/api/nodes/0a06/dbg/mem?"+query, &response); code != http.StatusBadRequest || response.Error == "" {
 			t.Fatalf("query %q: got %d %+v", query, code, response)
+		}
+	}
+}
+
+// TestDebugMemoryReadStaysInsideTheDeviceBuffer: the device copies len bytes
+// into a 134-byte response buffer with no check, so the query takes 134 at
+// most.
+func TestDebugMemoryReadStaysInsideTheDeviceBuffer(t *testing.T) {
+	for _, tc := range []struct {
+		length string
+		ok     bool
+	}{{"1", true}, {"134", true}, {"135", false}, {"255", false}} {
+		req := httptest.NewRequest(http.MethodGet, "/api/nodes/0a06/dbg/mem?adr=20007b40&len="+tc.length, nil)
+		query, _, err := debugMemoryQuery(req)
+		if (err == nil) != tc.ok {
+			t.Errorf("len=%s: err=%v, want ok=%t", tc.length, err, tc.ok)
+		}
+		if tc.ok && (len(query) != 2 || query[1] != "len="+tc.length) {
+			t.Errorf("len=%s: query=%v", tc.length, query)
 		}
 	}
 }
