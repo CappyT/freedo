@@ -489,3 +489,21 @@ pre-release has its notes here.
   log shows a warning when the HTTP requests do not end inside the shutdown budget.
 - Not run on a real plant yet: the bridge firmware of this release ran in receive only, and the
   read and the write of the endpoints did not run. This pre-release is the first run.
+
+## 0.12.0-beta.17
+
+- Heating: the wall thermostat keeps every room that freedo owns. Before, a home with room N and a
+  room from N0 to N9 (room 1 and room 10, and so on) lost room N for 30 minutes after each read
+  of the thermostat configuration. The thermostat frees a subscription whose path starts the path
+  of a new one, and freedo served `z1` and `z10`. freedo now serves each room on a two-digit path
+  (`z01` to `z99`), and asks the wall thermostat once to read its configuration again. This ends
+  the known limit of beta.15.
+- Heating: these are the paths of beta.14. On the plant where they failed, the thermostat now
+  registers six rooms in 30 s and keeps them. The bridge of beta.14 damaged weak frames, and the
+  thermostat is the weakest device of that plant.
+- Log: an answer to the endpoint read of beta.16 adds no entry to the unhandled log. Before, each
+  answer added 23 entries, which the counter of the dashboard showed.
+- Run on a real plant with beta.16, 9 devices, after one day on the commercial bridge: the bridge
+  firmware in transmit, and the endpoint read. Each device already held the endpoints of the
+  coordinator, so the endpoint write did not run.
+- Documentation: how to take a plant back from the commercial bridge, with the times of that run.
