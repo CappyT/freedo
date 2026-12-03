@@ -467,3 +467,25 @@ pre-release has its notes here.
 - Heating, known limit: a thermostat that subscribes to room 1 and to room 10 (or to room 2 and a
   room from 20 to 29, and so on) drops one of the two about every 30 minutes and subscribes again
   by itself. The log shows each drop, and the alert follows only when it does not subscribe again.
+
+## 0.12.0-beta.16
+
+- Radio: a weak frame of more than 61 bytes could arrive damaged on a bridge that has its radio
+  module on wires. The SPI clock of the ESP32 disturbed the receiver while the firmware read the
+  frame. The bridge firmware of this release keeps the SPI lines quiet, and the daemon loads a
+  higher AGC target. On one plant, 84 of 86 long frames from the 7 weakest devices arrived intact,
+  against 57 of 91 before.
+- Bridge firmware (still `v2.11`): flash the image of this release to get the quiet SPI lines. The
+  daemon also runs with an earlier `v2.11` image.
+- Heating: after a start, and after each session request of a device, freedo reads the endpoints
+  that the device reports to. It writes its own endpoints when the device holds other endpoints or
+  none, as the commercial bridge does. This is the expected end of the sync icon that stays on a
+  device.
+- API: `GET /api/nodes/{id}/dbg/mem` takes a length of 1 to 134 bytes. The response buffer of the
+  device holds 134 bytes, and a longer read wrote past it.
+- API, known limit: `POST /api/nodes/{id}/dbg/stats` makes the valve clear 62 bytes after its
+  response buffer. Use it for a diagnosis, not in a loop.
+- Daemon: a stop signal right after the start gets the whole shutdown, with the final save. The
+  log shows a warning when the HTTP requests do not end inside the shutdown budget.
+- Not run on a real plant yet: the bridge firmware of this release ran in receive only, and the
+  read and the write of the endpoints did not run. This pre-release is the first run.
