@@ -1536,8 +1536,14 @@ restart loses them is an inference. A `2.05` answer that holds other endpoints t
 `[aaaa::<coordinator IID>]/z/s` and `/z/p`, or none, gets the write of these two. Any other answer
 gets no write, and the next start reads again. The write is daemon traffic: it does not take the
 pace of a user command. A read of `z/extui` through the API queues no write. freedo answers `2.04`
-to a push that names its own address. This read and write did not run on a plant yet, and no capture
-holds the answer of a device to the read.
+to a push that names its own address.
+
+The read ran on the plant of the owner on 2026-12-03, with freedo as the coordinator after a day
+under the commercial bridge. Each of the 9 devices answered `2.05` with 134 bytes, the whole
+response buffer: `01d4` with `[aaaa::<coordinator IID>]/z/s`, `01d5` with
+`[aaaa::<coordinator IID>]/z/p`, 30 bytes each, then 68 zero bytes. The commercial bridge has the
+address of the coordinator, so each device held the endpoints of freedo and no write followed. The
+write after a read did not run on a plant yet.
 
 Open: the meaning of `62a0` in the `z/p` answer.
 
