@@ -175,7 +175,7 @@ type Action struct {
 
 // JobKind names what the action sends, for the per-kind counters of the health:
 // measure, notify, zone_relay, reply, ra, echo, fw, fw_state, get, command,
-// rewrite, identify, config, auth, pair or other. A queued downlink is named by
+// rewrite, identify, config, auth, pair, extui or other. A queued downlink is named by
 // its queue kind. The zone queue holds the notifications to an observer and the
 // relayed requests of other devices, and a get is a firmware state read or any
 // other read.
@@ -207,6 +207,8 @@ func (a Action) JobKind() string {
 		return "command"
 	case "rewrite", "identify", "config", "auth", "pair":
 		return a.Job
+	case extuiAutoKind:
+		return "extui"
 	}
 	return "other"
 }
@@ -506,6 +508,9 @@ type activeGet struct {
 	// need a new POST, so an answer with more blocks ends the exchange under
 	// DebugStatsMoreBlocks.
 	post bool
+	// extuiRead marks the z/extui read that ReadExtui queued. A read of the
+	// same resource through the API carries no mark and queues no write.
+	extuiRead bool
 }
 
 type heatingBlock struct {
@@ -755,6 +760,10 @@ type EmuState struct {
 	fwChanged bool
 	fwReads   map[string]bool
 	fwReadAt  time.Time
+	// extuiReads marks the devices that the z/extui read of this run already
+	// asked, extuiReadAt spaces two reads. See extui_read.go.
+	extuiReads  map[string]bool
+	extuiReadAt time.Time
 	// serialSeen holds the serial noted for each device in this run, and
 	// serialLearned the ones the owner has not taken yet. See serial_learn.go.
 	serialSeen    map[string]string
@@ -888,6 +897,7 @@ func NewEmu(cfg EmuConfig, log *UnhandledLogger) *EmuState {
 		fwPut:          map[string]FwStateReport{},
 		fwGet:          map[string]FwStateReport{},
 		fwReads:        map[string]bool{},
+		extuiReads:     map[string]bool{},
 		serialSeen:     map[string]string{},
 		serialLearned:  map[string]string{},
 		schedC:         map[int]float64{},
@@ -1458,6 +1468,9 @@ func (e *EmuState) queueAuthReply(m *CoAPMessage, dst []byte, class FrameClass, 
 	// empty so a replay of this log never feeds it back as a frame.
 	e.log.Log("Data", srcLbl, "self",
 		rsnAuthAccepted+" "+m.URI()+" payload="+redactedPayload(m.Payload), "")
+	// A device asks for a session when it joins again, as after a restart, and
+	// it holds its z/extui endpoints in RAM. So its next read is due again.
+	delete(e.extuiReads, key)
 	sid := sessionID(dst)
 	body, err := BuildAuthTokenBody(sid)
 	if err != nil {
@@ -2078,6 +2091,9 @@ func (e *EmuState) recordGetResult(srcEUI []byte, m *CoAPMessage) (complete, acc
 		if _, err := ParseFwState(pending.body); err == nil {
 			e.noteFwState(e.fwGet, hexEUI(srcEUI), pending.body)
 		}
+	}
+	if pending.extuiRead {
+		e.noteExtuiRead(srcEUI, m.Code, pending.body)
 	}
 	delete(e.pendGet, midKey{hexEUI(srcEUI), m.MID})
 	return true, true
@@ -3112,7 +3128,7 @@ func (e *EmuState) enqueue(target, kind, desc string, coap, key []byte, mid uint
 	frameLen := headerLen + len(WrapAppPayload(coap, 0, nil)) + micLen
 	fragmented := false
 	if frameLen > 127 {
-		if kind != "config" && kind != "extui" && kind != fwKind {
+		if kind != "config" && kind != "extui" && kind != extuiAutoKind && kind != fwKind {
 			return fmt.Errorf("tado: %s downlink is %d bytes, exceeds PHY limit 127", kind, frameLen)
 		}
 		if _, err := Fragment6LoWPANDatagram(coap, 0); err != nil {

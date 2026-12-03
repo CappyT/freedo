@@ -561,6 +561,7 @@ func (d *daemon) run(ctx context.Context) {
 			flowChanged := d.tickFlowLimits(d.emu)
 			utcChanged := d.tickUTCOffset(d.emu)
 			d.tickFwRead(d.emu)
+			d.tickExtuiRead(d.emu)
 			d.tickSerials(d.emu)
 			targets, err := d.emu.ExpireBoosts(d.retryNow())
 			if err != nil {
@@ -3355,6 +3356,15 @@ func (d *daemon) tickUTCOffset(e *tado.EmuState) bool {
 // nothing.
 func (d *daemon) tickFwRead(e *tado.EmuState) {
 	if target := e.ReadFirmwareState(d.retryNow()); target != "" {
+		d.requestQueuedDispatch(target)
+	}
+}
+
+// tickExtuiRead reads z/extui once from each declared valve and wall thermostat,
+// one spaced read at a time. The answer decides whether the device gets the
+// endpoints of the coordinator. An unarmed radio queues nothing.
+func (d *daemon) tickExtuiRead(e *tado.EmuState) {
+	if target := e.ReadExtui(d.retryNow()); target != "" {
 		d.requestQueuedDispatch(target)
 	}
 }
