@@ -196,8 +196,8 @@ does not change the installation or device state.
 | `PUT /api/nodes/{id}/schedule` | Write the home program of the heating zone of a device, or the document of a device in no heating zone. |
 | `GET`, `POST`, `DELETE /api/nodes/{id}/fw` | Read the firmware state, start or cancel a transfer. |
 | `GET /api/nodes/{id}/currentlog` | Read the device log. |
-| `GET /api/nodes/{id}/dbg/mem?adr=&len=` | Read device memory (`refresh=1` forces a new read). The read stays inside flash `0-7ffff`, FICR and UICR `10000000-10001fff`, SRAM `20000000-2000ffff` or external flash `80000000-ffffffff`. |
-| `GET`, `POST /api/nodes/{id}/dbg/stats?f=` | Valve debug statistics, `f=10` for the state times or `f=11` for the radio counters. `POST` queues `POST d/dbg/m?f=N`. `GET` sends nothing: it answers `pending`, the code of the last answer, and the last 2.05 decoded under `stats` with its `received_at`. The code `2.05+more` marks an answer that announces more Block2 blocks: freedo does not follow it, because a new POST would run the function again. For `f=10`, `share` gives the awake, TX and RX time in percent between the last two 2.05 answers. It is absent when they are 36 h apart or more, or when their awake and sleep ticks disagree with the clock of the daemon by more than 10 s plus 10 %, as after a restart of the valve. For `f=11`, `delta` gives `interval_s` and the change of each counter between the last two 2.05 answers, without `023d` and `023e`. Most counters carry their low 16 bits and wrap at 65536, so a single value counts from an unknown start: only the change means something. A restart of the valve, or 65536 counts or more between two answers, gives a wrong change. The wall thermostat is refused. |
+| `GET /api/nodes/{id}/dbg/mem?adr=&len=` | Read device memory, 1 to 134 bytes: the response buffer of the device holds 134 and its handler does not check the length (`refresh=1` forces a new read). The read stays inside flash `0-7ffff`, FICR and UICR `10000000-10001fff`, SRAM `20000000-2000ffff` or external flash `80000000-ffffffff`. |
+| `GET`, `POST /api/nodes/{id}/dbg/stats?f=` | Valve debug statistics, `f=10` for the state times or `f=11` for the radio counters. `POST` queues `POST d/dbg/m?f=N`. The firmware of the valve clears 62 bytes after its response buffer on each of these calls, which can damage another CoAP exchange of the valve that is in flight: use it for diagnosis, not for polling. `GET` sends nothing: it answers `pending`, the code of the last answer, and the last 2.05 decoded under `stats` with its `received_at`. The code `2.05+more` marks an answer that announces more Block2 blocks: freedo does not follow it, because a new POST would run the function again. For `f=10`, `share` gives the awake, TX and RX time in percent between the last two 2.05 answers. It is absent when they are 36 h apart or more, or when their awake and sleep ticks disagree with the clock of the daemon by more than 10 s plus 10 %, as after a restart of the valve. For `f=11`, `delta` gives `interval_s` and the change of each counter between the last two 2.05 answers, without `023d` and `023e`. Most counters carry their low 16 bits and wrap at 65536, so a single value counts from an unknown start: only the change means something. A restart of the valve, or 65536 counts or more between two answers, gives a wrong change. The wall thermostat is refused. |
 | `GET /api/nodes/{id}/resource?path=&query=` | Read any resource of a device, except `d/dbg/m`. |
 
 ### Boiler, environment and pairing
@@ -628,9 +628,10 @@ state from an outside source, for example a Home Assistant sensor.
   `"served": true` and `"reread"`.
 - `dbg2` writes the single record `0140` with `PUT d/dbg2/tlvs`. On the `2.04` of the valve
   the daemon puts it in the served `d/config` under the same ETag. A `4.xx` answer or a lost
-  write leaves the document unchanged. The valve does not home. No capture shows this on
-  air. No evidence shows the wall thermostat apply a `d/dbg2/tlvs` record, so its zone refuses
-  this mode.
+  write leaves the document unchanged. The firmware of the valve applies the record at once, and
+  a static trace finds no path from this write to the motor, to a restart or to a `d/config`
+  read. No capture shows this on air: the commercial system always writes `d/config`. The wall
+  thermostat has no motor and applies a served `0140` at once, so its zone refuses this mode.
 
 To correct a zone from a room thermometer, give the zone to the coordinator (see "Coordinator
 as zone owner"), or let a Home Assistant automation or Better Thermostat write the correction
@@ -1005,13 +1006,14 @@ receives, while the daemon runs. See [Radio calibration](OPERATION.md#radio-cali
 and `notification` (tag `0158`, the notice of a remote change). `PUT` with
 `{"orientation": "vertical"}`, `{"notification": false}` or both changes them. A missing
 field stays as it is. The defaults are the captured values: horizontal, notice on
-(`0158=0200`).
+(`0158=0200`). The notice is the "dazzle mode" of the tado app.
 
 - The daemon writes the whole `d/config` under a new ETag `015a`. The valve answers `2.04`,
   rereads `d/config` and `z/N/config`, and homes its motor (a full stroke), as with the
   commercial bridge.
 - With `"via": "dbg2"` the daemon writes only the changed records `0149` and `0158` in one
-  `PUT d/dbg2/tlvs`. The valve does not reread and does not home. On the `2.04` the served
+  `PUT d/dbg2/tlvs`. The valve does not reread, and its firmware shows no path from this write
+  to a motor homing. On the `2.04` the served
   document takes the new values under the ETag the valve knows. `"via": "config"` or no
   `via` selects the full write.
 - `notification` changes only bits 9 and 10 of `0158`. A change that leaves the document
