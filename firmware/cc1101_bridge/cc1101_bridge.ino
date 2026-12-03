@@ -35,6 +35,7 @@
 #include <string.h>
 
 #include "esp_task_wdt.h"
+#include "driver/gpio.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -771,13 +772,20 @@ static uint8_t ccReadReg(uint8_t addr) {
   return b[1];
 }
 
+// The data bytes go in one transfer with no gap. A read with a gap after each byte costs a
+// weak frame on air a bit: see "Weak frames and the RX FIFO read" in docs/PROTOCOL.md. The
+// core takes the bytes to send as 32-bit words, so the buffer is a whole number of words.
 static void ccReadFifo(uint8_t *dst, uint8_t n) {
   if (n > FIFO_SIZE) n = FIFO_SIZE;
-  uint8_t b[1 + FIFO_SIZE];
-  b[0] = CC_RXFIFO | READ_BURST;
-  memset(b + 1, 0, n);
-  spiXfer(b, 1 + n);
-  memcpy(dst, b + 1, n);
+  uint32_t words[FIFO_SIZE / 4] = {0};
+  SPI.beginTransaction(*spiActive);
+  csLow();
+  delayMicroseconds(spiSettleUs);
+  SPI.transfer(CC_RXFIFO | READ_BURST);
+  SPI.transferBytes((const uint8_t *)words, (uint8_t *)words, n);
+  csHigh();
+  SPI.endTransaction();
+  memcpy(dst, words, n);
 }
 
 static void ccWriteFifo(const uint8_t *src, uint8_t n) {
@@ -2887,6 +2895,11 @@ void setup() {
   pinMode(PIN_GDO0, INPUT);
   pinMode(PIN_GDO2, INPUT);
   SPI.begin(PIN_SCK, PIN_MISO, PIN_MOSI, PIN_CS);  // MISO owned only by SPI
+  // The weakest drive: the edges of SCK at the default strength cost a weak frame on air a
+  // bit at each FIFO read. See "Weak frames and the RX FIFO read" in docs/PROTOCOL.md.
+  gpio_set_drive_capability((gpio_num_t)PIN_SCK, GPIO_DRIVE_CAP_0);
+  gpio_set_drive_capability((gpio_num_t)PIN_MOSI, GPIO_DRIVE_CAP_0);
+  gpio_set_drive_capability((gpio_num_t)PIN_CS, GPIO_DRIVE_CAP_0);
   manualReset();
 
   cslPoolInit();

@@ -45,6 +45,31 @@ func TestSketchDamagedAckIsNoAnchorMiss(t *testing.T) {
 	}
 }
 
+// The sketch has no host harness, so this pins the two measures that keep the
+// SPI clock from damaging a weak frame on air: the weakest drive on the lines of
+// the ESP32, set after the SPI start that configures the pins, and an RX FIFO
+// read whose data bytes go in one transfer.
+func TestSketchKeepsTheSPILinesQuiet(t *testing.T) {
+	sketch, err := os.ReadFile("../firmware/cc1101_bridge/cc1101_bridge.ino")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(sketch)
+	begin := strings.Index(text, "SPI.begin(PIN_SCK, PIN_MISO, PIN_MOSI, PIN_CS)")
+	if begin < 0 {
+		t.Fatal("the sketch does not start SPI on the four pins")
+	}
+	for _, pin := range []string{"PIN_SCK", "PIN_MOSI", "PIN_CS"} {
+		want := fmt.Sprintf("gpio_set_drive_capability((gpio_num_t)%s, GPIO_DRIVE_CAP_0);", pin)
+		if at := strings.Index(text, want); at < begin {
+			t.Errorf("%q at %d, SPI.begin at %d: the drive strength has to follow the SPI start", want, at, begin)
+		}
+	}
+	if want := "SPI.transferBytes((const uint8_t *)words, (uint8_t *)words, n);"; !strings.Contains(text, want) {
+		t.Errorf("the sketch does not say %q: the FIFO read has a gap after each byte", want)
+	}
+}
+
 // This pins the lines that the host depends on: the command byte and the type
 // byte and length of the bad frame record.
 func TestSketchBadFrameContract(t *testing.T) {
