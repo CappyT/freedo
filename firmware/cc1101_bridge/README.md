@@ -150,7 +150,13 @@ which drains a frame longer than the 64-byte FIFO. The firmware does not poll
 RXBYTES in a loop with nothing to read. A tick every 8 ms pumps the
 FIFO anyway and finds an overflow, which raises no interrupt. The FIFO overflows
 about 11 ms after the frame starts, so one lost GDO2 edge costs latency and not
-the frame. The read of a frame in flight can cost a weak frame one bit: see
+the frame.
+
+**Quiet SPI lines.** The SPI clock of the ESP32 disturbs the receiver, and a frame
+above the FIFO threshold needs a read while it arrives. Two measures keep a weak
+frame intact through that read. SCK, MOSI and CS run at the weakest drive strength,
+set after `SPI.begin`. The RX FIFO read sends its data bytes in one transfer, with
+no gap after each byte. The measurement is in
 [Weak frames and the RX FIFO read](../../docs/PROTOCOL.md#weak-frames-and-the-rx-fifo-read).
 
 **Idle receive.** Between transactions the chip stays in RX, because MCSM1 has

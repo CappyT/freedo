@@ -2817,15 +2817,18 @@ leaves the register where it is.
 ### Weak frames and the RX FIFO read
 
 A frame that fills the RX FIFO to its threshold makes the firmware read the FIFO over SPI while the
-rest of the frame is on air. On a module on wires, that read damages the bits that the chip receives
-at that instant when the signal is weak. The FIFO holds 64 bytes, so a frame above 61 bytes needs at
-least one read while it arrives.
+rest of the frame is on air. The FIFO holds 64 bytes, so a frame above 61 bytes needs at least one
+read while it arrives. On a module on wires, the SPI clock of the ESP32 disturbs the receiver during
+that read, and a weak frame loses a bit. Two things keep the frame intact: the firmware keeps the
+SPI lines quiet, and the register set of the host loads a higher AGC target.
 
-Measurement of 2026-12-02, tree of release 0.12.0-beta.15, on the plant of the owner, in receive
-only, with the commercial coordinator on. The bridge is an ESP32 devkit with a CC1101 module on
-wires and SPI at 6 MHz. An Enhanced ACK of the coordinator proves that the coordinator received the
-Data frame of a device. Each such frame counts as intact or corrupted at the bridge, at the RSSI
-that the bridge reads:
+Every measurement here ran on the plant of the owner, in receive only, with the commercial
+coordinator on. The bridge is an ESP32 devkit with a CC1101 module on wires and SPI at 6 MHz. An
+Enhanced ACK of the coordinator proves that the coordinator received the Data frame of a device.
+Each such frame counts as intact or corrupted at the bridge, at the RSSI that the bridge reads.
+
+The damage. Evening of 2026-12-02, with a transfer for each byte of the FIFO read and the default
+drive strength of the pins:
 
 | RSSI of the frame | AGCCTRL2 0x43, AGCCTRL1 0x40 | AGCCTRL2 0x47, AGCCTRL1 0x49 |
 |---|---|---|
@@ -2859,30 +2862,68 @@ Four receiver settings leave the share of intact long frames where the Tado valu
 frequency offset compensation (FOCCFG 0x14, 31%), a data rate offset compensation of 3.125% (BSCFG
 0x6D, 28%) and the carrier sense gate (FOCCFG 0x36, 32%). A 203 kHz filter (MDMCFG4 0x8A) gives 8%.
 
-The register set of the host loads AGCCTRL2 0x47 for this reason: MAGN_TARGET 7 (42 dB) in place of
-the 3 (33 dB) of the Tado firmware. In captures of 12 minutes that alternate the two sets, the level
-at which half of the copies are intact moves from -72.4 dBm (90 frames) to -74.5 dBm (212 frames):
-2.1 dB, standard error 0.7. Against all four captures with the Tado values of that evening (426
-frames, -71.2 dBm) the gain is 3.3 dB, standard error 0.5. Of 230 Enhanced ACKs of the devices, 1
-arrives corrupted. The wrong bits that remain are at the same FIFO reads. Why a higher AGC target
-helps is not known.
+The cause. Night of 2026-12-02, a bench firmware with the FIFO read as a switch, the Tado AGC
+values, captures of 10 minutes. The level is the one at which half of the copies are intact, from a
+logistic fit:
+
+| RX FIFO read | level | wrong bits |
+|---|---|---|
+| a transfer for each byte, default drive | -72.8 and -70.9 dBm | 49 in 79 frames, 20 in 39 |
+| the same, SCK, MOSI and CS at the weakest drive strength | -80.1 dBm | 5 in 69 frames |
+| the data bytes in one transfer | -79.3 dBm | 3 in 45 frames |
+| at 8 MHz, a transfer for each byte, or one transfer | -74.8 dBm | 30 in 81 frames, 13 in 45 |
+| at 2 MHz, one transfer | -74.5 dBm | 33 in 85 frames |
+
+- The weakest drive gains 7.2 dB (standard error 1.4) and the single transfer 6.5 dB (1.6). The
+  peaks at bytes 32 and 64 go away with each of them.
+- A burst of the clock alone, with CS high, 1.6 ms after each read, makes a second group of wrong
+  bits 10 bytes after the read: 7 at bytes 41 to 44, against 1 without the burst. So the clock line
+  of the ESP32 does the damage, and the bytes that the chip sends back do not.
+- The length of the read is not the cause: 32 bytes take 91 to 99 us with a transfer for each byte
+  and 58 to 66 us in one transfer.
+- A FIFO read at another clock than the other SPI accesses takes the peaks away and spreads wrong
+  bits over the whole frame. The cause is not known, so the read keeps the 6 MHz of every access.
+- The SPI link stays clean with the weakest drive: no frame with a good PHY CRC fails the MIC, 0 of
+  137 that night and 0 of 406 the next morning.
+
+The cure. The sketch sets SCK, MOSI and CS to the weakest drive strength after `SPI.begin`, and
+`ccReadFifo` sends the data bytes of the read in one transfer. The register set of the host loads
+AGCCTRL2 0x47 and AGCCTRL1 0x49. Morning of 2026-12-03, a bench firmware with the old read as a
+switch, alternated captures of 4 minutes, two for each line, long frames from the 7 devices at -68
+dBm or weaker:
+
+| AGCCTRL2, AGCCTRL1 | RX FIFO read | intact | corrupted | at -80 dBm or less |
+|---|---|---|---|---|
+| 0x43, 0x40 | a transfer for each byte, default drive | 57 of 91 | 22 | 0 of 7 intact |
+| 0x43, 0x40 | one transfer, weakest drive | 73 of 93 | 12 | 3 of 3 |
+| 0x43, 0x40 | a transfer for each byte, strongest drive | 34 of 96 | 47 | 0 of 14 |
+| 0x47, 0x49 | a transfer for each byte, default drive | 46 of 58 | 12 | 1 of 13 |
+| 0x47, 0x49 | one transfer, weakest drive | 84 of 86 | 0 | 10 of 10 |
+
+The frames that are neither intact nor corrupted did not arrive. The strongest drive loses 4.3 dB
+(standard error 1.0) against the default one. A build of the sketch as it is in this tree, with the
+register set of the host, then received 98 of 98 frames intact in 9 minutes, 8 of them at -86 dBm.
+
+AGCCTRL2 0x47 is MAGN_TARGET 7 (42 dB) in place of the 3 (33 dB) of the Tado firmware. With the old
+read, in captures of 12 minutes that alternate the two sets, the level at which half of the copies
+are intact moves from -72.4 dBm (90 frames) to -74.5 dBm (212 frames): 2.1 dB, standard error 0.7.
+Against all four captures with the Tado values of that evening (426 frames, -71.2 dBm) the gain is
+3.3 dB, standard error 0.5. Why a higher AGC target helps is not known.
 
 AGCCTRL1 0x49 goes with it. The carrier sense point of the chip follows MAGN_TARGET, 9 dB up by the
 datasheet, and MCSM1 CCA_MODE=3 uses that point as a gate before a transmission.
 CARRIER_SENSE_ABS_THR at -7 dB, its lowest step, takes 7 dB back. The point itself is not measured:
 the traffic of the plant has too few frames near it. Measured with both sets: at -96 dBm and below,
-the chip shows a
-clear channel in all but 2 of about 7900 samples, and it shows a carrier on the coordinator at
--22 dBm.
-The RSSI reading does not move with MAGN_TARGET. The coordinator reads -22 dBm and the device with
-the most frames reads -72 dBm with both values, so the threshold of the listen before talk keeps
-its meaning.
+the chip shows a clear channel in all but 2 of about 7900 samples, and it shows a carrier on the
+coordinator at -22 dBm. The RSSI reading does not move with MAGN_TARGET. The coordinator reads
+-22 dBm and the device with the most frames reads -72 dBm with both values, so the threshold of the
+listen before talk keeps its meaning.
 
-FIFOTHR stays 0x47. A threshold of 56 bytes moves the level by 0.0 dB (standard error 0.6, 292
-frames): half of the device frames are 75 to 88 bytes long and need one read in any case. It also
-leaves 1.3 ms between the threshold and the overflow of the FIFO, in place of 5 ms.
+FIFOTHR stays 0x47. With the old read, a threshold of 56 bytes moves the level by 0.0 dB (standard
+error 0.6, 292 frames): half of the device frames are 75 to 88 bytes long and need one read in any
+case. It also leaves 1.3 ms between the threshold and the overflow of the FIFO, in place of 5 ms.
 
-Open points. The path of the disturbance is not measured: the SPI lines to the antenna, or the
-supply of the module. A device at -78 dBm or less still loses almost every long frame. The cure is
-in the firmware (a shorter or slower read, fewer reads inside a frame) or in the hardware (a board
-in place of wires).
+Open points. The path of the clock into the receiver is not measured: the antenna, or the supply of
+the module. The disturbance changes from one day to the next: with the old read and the Tado values,
+35 to 41% of the long frames from the weak devices were intact in the night and 63% the next
+morning. The cause of that change is not known.
