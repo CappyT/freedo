@@ -227,8 +227,7 @@ func TestImportWaitInTheStart(t *testing.T) {
 	if got, _ := waitCall(t, http.MethodGet, base+"/api/zones", "", nil); got.code != http.StatusOK {
 		t.Fatalf("a read of a start that does not transmit: %d %v", got.code, got.body)
 	}
-	// The signal handler is armed just after the banner.
-	time.Sleep(250 * time.Millisecond)
+	// The API answered, so the signal handler of the child is armed.
 	cmd.Process.Signal(syscall.SIGTERM)
 	if err := <-done; err != nil {
 		t.Fatalf("the daemon exited with %v\n%s", err, output.String())

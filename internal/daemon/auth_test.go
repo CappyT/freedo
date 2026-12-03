@@ -277,8 +277,7 @@ func TestDaemonServesTokenCLI(t *testing.T) {
 			t.Errorf("GET /api/stats with the token = %d, want 200", resp.StatusCode)
 		}
 	}
-	// The signal handler is armed just after the banner.
-	time.Sleep(250 * time.Millisecond)
+	// The API answered, so the signal handler of the child is armed.
 	_ = cmd.Process.Signal(syscall.SIGTERM)
 	select {
 	case err := <-done:

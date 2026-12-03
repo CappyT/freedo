@@ -5186,6 +5186,11 @@ flags:
 		go d.retryRadio(ctx, func() error { return probeBridge(store, *port, bridgeSet) })
 	}
 
+	// Armed before the API serves: a signal that follows an API answer always
+	// gets the whole shutdown, the final save included.
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+
 	srv := newAPIServer(*addr, serverHandler(token, *healthPublic, *ingress, d.mux()))
 	// An open rx tap would otherwise hold the whole HTTP drain budget.
 	srv.RegisterOnShutdown(d.closeTaps)
@@ -5215,8 +5220,6 @@ flags:
 		fmt.Println("every frame from an existing network fails the MIC until the devices are paired or the database is seeded.")
 	}
 
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
 	var timeout <-chan time.Time
 	if *duration > 0 {
 		t := time.NewTimer(*duration)
@@ -5257,7 +5260,9 @@ flags:
 	// final save is the last writer of the state database.
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), httpDrainBudget)
 	defer shutdownCancel()
-	_ = srv.Shutdown(shutdownCtx)
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		fmt.Fprintf(os.Stderr, "WARNING: the HTTP handlers did not drain within %s: %v\n", httpDrainBudget, err)
+	}
 	if err := d.saveDesiredStateBefore(time.Now().Add(stateSaveBudget)); err != nil {
 		fmt.Fprintf(os.Stderr, "WARNING: persist desired state on shutdown: %v\n", err)
 	}

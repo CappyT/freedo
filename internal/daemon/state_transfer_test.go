@@ -509,8 +509,7 @@ func TestStateRoundTripAcrossARestart(t *testing.T) {
 		t.Errorf("installation after the import:\n got: %v\nwant: %v", gotInstall, wantInstall)
 	}
 
-	// The signal handler is armed just after the banner.
-	time.Sleep(250 * time.Millisecond)
+	// The API answered, so the signal handler of the child is armed.
 	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}

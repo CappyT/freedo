@@ -5171,11 +5171,8 @@ func TestDaemonShutdownSavePersistsAcrossTheCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The child stops itself on this timer: it is the stop signal of this test.
-	const childRun = 2 * time.Second
 	args := []string{
-		"--config", config, "--state", state, "--unhandled", unhandled, "--addr", addr,
-		"--duration", childRun.String(), "--debug-api",
+		"--config", config, "--state", state, "--unhandled", unhandled, "--addr", addr, "--debug-api",
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=^TestDaemonShutdownSavePersistsAcrossTheCLI$")
 	cmd.Env = append(os.Environ(), daemonStateHelper+"=1", "FREEDO_TEST_DAEMON_ARGS="+strings.Join(args, "\n"))
@@ -5189,11 +5186,10 @@ func TestDaemonShutdownSavePersistsAcrossTheCLI(t *testing.T) {
 		Queued bool   `json:"queued"`
 		Error  string `json:"error"`
 	}
-	// serving is when the API first answers, which is also when Main arms the
-	// --duration timer: the deadlines below measure the stop, not the child boot.
-	var serving time.Time
+	// The boot of the child is not under test, so its deadline is generous: a
+	// loaded machine starts the child late.
 	mutated := false
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(60 * time.Second)
 	// A pooled connection is a trap here: when a request starts a dial and an idle
 	// connection frees up first, the transport keeps the new connection unused.
 	// The server sees it as a new connection with no request, and Shutdown waits
@@ -5204,7 +5200,6 @@ func TestDaemonShutdownSavePersistsAcrossTheCLI(t *testing.T) {
 	for time.Now().Before(deadline) {
 		if resp, err := client.Get("http://" + addr + "/api/stats"); err == nil {
 			resp.Body.Close()
-			serving = time.Now()
 			body, err := json.Marshal(map[string]any{"tempUnitF": true, "id": 10})
 			if err != nil {
 				t.Fatal(err)
@@ -5231,8 +5226,8 @@ func TestDaemonShutdownSavePersistsAcrossTheCLI(t *testing.T) {
 	}
 
 	// An rx tap held open over the shutdown: without the closeTaps hook Main wires
-	// on the server, it would hold the whole HTTP drain budget and the child would
-	// miss the deadline below.
+	// on the server, it would hold the whole HTTP drain budget, and the child
+	// would print the drain warning that this test refuses below.
 	tapCtx, cancelTap := context.WithCancel(context.Background())
 	defer cancelTap()
 	tapReq, err := http.NewRequestWithContext(tapCtx, http.MethodGet, "http://"+addr+"/api/debug/rx", nil)
@@ -5248,8 +5243,14 @@ func TestDaemonShutdownSavePersistsAcrossTheCLI(t *testing.T) {
 		t.Fatalf("rx tap: status=%d\n%s", tapResp.StatusCode, output.String())
 	}
 
-	// The whole shutdown path is budgeted, so the child must be gone well before
-	// the shutdownBudget backstop that would otherwise os.Exit(1) it.
+	// The API answered, so the signal handler of the child is armed: Main arms
+	// it before the API serves. The stop is this signal, not a run time.
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	// The whole shutdown path is budgeted: the shutdownBudget backstop ends a
+	// child that hangs with os.Exit(1), which Wait reports. The timer here only
+	// covers a child that is stuck outside that path.
 	waited := make(chan error, 1)
 	go func() { waited <- cmd.Wait() }()
 	select {
@@ -5257,15 +5258,15 @@ func TestDaemonShutdownSavePersistsAcrossTheCLI(t *testing.T) {
 		if err != nil {
 			t.Fatalf("daemon helper: %v\n%s", err, output.String())
 		}
-		// A tap the shutdown does not release holds the drain for the whole
-		// httpDrainBudget, which this margin would not survive.
-		if elapsed := time.Since(serving); elapsed > childRun+httpDrainBudget*3/4 {
-			t.Errorf("the child took %s to stop with one open rx tap\n%s", elapsed, output.String())
-		}
-	case <-time.After(time.Until(serving.Add(childRun + 8*time.Second))):
+	case <-time.After(60 * time.Second):
 		_ = cmd.Process.Kill()
 		<-waited
-		t.Fatalf("the daemon helper did not exit within 8s of its stop signal\n%s", output.String())
+		t.Fatalf("the daemon helper did not exit after its stop signal\n%s", output.String())
+	}
+	// A tap that the shutdown does not release holds the drain for the whole
+	// httpDrainBudget, and Main then reports the drain.
+	if strings.Contains(output.String(), "did not drain") {
+		t.Errorf("an open rx tap held the HTTP drain\n%s", output.String())
 	}
 
 	store := newTestStore(t, state)
@@ -5342,9 +5343,7 @@ func TestDaemonBootsWithoutArguments(t *testing.T) {
 		<-done
 		t.Fatalf("the daemon did not serve the API on a fresh directory\n%s", output.String())
 	}
-	// The signal handler is armed just after the banner, so let the child reach
-	// it before the only SIGTERM this test sends.
-	time.Sleep(250 * time.Millisecond)
+	// The API answered, so the signal handler of the child is armed.
 	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
