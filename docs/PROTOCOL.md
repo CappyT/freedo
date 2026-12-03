@@ -1528,6 +1528,17 @@ Sync icon:
   push with `2.xx` or `4.04` for 10 minutes. On an owner, one `8000` URI is enough. When the
   coordinator owns the zone, `63a0` names the coordinator.
 
+freedo gives each device its own endpoints, as the commercial bridge does (see the capture below).
+After a start it reads `z/extui?lid=pzh` once from each declared valve and wall thermostat, one read
+each 30 s, and once more after each session request of the device (`auth/token`, `auth/key`). The
+device holds the endpoints in its RAM backend (tags `01d6` to `01d9`, static analysis). That a
+restart loses them is an inference. A `2.05` answer that holds other endpoints than
+`[aaaa::<coordinator IID>]/z/s` and `/z/p`, or none, gets the write of these two. Any other answer
+gets no write, and the next start reads again. The write is daemon traffic: it does not take the
+pace of a user command. A read of `z/extui` through the API queues no write. freedo answers `2.04`
+to a push that names its own address. This read and write did not run on a plant yet, and no capture
+holds the answer of a device to the read.
+
 Open: the meaning of `62a0` in the `z/p` answer.
 
 Capture of 2026-12-03, on the plant of the owner with the commercial bridge and the cloud, in

@@ -190,7 +190,7 @@ does not change the installation or device state.
 | `POST /api/nodes/{id}/identify`, `.../beep` | Make a valve, wall thermostat or wireless temperature sensor signal itself (`beep` is an alias). |
 | `POST /api/nodes/{id}/calibrate` | Start the motor calibration of a valve. |
 | `POST /api/nodes/{id}/reboot` | Restart a device. The body is `{}` or `{"id": N}`. The device keeps its key and joins again. |
-| `POST /api/nodes/{id}/extui` | Write the external interface endpoints. |
+| `POST /api/nodes/{id}/extui` | Write the external interface endpoints. The daemon writes its own endpoints again after its next start. |
 | `POST /api/nodes/{id}/config` | Write chosen `d/config` tags. |
 | `DELETE /api/nodes/{id}/config/offlineScheduleEnabled` | Remove the per-device offline schedule value. |
 | `PUT /api/nodes/{id}/schedule` | Write the home program of the heating zone of a device, or the document of a device in no heating zone. |
@@ -926,7 +926,8 @@ at least one alarm. `/api/nodes` shows the same data as `LowBattery`, `Fault`, `
   notification to an observer), `zone_relay`, `reply` (answer to a device request), `ra` (Router
   Advertisement burst), `echo` (link-maintenance echo), `fw` (firmware block), `fw_state`, `get`,
   `command` (setpoint, mode, hot water, child lock, open window, calibrate, reboot and the other
-  user writes), `rewrite`, `identify`, `config`, `auth`, `pair` and `other`. Each kind has
+  user writes), `rewrite`, `identify`, `config`, `auth`, `pair`, `extui` (the endpoint write that
+  the daemon queues after its `z/extui` read) and `other`. Each kind has
   `attempts`, the jobs that sent at least one frame (one for each frame of a fragmented
   datagram), and `airtimeMs`, an estimate of their time on air from the frame counts and sizes.
   The total of the firmware is `airtime.usedMs`. A kind appears after its first job.
