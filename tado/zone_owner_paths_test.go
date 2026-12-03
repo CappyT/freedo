@@ -5,9 +5,9 @@ import (
 	"testing"
 )
 
-// TestZoneMeasureServedUnderBothPathForms: the zone document names /z1 and
-// /z10 (tag 6040), and a device that still holds /z01 keeps its answer. A GET
-// of z01, z1 or z10 with Observe 0 registers the zone it names, and the
+// TestZoneMeasureServedUnderBothPathForms: the zone document names /z01 and
+// /z10 (tag 6040), and a device that still holds /z1 keeps its answer. A GET
+// of z1, z01 or z10 with Observe 0 registers the zone it names, and the
 // d/config ETag of the thermostat hashes the endpoints, so the thermostat
 // reloads its observe slots after an update that changes their form.
 func TestZoneMeasureServedUnderBothPathForms(t *testing.T) {
@@ -18,7 +18,7 @@ func TestZoneMeasureServedUnderBothPathForms(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for zone, want := range map[int]string{1: "/z1", 10: "/z10"} {
+	for zone, want := range map[int]string{1: "/z01", 10: "/z10"} {
 		doc, err := BuildZoneConfigDocument(in, zone)
 		if err != nil {
 			t.Fatal(err)
@@ -42,7 +42,7 @@ func TestZoneMeasureServedUnderBothPathForms(t *testing.T) {
 		token byte
 		body  []byte
 	}{
-		{"z01", 0xa1, body1}, {"z1", 0xa2, body1}, {"z10", 0xa3, body10},
+		{"z1", 0xa1, body1}, {"z01", 0xa2, body1}, {"z10", 0xa3, body10},
 	} {
 		m := get(uint16(0x7801+i), tc.path, tc.token)
 		if _, ok := m.Option(6); m.Code != "2.05" || !bytes.Equal(m.Payload, tc.body) || !ok {
@@ -50,13 +50,13 @@ func TestZoneMeasureServedUnderBothPathForms(t *testing.T) {
 		}
 	}
 	if obs := e.ZoneObservers(1); len(obs) != 1 || obs[0].Token != "a2" {
-		t.Errorf("zone 1 observers = %+v, want the registration under a2 that z1 made after z01", obs)
+		t.Errorf("zone 1 observers = %+v, want the registration under a2 that z01 made after z1", obs)
 	}
 	if obs := e.ZoneObservers(10); len(obs) != 1 || obs[0].Token != "a3" {
 		t.Errorf("zone 10 observers = %+v, want the registration under a3", obs)
 	}
 	input := e.measureETagInput(hexEUI(ru.WireEUI()))
-	for _, want := range []string{"face:a109]/z1" + "6040", "face:a109]/z10"} {
+	for _, want := range []string{"face:a109]/z01", "face:a109]/z10"} {
 		if !bytes.Contains(input, []byte(want)) {
 			t.Errorf("the d/config ETag input holds no %s: %q", want, input)
 		}

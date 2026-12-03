@@ -42,20 +42,21 @@ func (o Options) ZoneOwner(zone int) string {
 func (o Options) CoordinatorOwns(zone int) bool { return o.ZoneOwner(zone) == ZoneOwnerCoordinator }
 
 // ownerZoneResource is the path of the measure of an owned zone on the
-// coordinator: z<N>, N in decimal without leading zeros. The wall thermostat
+// coordinator: z<NN>, N in two decimal digits (z01, z10). The wall thermostat
 // keeps one outgoing observe subscription per peer, port and path
 // (coap_sub_add@0x218ac), so each owned zone needs a path of its own. The path
 // field holds 4 bytes with the slash, so N has at most 2 digits.
 // coap_sub_remove_match@0x21850 frees an entry whose stored path is a prefix
-// of the new one, so a registration of z10 frees z1. The form z<NN> has no such
-// prefix, but on a plant the thermostat registered z08 and z10 and never z01,
-// z02, z03 and z05 (cause not known), so it is not served.
-func ownerZoneResource(zone int) string { return "z" + strconv.Itoa(zone) }
+// of the new one: memcmp over the length of the stored path. So no path starts
+// with another. With z<N> and no leading zero, each registration of z10 freed
+// z1, and zone 1 had no observer for 30 minutes after each reload of the
+// thermostat (seen on a plant).
+func ownerZoneResource(zone int) string { return fmt.Sprintf("z%02d", zone) }
 
 // ownerZonePath returns N of a path z<N>: 1 or 2 digits, with or without a
 // leading zero. A device that holds a zone document of a build that served
-// z<NN> still asks that form. The path "z" and the resources "z/p" or "z/s"
-// are not owner zone paths.
+// z<N> with no leading zero still asks that form. The path "z" and the
+// resources "z/p" or "z/s" are not owner zone paths.
 func ownerZonePath(path string) (int, bool) {
 	digits, ok := strings.CutPrefix(path, "z")
 	if !ok || len(digits) == 0 || len(digits) > 2 || !isAllDigits(digits) {

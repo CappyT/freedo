@@ -28,7 +28,7 @@ func TestZoneConfigDocumentCoordinatorOwner(t *testing.T) {
 	// 8000 lists the valve as a member: put that one back.
 	want = bytes.Replace(want, zoneConfigTestTLV(0x8000, []byte(coordinator+"s")), zoneConfigTestTLV(0x8000, []byte(valve+"s")), 1)
 	// 6040 names the path of the zone, not z/p: one observe subscription per path.
-	want = bytes.ReplaceAll(want, zoneConfigTestTLV(0x6040, []byte(valve+"p")), zoneConfigTestTLV(0x6040, []byte(coordinator[:len(coordinator)-2]+"z3")))
+	want = bytes.ReplaceAll(want, zoneConfigTestTLV(0x6040, []byte(valve+"p")), zoneConfigTestTLV(0x6040, []byte(coordinator[:len(coordinator)-2]+"z03")))
 	if !bytes.Equal(doc.Body, want) {
 		t.Errorf("body = %x\nwant   %x", doc.Body, want)
 	}
@@ -50,7 +50,7 @@ func TestZoneConfigMeasureEndpointPerZone(t *testing.T) {
 	in := fixtureInstall(t)
 	in.Options.ZoneOwners = map[int]string{8: ZoneOwnerCoordinator, 10: ZoneOwnerCoordinator}
 	for zone, want := range map[int]string{
-		8:  "coap://[fe80:0:0:0:21b:c507:face:a109]/z8",
+		8:  "coap://[fe80:0:0:0:21b:c507:face:a109]/z08",
 		10: "coap://[fe80:0:0:0:21b:c507:face:a109]/z10",
 		3:  "coap://[fe80:0:0:0:21b:c507:fade:a408]/z/p",
 	} {
@@ -64,7 +64,8 @@ func TestZoneConfigMeasureEndpointPerZone(t *testing.T) {
 	}
 }
 
-// TestOwnerZonePath: z<N> has 1 or 2 digits and no leading zero.
+// TestOwnerZonePath: a request names its zone as z<N> with 1 or 2 digits, with
+// or without a leading zero.
 func TestOwnerZonePath(t *testing.T) {
 	for path, want := range map[string]int{"z1": 1, "z8": 8, "z10": 10, "z99": 99, "z01": 1, "z08": 8} {
 		if n, ok := ownerZonePath(path); !ok || n != want {
@@ -74,6 +75,32 @@ func TestOwnerZonePath(t *testing.T) {
 	for _, path := range []string{"", "z", "z/p", "z/s", "z001", "z100", "z-1", "z1/p", "zz", "z+1", "h/7654321/z/1/s"} {
 		if n, ok := ownerZonePath(path); ok {
 			t.Errorf("ownerZonePath(%q) = %d, want no match", path, n)
+		}
+	}
+}
+
+// TestOwnedZonePathsShareNoPrefix: the wall thermostat frees a subscription
+// whose stored path is a prefix of a new one (coap_sub_remove_match@0x21850)
+// and stores a path of at most 4 characters with its slash
+// (coap_sub_add@0x218ac). So no served path starts with another, each fits,
+// and each names its zone.
+func TestOwnedZonePathsShareNoPrefix(t *testing.T) {
+	paths := map[int]string{}
+	for zone := 1; zone <= 99; zone++ {
+		p := ownerZoneResource(zone)
+		if len("/"+p) > 4 {
+			t.Errorf("zone %d: /%s is longer than the 4 characters of the thermostat", zone, p)
+		}
+		if n, ok := ownerZonePath(p); !ok || n != zone {
+			t.Errorf("zone %d: ownerZonePath(%q) = %d %t", zone, p, n, ok)
+		}
+		paths[zone] = p
+	}
+	for a, pa := range paths {
+		for b, pb := range paths {
+			if a != b && strings.HasPrefix(pb, pa) {
+				t.Errorf("the path %s of zone %d starts with the path %s of zone %d", pb, b, pa, a)
+			}
 		}
 	}
 }
