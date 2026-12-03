@@ -81,15 +81,22 @@ owner. It never consumes a member's `h/<home>/z/N/act`. The observe works this w
   (`memcmp` over the stored length, static analysis). The thermostat has one observe slot per
   zone (11 slots). When several zones name the same URI, each registration deletes the one
   before, and the other slots lapse into their fallback and register again in a loop (seen on
-  the plant with zones 1, 3 and 8). With the coordinator as owner, freedo writes `/z<N>` in
-  `6040` of owned zone N (`/z1`, `/z8`, `/z10`), `N` of at most 2 digits and with no leading
-  zero. With this form a registration of `/z10` frees the entry of `/z1`: zone N (1 to 9)
-  collides with the zones N0 to N9. Seen on a plant with zones 1 and 10: the two zones register
-  again in turn, each about 30 minutes after the other. A two-digit form (`/z01`) has no such
-  prefix, but on that plant the thermostat registered `/z08` and `/z10` and never `/z01`,
-  `/z02`, `/z03` and `/z05` (two runs, cause not known), so freedo does not serve it. A request
-  can use both forms, and the legacy `z/p` with no query stays an accepted request for a
-  thermostat that holds an older document.
+  the plant with zones 1, 3 and 8). With the coordinator as owner, freedo writes a path of its own
+  in `6040` of each owned zone: `/z<NN>`, `N` in two digits (`/z01`, `/z08`, `/z10`). No such path
+  starts with another, so no registration frees the entry of another zone. With `N` of no leading
+  zero (`/z1`, `/z10`), each registration of `/z10` freed the entry of `/z1`: zone N (1 to 9)
+  collided with the zones N0 to N9. Seen on a plant with zones 1 and 10 on 2026-12-03: after each
+  reload of the observe table the thermostat registered `/z1`, then `/z10` 30 s later, answered the
+  next notification of zone 1 with an RST, and registered `/z1` again 30 minutes later. A
+  registration of `/z1` does not free `/z10`: the compare runs over the 4 bytes of the stored
+  `/z10`. On the same day and plant, with the two-digit form, the thermostat registered `/z01`,
+  `/z02`, `/z03`, `/z05`, `/z08` and `/z10` in 30 s and took the notifications of each zone after
+  that, with no RST. `coap_uri_parse`@0x1d920 reads no character of the path. On 2026-12-02 the
+  two-digit form failed in two runs on that plant: the thermostat registered `/z08` and `/z10` and
+  never the other four. Those runs used a bridge that damaged weak frames (see "Weak frames and the
+  RX FIFO read"), and the thermostat is the weakest device of that plant, at -88 dBm. That the
+  damage was the cause is not proven. A request can use both forms, and the legacy `z/p` with no
+  query stays an accepted request for a thermostat that holds an older document.
 - A notification matches its subscription by token alone (`coap_sub_find_by_token`@0x2181c).
   `coap_sub_notify_dispatch`@0x21930 drops a notification whose Observe value equals the last
   one and accepts a lower one, so each notification of a registration needs a new value.
