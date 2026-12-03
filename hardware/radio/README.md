@@ -1216,6 +1216,14 @@ talks to the host over USB. Items 8 to 10 serve the full build only. Item 14 ser
     an input without a pull (section 3), so it floats. A firmware build for the usb board must drive the six pins
     low as outputs, or enable their internal pull-downs (45 kohm typical, MINI-1 DS Table 6-3). Do not run this
     build on a full board: INTn (GPIO10) and MISO (GPIO12) are W5500 outputs, and GPIO9 low holds the W5500 in reset.
+15. Quiet SPI lines: keep the two measures of the bench sketch. Set the weakest drive strength
+    (`gpio_set_drive_capability(..., GPIO_DRIVE_CAP_0)`) on the radio SCLK, MOSI and CSn (GPIO39, 41, 40) after
+    `SPI.begin`, and read the RX FIFO with its data bytes in one transfer. On the bench bridge the SPI clock of the
+    ESP32 costs a weak frame a bit at each FIFO read, and each measure gains about 7 dB (`docs/PROTOCOL.md`, "Weak
+    frames and the RX FIFO read"). Set the weakest drive on the W5500 outputs (GPIO11, 13, 14) too, after the W5500
+    start, and check that the W5500 still answers at its SPI clock. Keep the radio FIFO read at the clock of the
+    other radio accesses: on the bench a FIFO read at another clock spreads wrong bits over the frame. The edge rate
+    of the S3 pads against the ESP32 pads is not measured (section 8.6).
 
 ## 8. Open items and bring-up checks
 
@@ -1236,6 +1244,10 @@ talks to the host over USB. Items 8 to 10 serve the full build only. Item 14 ser
 8. W5500 RX termination: 82R follows the ExternalMag reference. No document explains the 49.9R of the magjack
    reference.
 9. Y301 crystal stray (3 pF) is an estimate. The bring-up tunes it.
+10. SPI clock into the receiver: on the bench bridge the SPI clock of the ESP32 damages weak frames at the RX FIFO
+    read, and the path into the receiver is not measured. Section 8.6 reads the board for the same exposure. The
+    W5500 bus is a second SPI clock that the bench bridge does not have. Measure both on the first board
+    (section 8.2).
 
 ### 8.2 Bring-up checks
 
@@ -1258,6 +1270,13 @@ talks to the host over USB. Items 8 to 10 serve the full build only. Item 14 ser
   lower). Check the 2nd and 3rd harmonics and the spurs.
 - [ ] RSSI, packet loss and sensitivity against the old module: same devices, same positions, side by side for
   several hours.
+- [ ] Weak frames against the SPI clocks (open item 10): send frames over 61 bytes at a level near the sensitivity
+  limit, from a signal generator and a step attenuator into J1, or from weak devices. Take the level at which
+  half of the frames are intact and the position of the wrong bits, as in `docs/PROTOCOL.md`, "Weak frames and the
+  RX FIFO read". Compare: the default and the weakest drive of the radio SPI outputs, a FIFO read with a transfer
+  for each byte and in one transfer, the W5500 idle and under a ping flood, USB and Ethernet transport, USB and
+  PoE power. Take every probe off TP101 to TP106 first. The result on the bench bridge changes from day to day,
+  so alternate the cases.
 - [ ] `freedo-dev autotune` in receive only. Store the new FSCTRL0 calibration.
 - [ ] Ethernet: 100M full-duplex auto-negotiation with a switch, link and activity LEDs, ping loss over a long
   cable. J301 pin 1 to pin 1 with a patch cable.
@@ -1343,6 +1362,24 @@ These changes remove a block, change a module or change the board class. They ar
 | C322, C323 as 1206 (C9196, Basic) | $3.07 for each Economic order. Nothing in Standard PCBA. | The pad gap falls to about 1.8 mm, below the 2.0 mm isolation rule. |
 | L1 as 0R (C17168) | $3.07 for each Economic order. | No bead between 3V3 and the radio supply. |
 | U203 as AMS1117-3.3 (C6186, Basic) | $3.07 for each Economic order. | No soft-start (USB attach, E05), 15 V input limit. Not recommended. |
+
+### 8.6 Review of the SPI clock coupling, 2026-12-03
+
+On the bench bridge (ESP32 devkit, CC1101 module on wires, SPI at 6 MHz) the SPI clock of the ESP32 costs a weak
+frame a bit at each RX FIFO read: `docs/PROTOCOL.md`, "Weak frames and the RX FIFO read". The weakest drive
+strength and a FIFO read in one transfer each gain about 7 dB there. The path into the receiver is not measured.
+This review reads the board files for the same exposure. The lengths and distances come from a script over
+`freedo-radio.kicad_pcb`. The verdicts are estimates: the board is not built.
+
+| ID | Finding | State |
+| --- | --- | --- |
+| S1 | The radio bus runs on F.Cu, 0.21 mm over the In1.Cu ground: SCLK 31.0 mm, CSn and MOSI 37.6 mm, MISO 38.6 mm, GDO0 42.5 mm, GDO2 52.3 mm. In1.Cu has no slot or split under the bus. Each SPI net has one B.Cu stub of 4.7 to 9.6 mm to its test pad. The bus stays 7.7 mm or more from the antenna feed. | A path through the air is weaker than on wires. No change. |
+| S2 | R209 33R sits at U201, 3 mm from pad 35: a source termination of SCLK. MOSI and CSn have no series resistor. | Open, needs a decision before fabrication: a DNP 0402 capacitor to GND at U1 pad 15, which makes R209 an RC filter of the clock edge, and series resistor footprints on MOSI and CSn at U201. R209 can go up to about 220R at bring-up: check the CC1101 SPI timing at 6 MHz first. |
+| S3 | 3V3_RF: L1, then C1 10 uF at 2.2 mm and C2 100 nF at 1.7 mm from U1 pad 1. L1 has its own 3V3 trunk from U203. | A path through the supply is weaker than on wires. No change. |
+| S4 | The 3V3_RF branch from L1 to R210 runs 12.7 mm on F.Cu and has no via. For 7.6 mm it runs 1.0 mm from CC_GDO2, which toggles at the FIFO threshold. Section 6.4 says that R210 pad 1 takes a via. | Open: correct section 6.4, or feed R210 another way. |
+| S5 | A path through the SCK pin of the CC1101 inside the module does not depend on the layout. | Firmware: section 7, item 15. |
+| S6 | The W5500 bus is new: it runs at 20 to 26.67 MHz while frames are on air. ETH_SCK, MOSI, MISO and CS are 12.1 to 16.7 mm long on F.Cu, 25 mm or more from U1 and 36 mm or more from the antenna feed. Y301 is 26 mm from U1. | Not measured: bring-up check in section 8.2. If it shows an effect, hold the W5500 SPI traffic while a frame arrives. |
+| S7 | Section 7 did not ask for the two measures of the bench sketch. Section 8.2 had no check with long weak frames. | Fixed: section 7 item 15, open item 10, the check in section 8.2. |
 
 ## 9. Sources
 
