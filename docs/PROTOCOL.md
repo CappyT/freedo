@@ -285,9 +285,12 @@ switch between home and away, whichever comes first. A timer and a next block
 share 3, because no deadline goes on the air. freedo writes the rule
 `until_auto_change` as `6240=1`. It arms a timer for the next block (none
 without a program). It ends the overlay at the switch between home and away with
-the write of an elapsed timer. The capture holds no end of a `TADO_MODE`
-overlay, so that end write is the timer expiry, not a read value. The capture is
-a room zone: hot water takes `6240=1` by analogy.
+the write of an elapsed timer. That capture holds no end of a `TADO_MODE`
+overlay. A capture of 2026-12-03 holds one, at a switch to away: the cloud wrote the away block
+(`6160=2 61e0=0 6240=0 62e0=0`) with no `6440` to the zone of the overlay, and the same block
+with `6440=0001` to the zones with no overlay. So the end write has the shape of an elapsed
+timer, with the block of the new mode. Both captures are room zones: hot water takes `6240=1`
+by analogy.
 
 A manual change on a valve (the wheel) is a device overlay. The valve sends
 `CON PUT h/<home>/z/N/overlay` with `6280` (the new setpoint), `6240=2` and
@@ -1279,7 +1282,8 @@ captured.
 ### Zone owner, measure and state pushes
 
 These facts come from static analysis of the valve image (V) and the wall thermostat nRF52
-image (T). No capture of a zone with several members confirms them yet. All zone-plane
+image (T). A capture of zones with several members on the commercial bridge confirms a part of
+them: see "Capture of 2026-12-03" at the end of this section. All zone-plane
 requests come from one protothread (V 0x28824, T 0x27c7c, same structure and constants).
 
 The owner of a zone is the device whose `d/config` `015e` record for that zone has role bit
@@ -1441,8 +1445,45 @@ Sync icon:
   push with `2.xx` or `4.04` for 10 minutes. On an owner, one `8000` URI is enough. When the
   coordinator owns the zone, `63a0` names the coordinator.
 
-Open: the CoAP tick unit, config URIs 0x1d6 and 0x1d7, the meaning of `62a0` in the `z/p`
-answer, and whether the owner sends its push to its own `8000` entry over the air.
+Open: the meaning of `62a0` in the `z/p` answer.
+
+Capture of 2026-12-03, on the plant of the owner with the commercial bridge and the cloud, in
+receive only. The plant has 6 heating zones: two with two valves, one with the wall thermostat and
+a valve, three with one valve. The app API set and ended overlays, switched the home to away and
+back, and changed the measuring device of a zone. The capture shows:
+
+- The cloud writes `PUT z/s?id=N` (UDP 4005 to 5683) to one device of the zone: the device with
+  the duty `ZONE_LEADER` in the app API. The write leaves the bridge 0.4 to 2.5 s after the API
+  call (9 writes) and the device answers `2.04`.
+- The owner then sends `CON PUT z/s?lid=N` (UDP 5683 to 5683) to each other member in turn, and
+  to the bridge. A valve sent the first push 9 s after its `2.04` (2 writes), the wall thermostat
+  19 s (1 write). In a zone with two valves the owner sent three pushes: to the wall thermostat,
+  to the other valve and to the bridge. It sent none to its own address, although the zone
+  document of the cloud holds it: the `8000` list names the wall thermostat and both valves,
+  the `8400` list both valves, and `63a0` and `6040` the leader. The document is the same for
+  each member (one ETag).
+- The bridge forwards each push in a CSL window of its target, and the answer back to the sender.
+  Each member answers `2.04`. A member that took the block from the owner sends no push to the
+  owner. It sends one to the bridge.
+- The bridge answers `2.04` to a push that names its own address, a median of 0.9 s after the
+  frame (35 `z/s` and 297 `z/p` pushes). Tags `01d4` and `01d5` of `z/extui?lid=pzh` hold
+  `[aaaa::<bridge IID>]/z/s` and `[aaaa::<bridge IID>]/z/p`: these are the config URIs 0x1d6 and
+  0x1d7. After a start the bridge sent `GET z/extui?lid=pzh` to each of the 9 devices, and a `PUT`
+  with the two URIs to 4 of them in the first 3 minutes (capture of 2026-12-02).
+- `z/p`: the owner pushes to each member and to the bridge. A member answers `2.05` with `62a0`
+  in the CSL window of the forwarded frame, a median of 0.04 s after it (104 answers of 3
+  valves). A member also sends the copy that it holds to the bridge.
+- A device sends a new `z/p` after a step of more than 0.10 C (smallest step 0.11 C, 77 pushes),
+  after a step of more than 10 points of demand (smallest step 11, 14 pushes), at a change to or
+  from 0 or 100, and after a step of 5.1 % of its humidity (1 push). It repeats the push after
+  600 s with no change (7 pushes after 596 to 601 s, owners and members). The repeat is not in
+  the static analysis. It restarts the 1800 s watchdog of a member three times in each period.
+- CoAP retransmission: 60 of 67 second copies of a `CON` request of a device left 8.0 to 15.4 s
+  after the first copy, and the next gap was twice as long (median of 12 requests). The static
+  range is 10.0 to 15.0 s, so the tick is 1/128 s.
+- A stale push reverts an owner. After the change of the measuring device the old owner still
+  sent a `z/s?lid=N` push again. The new owner took it as a local change and sent `DELETE
+  h/<home>/z/N/overlay`, which the cloud answered `4.04`.
 
 ### Zone measure delivery
 
@@ -1464,7 +1505,9 @@ Firmware facts:
 - A valve acks the push at MAC level at once and can answer the `2.05` seconds to minutes
   later, under the MID of an earlier attempt. The plant log shows 78 late answers for the
   thermostat, with a lag of 1 to 261 s, and median lags of 75 s and 249 s for two valves.
-  Where the late answer waits in the firmware is not read.
+  Where the late answer waits in the firmware is not read. With a device as owner on the
+  commercial bridge, the same kind of member answers 0.04 s after the forwarded push (median of
+  104 answers, capture of 2026-12-03). So the late answer is not a property of the member alone.
 
 Rules of the coordinator:
 
@@ -1486,10 +1529,10 @@ Rules of the coordinator:
 - The member watchdog is 1800 s and the firmware owner pushes on a change of more than 0.10 C on
   `4060` or more than 10 points on `40a0`, with 0 and 100 always passing (V 0x2ed40). The zone
   option `measure_push` set to `change` uses the same thresholds, with a push at least every 5
-  minutes. It is experimental: no capture shows the
-  members keep the zone over such a push rate. A comment in the zone owner code reports a member
-  that went back to its own sensor between pushes 3 to 5 minutes apart. The conflict with the
-  1800 s watchdog is open.
+  minutes. It is experimental. A device owner on the commercial bridge pushes at each such change
+  and repeats the push after 600 s with no change (capture of 2026-12-03). A comment in the zone
+  owner code reports a member that went back to its own sensor between pushes 3 to 5 minutes
+  apart: that case is open.
 
 ### Who gives role bit 3
 
@@ -1511,14 +1554,25 @@ is inferred.
   The cloud API describes it as the temperature measuring device of the zone. A heating zone
   has one. The user can change it in the app or with `PUT /homes/{homeId}/zones/{zoneId}/measuringDevice`.
   The tado help article recommends the wall thermostat as measuring device when a room has a
-  thermostat and a radiator valve. No capture pairs a `duties` list with a `015e` record.
+  thermostat and a radiator valve. In the capture of 2026-12-03 the device with the duty
+  `ZONE_LEADER` is the measuring device of the app API and the sender of `h/<home>/z/N/act`
+  in each of the 6 heating zones. In zone 8, where the capture has the documents, it holds
+  `015e` role `0d` and the other valve `05`.
 - Captured cloud behavior: a lone valve gets `0d` (zones 2, 3, 10, 15, 16, 17). A thermostat
   with a valve in zone 1 holds `0b01`. A valve that moves into a room that has a device gets
   `0505` and the valve that was there first keeps `0d05`, within seconds of the move. The
   hot-water zone holds `0d00` on the thermostat. The wireless sensor `0d0b` comes from a third
   party coordinator, not from the cloud.
-- Not captured: a change of the measuring device in the app, the removal of a leader, and the
-  cloud default when a thermostat or a sensor joins a room that has a valve.
+- A change of the measuring device in the app API, in a zone with two valves (capture of
+  2026-12-03): the cloud sent `PUT d/config` with the whole new document to both valves, 1.1 s
+  and 6.7 s after the API call. The new leader got `015e` = `0d08` and the old one `0508`. Each
+  valve answered `2.04`, read `GET d/<serial>/config` with the ETag `ff..ff`, got `2.05`, and
+  read `h/<home>/z/8/config` again. While it read, a valve answered `5.03` to a `z/s` and to a
+  `z/p` push. The new leader reported `0182` = 0 on `d/<serial>/fallback`, read
+  `h/<home>/z/8/s`, and fed its own temperature to the zone 91 s after the API call. The
+  change back ran the same way, and the valve that lost the role then sent `GET z/p?lid=8`.
+- Not captured: the removal of a leader, and the cloud default when a thermostat or a sensor
+  joins a room that has a valve.
 - The firmware needs one holder of bit 3 in each heating zone and does not check which device
   it is.
 
@@ -1540,7 +1594,10 @@ zone, by a member change or a device removal, the next reload elects again and w
 ### Bridge as a tunnel
 
 These facts come from static analysis of the bridge image (B), the valve image (V) and the wall
-thermostat image (T). No capture confirms the hop behavior of a sleeping target.
+thermostat image (T). The capture of 2026-12-03 shows the hop to a sleeping target: the bridge
+sends the forwarded frame after a wake-up train, in a CSL window of the target. The forwarded
+copy left a median of 0.6 s after the frame of the sender for `z/p` (86 frames) and 1.0 s for
+`z/s` (29 frames), with the same MID, token and body.
 
 - The bridge is a UDP tunnel on port 4005 (`relay_udp4005_open` B 0x247d4). `udp4005_rx_cb`
   (B 0x31458) does not parse a datagram: it sends the source address, the source port and the
@@ -1564,8 +1621,9 @@ thermostat image (T). No capture confirms the hop behavior of a sleeping target.
   for every device kind. The handler sets a one-byte flag, writes `ff..ff` to `015a` and
   answers `2.04`, or `2.31` with a Block1 echo when more blocks follow (valve
   `config_block1_upload_handle` V 0x1f8ec, thermostat T 0x1e230, bridge B 0x3528c). A second
-  `PUT` before the `GET` changes nothing. The cloud decides when to send it. Its timing and
-  rate limit are not known.
+  `PUT` before the `GET` changes nothing. The cloud decides when to send it. After a change of
+  the measuring device it sent the `PUT` with the whole document to each device of the zone, 1
+  to 7 s after the API call (capture of 2026-12-03). Its rate limit is not known.
 - A `4.xx` or `5.xx` answer of a device goes to the cloud, or to the other device, unread. The
   bridge does not retry, drop, trigger or report. Its own `PUT z/s?lid=N` treats a `4.02` as
   a `2.04`.
@@ -2810,9 +2868,27 @@ On air, the live measurement reads about -5 units against the passive bench valu
 2026-11-02, release 0.12.0-beta.1, on the plant of the owner, with a module whose passive bench value
 is FSCTRL0 0x34: `POST /api/radio/calibrate` logged `round 1: correction -5 on 20 frames of 9
 sources, FSCTRL0 0x34 -> 0x2f`, then `FSCTRL0 0x2f measured on 20 frames of 8 sources, stored`. The
-readings came from the CMD_RECV and AUTOACK paths while the daemon transmitted. The cause is not
-known. The live measurement is therefore accepted only inside `TuneAccept`: from 0x34 that reading
-leaves the register where it is.
+readings came from the CMD_RECV and AUTOACK paths while the daemon transmitted. The live
+measurement is therefore accepted only inside `TuneAccept`: from 0x34 that reading leaves the
+register where it is.
+
+The reading depends on the SPI traffic of the bridge itself. In receive only, on the same module
+at FSCTRL0 0x34, with the commercial coordinator on, the median of each kind of frame changed with
+the firmware build and not with the sender (captures of 2026-12-02 and 2026-12-03):
+
+| Firmware build | Device Data | Device ACK | Coordinator ACK |
+| --- | --- | --- | --- |
+| Release 0.12.0-beta.13 | -1 | +5 | +1 |
+| First bench build, a transfer for each byte of the FIFO read | 0 | 0 | 0 |
+| Second bench build, a transfer for each byte, default or strongest drive (12 captures) | -4 to -6 | -4 to -8 | -4 to -7 |
+| Second bench build, FIFO read in one transfer, weakest drive (4 captures between the ones above) | -1 | -1 to 0 | -1.5 to -1 |
+| Tree build with the quiet SPI lines (17 minutes) | 0 (591 frames) | -1 (541) | -1 (616) |
+
+The three builds of the first rows read the FIFO in the same way and differ in the timing of
+their SPI accesses. So the SPI accesses of the bridge around a frame move the reading by up to 6
+units, about 10 kHz. With the quiet SPI lines of "Weak frames and the RX FIFO read" every kind
+of frame reads 0 or -1. The -5 of the live measurement fits this effect. It is not measured
+again with the transmitter on: [issue 30](https://github.com/CappyT/freedo/issues/30).
 
 ### Weak frames and the RX FIFO read
 
