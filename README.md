@@ -434,8 +434,8 @@ what is not verified on air. The routes are in [`docs/API.md`](docs/API.md). The
 
 | Function | Status | Notes |
 |---|---|---|
-| Manual change with the four end rules: manual, timer, until the next block, until the next automatic change | equal | `until_auto_change` writes `6240=1`, captured for rooms. No capture holds the end of that overlay. For hot water the value is not verified. |
-| Switch a zone off | equal | The form "off until the next block" is captured. The manual form is not. |
+| Manual change with the four end rules: manual, timer, until the next block, until the next automatic change | equal | `until_auto_change` writes `6240=1`, captured for rooms. The end of that overlay is captured for a room, at a switch to away. For hot water the value is not verified. |
+| Switch a zone off | equal | The form "off until the next block" and the manual form are captured. |
 | Resume the program, for a zone or for the whole home | equal | |
 | Boost for a zone or for all zones | equal | Home Assistant sends one command for each zone. |
 | Weekly schedule and copy | equal | In use on one plant: the rooms follow the blocks, and an edit reaches the valves. Several day programs in one document are not verified on air. |
