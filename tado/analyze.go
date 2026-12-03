@@ -270,6 +270,9 @@ func (a *Analyzer) record(f *Frame, class FrameClass, down bool, dev *devRecord,
 		a.log.Log(class.String(), srcLbl, dstLbl, rsnUnknownRes+" path="+res, f.Hex())
 	}
 	for _, t := range tlvs {
+		if t.isPadding() {
+			continue
+		}
 		info, ok := tagFor(t.Tag, tagRes)
 		if !ok {
 			a.log.Log(class.String(), srcLbl, dstLbl, rsnUnknownTag+"="+t.Tag, f.Hex())

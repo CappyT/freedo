@@ -125,6 +125,11 @@ func fillSerialID(p *AppPayload, pt []byte) {
 // message, which ParseApp never sees because the fragments hold no whole packet.
 func ParseTLVs(b []byte) []TLV { return parseTLVList(b) }
 
+// isPadding reports three zero bytes read as a record. A device that sends its
+// whole response buffer ends the list with them: the answer to GET z/extui
+// holds 68 after its two records.
+func (t TLV) isPadding() bool { return t.Tag == "0000" && len(t.Val) == 0 }
+
 // parseTLVList reads a run of [tag:2 BE][len:1][value] triples until the bytes
 // are exhausted. Trailing bytes that cannot form a full TLV are ignored.
 func parseTLVList(b []byte) []TLV {

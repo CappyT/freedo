@@ -2,6 +2,7 @@ package tado
 
 import (
 	"io"
+	"strings"
 	"testing"
 	"time"
 )
@@ -243,5 +244,54 @@ func TestSessionRequestReadsExtuiAgain(t *testing.T) {
 	e.OnFrame(request(0x0301))
 	if !e.extuiReads[key] {
 		t.Fatal("a retransmission of the session request took the read mark away")
+	}
+}
+
+// TestPaddedFragmentedAnswerIsNoUnhandledEvent: a device sends its whole
+// response buffer, so its answer to GET z/extui ends in zero bytes and takes
+// two fragments (plant of the owner, 2026-12-03: 134 bytes, 68 of them zero).
+// The zero bytes are no records, and a fragment is no parse failure. The first
+// fragment ends inside a text value here, as the one of a device does, so it
+// holds nothing that reads as a packet or as a record list.
+func TestPaddedFragmentedAnswerIsNoUnhandledEvent(t *testing.T) {
+	dev := mustHex("02a6cefa07c51b00")
+	e, log, _ := newTestEmu(t)
+	body := BuildExtuiBody(strings.Repeat("s", 60), strings.Repeat("p", 60))
+	body = append(body, make([]byte, 68)...)
+	pkt, err := BuildCoAP(CoAPReq{
+		Type: "ACK", Code: "2.05", MID: 0x7311, Token: []byte{0x74}, Payload: body,
+		SrcEUI: dev, DstEUI: BridgeEUI, SrcPort: coapPort, DstPort: bridgeCoAPPort,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fragments, err := Fragment6LoWPANDatagram(pkt, 0x7311)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fragments) < 2 {
+		t.Fatalf("%d fragments, the answer must take two", len(fragments))
+	}
+	for i, fragment := range fragments {
+		frame, err := BuildDataPending(NetworkKey, byte(i), BridgeEUI, dev[:5], WrapAppPayload(fragment, uint32(i+1), nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.OnFrame(frame.Bytes())
+	}
+	if st := e.Stats(); st.Reassembled != 1 || st.ICMPv6 != 0 {
+		t.Fatalf("reassembled %d datagrams and counted %d ICMPv6 frames, want 1 and 0", st.Reassembled, st.ICMPv6)
+	}
+	counts := log.Counts()
+	if n := countPrefix(counts, rsnUnknownTag); n != 0 {
+		t.Errorf("%d unknown tags logged for the zero bytes: %v", n, counts)
+	}
+	if n := counts[rsnAppParse]; n != 0 {
+		t.Errorf("%d parse failures logged for a fragment: %v", n, counts)
+	}
+	for _, n := range e.Nodes() {
+		if _, ok := n.Telemetry["0000"]; ok {
+			t.Errorf("the zero bytes reached the telemetry of %s: %v", n.Short, n.Telemetry)
+		}
 	}
 }

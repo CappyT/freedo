@@ -1042,9 +1042,13 @@ func (e *EmuState) onData(class FrameClass, raw []byte) []Action {
 	frag := IsFragment(f.Plaintext)
 	app := ParseApp(f.Plaintext)
 	_, icmp := UnicastICMPv6Type(f.Plaintext)
-	if app == nil && !icmp {
-		e.log.Log(class.String(), srcLbl, dstLbl, rsnAppParse, f.Hex())
-	} else if app != nil && !icmp {
+	switch {
+	case icmp:
+		// An ICMPv6 body is no TLV list, even when ParseApp's TLV heuristic reads
+		// an address or a checksum in it as tags: nothing here is cached.
+		ns.RxCounter = binary.LittleEndian.Uint32(f.Plaintext[4:8])
+		e.stats.ICMPv6++
+	case app != nil:
 		ns.RxCounter = app.Counter
 		if !frag {
 			// A fragment carries a 6LoWPAN fragment header where the CoAP packet
@@ -1052,11 +1056,10 @@ func (e *EmuState) onData(class FrameClass, raw []byte) []Action {
 			// reassembled payload is cached instead.
 			e.cacheBody(ns, srcEUI, app.CoAP, app.TLVs, class, srcLbl, dstLbl, f.Hex())
 		}
-	} else {
-		// An ICMPv6 body is no TLV list, even when ParseApp's TLV heuristic reads
-		// an address or a checksum in it as tags: nothing here is cached.
-		ns.RxCounter = binary.LittleEndian.Uint32(f.Plaintext[4:8])
-		e.stats.ICMPv6++
+	case !frag:
+		// A fragment holds no whole packet, so one that reads as nothing is no
+		// failure: the reassembly below reads the datagram.
+		e.log.Log(class.String(), srcLbl, dstLbl, rsnAppParse, f.Hex())
 	}
 
 	// A frame addressed elsewhere is passively observed, never acknowledged.
@@ -2192,6 +2195,9 @@ func (e *EmuState) cacheTLVs(ns *NodeState, tlvs []TLV, uri string, class FrameC
 	res := ResourceOf(uri, tlvs)
 	mon, monChanged := isHVACMon(uri), false
 	for _, t := range tlvs {
+		if t.isPadding() {
+			continue
+		}
 		prev := ns.raw[t.Tag]
 		ns.raw[t.Tag] = append([]byte{}, t.Val...)
 		if mon && !bytes.Equal(prev, t.Val) {
