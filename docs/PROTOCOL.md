@@ -447,7 +447,7 @@ ends its overlay: the return to schedule, a mode, or an overlay with no duration
 Until then the node still runs the overlay. So a tick that finds a write to the
 zone queued adds none. A return that the retry limit or a 4.xx other than 4.00 and
 4.02 drops leaves the deadline due for the next tick (`TestDroppedReturnKeepsTimer`,
-`TestModeEndsTimer`).
+`TestModeEndsTimer`). A reload that removes a zone drops its deadlines.
 
 A node that answers a write that arms or ends a deadline `4.00` or `4.02` takes no
 resend: `PUT z/s` answers `4.02` for a bad query or a zone id missing from the zone table
@@ -462,24 +462,6 @@ the device (stale zone table)" for `4.02` and "bad request" for `4.00`. It also 
 another path queued a trigger. Any other failure keeps the retry above
 (`TestTimerReturnRefusedClosesTheTimer`, `TestTimerStartRefusedClosesTheTimer`,
 `TestTimerRefusedRereadsOncePerHour`).
-
-The id of a deadline is the number of a declared zone, and its node is a member of that
-zone: the wall thermostat holds one deadline for the hot-water zone and one for its room.
-freedo drops a deadline whose node the installation does not declare as a member of the
-zone, or whose zone is not declared. A hot-water deadline also needs the zone to be the
-hot-water zone. The drop occurs when the stored state is restored and when the installation
-changes (`SetInstall`, which runs with no restore). The node builds its zone table again
-when it reads its new `d/config`, and it answers `4.02` to a write for a zone that is not
-in the table, so a return would get no further. A deadline of a declared zone stays while
-a write of that zone waits for the node: the node can take the write before it reads the
-new zone table, and it then needs the return. A deadline that stays elapses as any other,
-with the return write. A `4.02` answer to that return says that the zone table of the node
-agrees with the installation: freedo drops the deadline, where the same answer from a
-declared member closes it with a warning and a re-read. Each drop also removes the
-deadline from the stored state and logs `overlay-timer-dropped=<zone>` with the node. It
-causes no warning and no `d/config` re-read (`TestRestoreDropsTimerOfFormerMember`,
-`TestReloadDropsTimerOfFormerMember`, `TestReloadKeepsTimerOfQueuedWrite`,
-`TestExpiryReturnsTimerOfNonMember`, `TestTimersOfDeviceInTwoZones`).
 
 The node cache holds one heating block per node and records the zone that it came
 from. A write to another zone of the same node restates the zone cache instead.
