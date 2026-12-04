@@ -3241,60 +3241,6 @@ func overlayTimerNode(key string) string {
 	return eui
 }
 
-// timerZoneGone reports whether the installation declares no zone that the
-// timer can name: none of that number, or for a hot-water timer a zone of
-// another kind. No return write can be built for such a timer.
-func (e *EmuState) timerZoneGone(timer boostTimer) bool {
-	z, err := e.inst.ZoneByNumber(timer.id)
-	return err != nil || timer.dhw && z.Kind != ZoneHotWater
-}
-
-// timerStray reports whether the installation does not declare the node of the
-// timer key as a member of the zone that the timer names, or declares no such
-// zone (timerZoneGone). With no installation there is no declaration to check.
-func (e *EmuState) timerStray(key string, timer boostTimer) bool {
-	if e.inst == nil {
-		return false
-	}
-	if e.timerZoneGone(timer) {
-		return true
-	}
-	z, _ := e.inst.ZoneByNumber(timer.id)
-	node := overlayTimerNode(key)
-	for _, ref := range z.Members {
-		if d, err := e.inst.Resolve(ref); err == nil && d.wireHex() == node {
-			return false
-		}
-	}
-	return true
-}
-
-// dropStrayTimer drops the timer key with no write, also from the state to
-// save, and logs the node and the zone.
-func (e *EmuState) dropStrayTimer(key string) {
-	e.log.Log("Config", overlayTimerNode(key), "", rsnTimerDropped+"="+strconv.Itoa(e.boostTimers[key].id), "")
-	delete(e.boostTimers, key)
-	e.deliveredChanged = true
-}
-
-// dropStrayTimers drops every timer that timerStray reports. A restore and a
-// reload call it: each one can leave a timer on a node that left the zone. The
-// node drops the zone, and its overlay, when it reads its new d/config. A timer
-// of a declared zone stays while a write of that zone waits for the node: the
-// node can take the write before it reads the new zone table, and it then
-// needs the return.
-func (e *EmuState) dropStrayTimers() {
-	for key, timer := range e.boostTimers {
-		if !e.timerStray(key, timer) {
-			continue
-		}
-		if !e.timerZoneGone(timer) && e.zoneWriteQueued(overlayTimerNode(key), timer.id) {
-			continue
-		}
-		e.dropStrayTimer(key)
-	}
-}
-
 // armOverlayTimer starts or replaces the coordinator-side deadline of the
 // overlay zone id runs on target. w is the write just queued, nil when no write
 // goes with the deadline. A zero duration ends the deadline when the node takes
@@ -3377,9 +3323,7 @@ const timerRereadEvery = time.Hour
 // overlay behind it. The zone cache takes a block only when the node takes the
 // write, so the zone stays as the node holds it. The d/config re-read trigger
 // refreshes the zone table, at most once per timerRereadEvery for a node, also
-// when another path queued the trigger. A 4.02 from a node that the
-// installation does not declare in the zone is the right answer: the timer is
-// dropped with no refusal and no re-read (timerStray).
+// when another path queued the trigger.
 func (e *EmuState) closeRefusedTimer(srcEUI []byte, d *queuedDownlink, code string) {
 	key, gen := d.endsTimer, d.endsTimerGen
 	if d.armsTimer != "" {
@@ -3387,10 +3331,6 @@ func (e *EmuState) closeRefusedTimer(srcEUI []byte, d *queuedDownlink, code stri
 	}
 	timer, ok := e.boostTimers[key]
 	if !ok || key == "" || timer.gen != gen {
-		return
-	}
-	if code == "4.02" && e.timerStray(key, timer) {
-		e.dropStrayTimer(key)
 		return
 	}
 	delete(e.boostTimers, key)
