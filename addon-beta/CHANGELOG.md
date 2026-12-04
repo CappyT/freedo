@@ -507,3 +507,23 @@ pre-release has its notes here.
   firmware in transmit, and the endpoint read. Each device already held the endpoints of the
   coordinator, so the endpoint write did not run.
 - Documentation: how to take a plant back from the commercial bridge, with the times of that run.
+
+## 0.12.0-beta.18
+
+- Home Assistant: with "No boiler connection" on, the integration builds no boiler, flow limit,
+  energy or gas entity, and the event Alert raises no boiler fault. The integration reloads when
+  the option changes, and the reload removes the entities that an earlier setup built. A blueprint
+  that reads the sensor Outdoor temperature needs the outdoor sensor of Home Assistant instead.
+- API: `GET /api/boiler` gives `ReportAt`, the time of the last boiler report, and
+  `CircuitDemandAt`, the time of the last report of the circuit demand. `GET /api/health` gives
+  `link` for each device: the transmissions of the last hour, the acknowledged ones, and `weak`
+  from 20 transmissions with less than 80 % acknowledged.
+- Dashboard: the Boiler page shows the age of the boiler report and of the circuit demand. The
+  device list shows a weak radio link as the state of the device. While another coordinator
+  controls the devices, the dashboard shows one banner.
+- Run on a real plant with beta.17, one night, 9 devices, the 6 heating rooms owned by freedo:
+  17659 of 18520 wake-up trains acknowledged (95.4 %), 15 invalid Enhanced ACKs, no device
+  offline, no valve back on its own sensor with `measure_push: change`.
+- Bridge firmware: no change since beta.16. A bridge on the image of beta.16 or beta.17 needs no
+  flash.
+- Not run on a real plant yet: the changes of this release. This pre-release is the first run.
