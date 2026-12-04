@@ -50,6 +50,7 @@ from .model import (
     energy_state,
     fuel_unit,
     gas_state,
+    no_boiler,
     node_calibration,
     node_firmware,
     node_humidity,
@@ -264,17 +265,20 @@ async def async_setup_entry(
 ) -> None:
     coordinator = entry.runtime_data.coordinator
     data = coordinator.data
-    unsupported = boiler_unsupported(data)
-    entities: list[SensorEntity] = [
-        BoilerSensor(coordinator, d) for d in BOILER_SENSORS if d.boiler_attr not in unsupported
-    ]
-    if boiler_energy(data) is not None:
-        entities.append(BoilerSensor(coordinator, ENERGY_STATUS))
-    if boiler_gas(data) is not None:
-        entities.append(BoilerSensor(coordinator, GAS_STATUS))
-    for circuit in (data.boiler.get("flowLimit") or {}).get("circuits") or []:
-        entities.append(FlowLimitSensor(coordinator, int(circuit["id"]), "servedC"))
-        entities.append(FlowLimitSensor(coordinator, int(circuit["id"]), "computedC"))
+    boiler = not no_boiler(data)
+    entities: list[SensorEntity] = []
+    if boiler:
+        unsupported = boiler_unsupported(data)
+        entities += [
+            BoilerSensor(coordinator, d) for d in BOILER_SENSORS if d.boiler_attr not in unsupported
+        ]
+        if boiler_energy(data) is not None:
+            entities.append(BoilerSensor(coordinator, ENERGY_STATUS))
+        if boiler_gas(data) is not None:
+            entities.append(BoilerSensor(coordinator, GAS_STATUS))
+        for circuit in (data.boiler.get("flowLimit") or {}).get("circuits") or []:
+            entities.append(FlowLimitSensor(coordinator, int(circuit["id"]), "servedC"))
+            entities.append(FlowLimitSensor(coordinator, int(circuit["id"]), "computedC"))
     for short, dev in sorted(data.devices.items()):
         if dev.get("kind") == KIND_BRIDGE:
             continue
@@ -310,6 +314,9 @@ async def async_setup_entry(
 
     add_humidity()
     entry.async_on_unload(coordinator.async_add_listener(add_humidity))
+
+    if not boiler:
+        return
 
     # The energy sensors appear once the installation holds the boiler power.
     estimate = False

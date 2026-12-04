@@ -54,6 +54,7 @@ from custom_components.freedo.api import FreedoApiError, FreedoConnectionError  
 from custom_components.freedo.const import CONF_ROOM_TEMP_PAUSED  # noqa: E402
 from custom_components.freedo.model import OFFSET_MODES, ZONE_OVERLAY_RULES  # noqa: E402
 from custom_components.freedo.rooms import async_set_source  # noqa: E402
+from custom_components.freedo import sensor as freedo_sensor  # noqa: E402
 from test_model import (  # noqa: E402
     BOILER,
     CIRCUITS,
@@ -3530,6 +3531,77 @@ async def test_flow_switches_need_a_daemon_that_serves_the_flags(hass, client):
     entry = await setup_entry(hass, client)
     assert not has_entity(hass, entry, "switch", "flow_default_curve")
     assert not has_entity(hass, entry, "switch", "flow_auto_adapt")
+
+
+# Hub entities of the boiler, the flow limit and the fuel estimate, as
+# (platform, key), with a flow circuit and the energy and gas views served. The
+# sensors come from the descriptions, so a new boiler sensor is in the list.
+BOILER_ENTITIES = (
+    ("binary_sensor", "boiler_fault"),
+    ("binary_sensor", "boiler_data_stale"),
+    *(
+        ("sensor", f"boiler_{d.key}")
+        for d in (
+            *freedo_sensor.BOILER_SENSORS,
+            *freedo_sensor.ENERGY_SENSORS,
+            *freedo_sensor.GAS_SENSORS,
+            freedo_sensor.ENERGY_STATUS,
+            freedo_sensor.GAS_STATUS,
+            freedo_sensor.GAS_METER,
+        )
+    ),
+    ("sensor", "circuit1_servedC"),
+    ("sensor", "circuit1_computedC"),
+    ("number", "circuit1_flow_limit"),
+    ("number", "boiler_max_power"),
+    ("number", "boiler_min_power"),
+    ("number", "boiler_max_gas"),
+    ("number", "boiler_min_gas"),
+    ("switch", "flow_default_curve"),
+    ("switch", "flow_auto_adapt"),
+)
+
+
+def with_boiler_views(client):
+    with_flow_circuit(client)
+    with_gas(client)
+
+
+@pytest.mark.parametrize("no_boiler", [False, True])
+async def test_no_boiler_builds_no_boiler_entity(hass, client, no_boiler):
+    with_boiler_views(client)
+    client.settings_json["no_boiler"] = no_boiler
+    entry = await setup_entry(hass, client)
+    # The energy and gas sensors appear at a poll: one passes before the check.
+    await poll(hass)
+    for platform, key in BOILER_ENTITIES:
+        assert has_entity(hass, entry, platform, key) is not no_boiler, key
+    # The rooms and the devices keep their entities.
+    assert has_entity(hass, entry, "climate", "zone1_climate")
+    assert has_entity(hass, entry, "switch", "aaaa_child_lock")
+
+
+async def test_no_boiler_removes_the_boiler_entities_and_brings_them_back(hass, client):
+    with_boiler_views(client)
+    entry = await setup_entry(hass, client)
+    await poll(hass)
+    runtime = entry.runtime_data
+    assert all(has_entity(hass, entry, p, k) for p, k in BOILER_ENTITIES)
+
+    client.settings_json["no_boiler"] = True
+    await poll(hass)
+    # The poll saw the option and reloaded the entry, which removed the boiler
+    # entities from the registry: none stays as unavailable.
+    assert entry.runtime_data is not runtime
+    for platform, key in BOILER_ENTITIES:
+        assert not has_entity(hass, entry, platform, key), key
+    assert has_entity(hass, entry, "climate", "zone1_climate")
+
+    client.settings_json["no_boiler"] = False
+    await poll(hass)
+    await poll(hass)
+    for platform, key in BOILER_ENTITIES:
+        assert has_entity(hass, entry, platform, key), key
 
 
 async def test_flow_limit_shows_the_default_until_a_value_is_set(hass, client):

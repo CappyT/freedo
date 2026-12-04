@@ -39,6 +39,7 @@ from .model import (
     flow_circuit,
     flow_managed,
     fuel_unit,
+    no_boiler,
     zone_setting,
 )
 
@@ -64,21 +65,22 @@ async def async_setup_entry(
         # away temperature.
         if "away_temperature_c" in (data.zone_settings.get(zone.number) or {}):
             entities.append(AwayTemperatureNumber(coordinator, zone))
-    for circuit in sorted(data.circuit_sources):
-        if flow_circuit(data, circuit) is not None:
-            entities.append(FlowLimitNumber(coordinator, circuit))
-    # GET /api/install serves the boiler power and gas flow while the daemon
-    # holds an installation.
-    entities.extend(
-        number(coordinator)
-        for number in (
-            BoilerMaxPowerNumber,
-            BoilerMinPowerNumber,
-            BoilerMaxGasNumber,
-            BoilerMinGasNumber,
+    if not no_boiler(data):
+        for circuit in sorted(data.circuit_sources):
+            if flow_circuit(data, circuit) is not None:
+                entities.append(FlowLimitNumber(coordinator, circuit))
+        # GET /api/install serves the boiler power and gas flow while the daemon
+        # holds an installation.
+        entities.extend(
+            number(coordinator)
+            for number in (
+                BoilerMaxPowerNumber,
+                BoilerMinPowerNumber,
+                BoilerMaxGasNumber,
+                BoilerMinGasNumber,
+            )
+            if number.field in data.settings
         )
-        if number.field in data.settings
-    )
     async_add_entities(entities)
 
 

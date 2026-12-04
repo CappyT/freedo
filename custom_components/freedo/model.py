@@ -552,7 +552,8 @@ def active_alerts(data: FreedoData) -> dict[tuple[str, str], dict[str, Any]]:
                 data.zones[n].name if n in data.zones else str(n) for n in entry.get("zones") or []
             ],
         }
-    if boiler_fault(data):
+    # The daemon keeps the last Fault of the thermostat also with no_boiler on.
+    if boiler_fault(data) and not no_boiler(data):
         details = [str(code) for code in boiler_fault_codes(data) or []]
         diagnostic = boiler_diagnostic_code(data)
         if diagnostic is not None:
@@ -561,10 +562,17 @@ def active_alerts(data: FreedoData) -> dict[tuple[str, str], dict[str, Any]]:
     return out
 
 
+def no_boiler(data: FreedoData) -> bool:
+    """GET /api/install no_boiler: the plant has no boiler connection, so the
+    integration builds no boiler, flow limit or fuel entity."""
+    return data.settings.get("no_boiler") is True
+
+
 def installation_structure(data: FreedoData) -> tuple:
     """What the entities and the devices of the integration are built from: the
-    rooms with their members, and the devices with their names. A change of it
-    needs the entities built again."""
+    rooms with their members, the devices with their names, and whether the
+    plant has a boiler connection. A change of it needs the entities built
+    again."""
     return (
         tuple(sorted((z.number, z.kind, z.members) for z in data.zones.values())),
         tuple(
@@ -573,6 +581,7 @@ def installation_structure(data: FreedoData) -> tuple:
                 for short, dev in data.devices.items()
             )
         ),
+        no_boiler(data),
     )
 
 

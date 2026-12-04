@@ -899,7 +899,17 @@ def test_boiler_fault_alert_follows_fault(boiler, alert):
     assert (got["details"] if got else None) == alert
 
 
-LOST = {"device": "RU0000000001", "short": "cccc", "label": "Hall", "alerts": ["heatDemandLost"],
+def test_boiler_fault_alert_needs_a_boiler():
+    # A plant with no boiler connection raises no boiler fault, whatever the
+    # last report of the thermostat holds.
+    boiler = dict(BOILER, Present=True, Fault=True, FaultCodes=[291])
+    d = parse(HEALTH, ZONES, NODES, boiler, HOME, settings=dict(INSTALL, no_boiler=True))
+    assert (ALERT_BOILER_FAULT, "") not in active_alerts(d)
+    d = parse(HEALTH, ZONES, NODES, boiler, HOME, settings=dict(INSTALL, no_boiler=False))
+    assert (ALERT_BOILER_FAULT, "") in active_alerts(d)
+
+
+LOST ={"device": "RU0000000001", "short": "cccc", "label": "Hall", "alerts": ["heatDemandLost"],
         "zones": [1, 2, 7]}
 
 

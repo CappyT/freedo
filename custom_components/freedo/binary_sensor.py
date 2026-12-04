@@ -23,6 +23,7 @@ from .model import (
     boiler_diagnostic_code,
     boiler_fault,
     boiler_fault_codes,
+    no_boiler,
     zone_heating,
 )
 
@@ -34,7 +35,9 @@ async def async_setup_entry(
 ) -> None:
     coordinator = entry.runtime_data.coordinator
     data = coordinator.data
-    entities: list[BinarySensorEntity] = [BoilerFault(coordinator), BoilerDataStale(coordinator)]
+    entities: list[BinarySensorEntity] = []
+    if not no_boiler(data):
+        entities += [BoilerFault(coordinator), BoilerDataStale(coordinator)]
     for zone in data.heating_zones():
         entities.append(ZoneWindow(coordinator, zone))
         entities.append(ZoneHeating(coordinator, zone))

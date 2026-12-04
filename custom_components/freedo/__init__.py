@@ -22,7 +22,7 @@ from .const import CONF_TOKEN, DOMAIN
 from .coordinator import FreedoConfigEntry, FreedoCoordinator, FreedoRuntime
 from .entity import async_track_firmware, hub_device_info
 from .environment import async_setup_environment
-from .model import FreedoData, installation_structure
+from .model import FreedoData, installation_structure, no_boiler
 from .rooms import async_remove_issues, async_track_rooms, node_identifier, zone_identifier
 from .services import async_setup_services
 
@@ -45,6 +45,12 @@ _LOGGER = logging.getLogger(__name__)
 # Calibration.
 _REMOVED_ZONE_ENTITY = re.compile(
     r"_zone\d+_(room_temperature_correction|auto_offset|auto_offset_interval_sec)$"
+)
+
+# Hub entities of the boiler, the flow limit and the fuel estimate, by the key
+# after the entry id. A plant with no boiler connection gets none of them.
+_BOILER_ENTITY = re.compile(
+    r"boiler_\w+|circuit\d+_(flow_limit|servedC|computedC)|flow_default_curve|flow_auto_adapt"
 )
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -78,6 +84,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: FreedoConfigEntry) -> bo
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     _remove_departed(hass, entry, coordinator.data)
     _remove_retired_entities(hass, entry)
+    if no_boiler(coordinator.data):
+        _remove_boiler_entities(hass, entry)
     _follow_installation(hass, entry, coordinator)
     entry.async_on_unload(async_track_firmware(hass, coordinator))
     entry.async_on_unload(async_track_rooms(hass, coordinator))
@@ -124,6 +132,20 @@ def _remove_retired_entities(hass: HomeAssistant, entry: FreedoConfigEntry) -> N
     for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
         if _REMOVED_ZONE_ENTITY.search(entity.unique_id):
             _LOGGER.debug("Removing the retired entity %s", entity.entity_id)
+            registry.async_remove(entity.entity_id)
+
+
+@callback
+def _remove_boiler_entities(hass: HomeAssistant, entry: FreedoConfigEntry) -> None:
+    """Remove the boiler entities of a plant that has no boiler connection
+    (no_boiler). Built before the option, they stay in the registry as
+    unavailable."""
+    registry = er.async_get(hass)
+    prefix = f"{entry.entry_id}_"
+    for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+        key = entity.unique_id.removeprefix(prefix)
+        if key != entity.unique_id and _BOILER_ENTITY.fullmatch(key):
+            _LOGGER.debug("Removing the boiler entity %s", entity.entity_id)
             registry.async_remove(entity.entity_id)
 
 

@@ -32,6 +32,7 @@ from .model import (
     PAIR_WINDOW_MAX_SEC,
     Zone,
     in_zone,
+    no_boiler,
     node_child_lock,
     zone_setting,
 )
@@ -47,11 +48,12 @@ async def async_setup_entry(
         AwaySwitch(coordinator),
         OfflineScheduleSwitch(coordinator),
     ]
-    entities.extend(
-        switch(coordinator)
-        for switch in (FlowDefaultCurveSwitch, FlowAutoAdaptSwitch)
-        if switch.field in coordinator.data.settings
-    )
+    if not no_boiler(coordinator.data):
+        entities.extend(
+            switch(coordinator)
+            for switch in (FlowDefaultCurveSwitch, FlowAutoAdaptSwitch)
+            if switch.field in coordinator.data.settings
+        )
     if coordinator.data.pair_window is not None:
         entities.append(PairingModeSwitch(coordinator))
     for short, dev in sorted(coordinator.data.devices.items()):
