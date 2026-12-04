@@ -97,6 +97,12 @@ The integration and the options of the add-on have English, Italian, German and 
 | sensor Temperature source state | heating zone | `/api/zones` `declared[].externalTemp`, `/api/install/zones` `owner` |
 | select Profile | hub | `/api/presets` `id`, `name`, `active`; writes `POST /api/presets/{id}/activate` |
 
+A plant with no boiler connection (`GET /api/install` `no_boiler`) gets none of the boiler, flow
+limit, energy and gas entities of the table, and the event Alert raises no boiler fault. The
+integration reloads when the option changes, and the reload removes the entities that an earlier
+setup built. The sensor Outdoor temperature is one of them: a blueprint that reads it needs the
+outdoor sensor of Home Assistant instead.
+
 ### Profiles
 
 Select Profile lists the program profiles of the daemon (`GET /api/presets`) and
