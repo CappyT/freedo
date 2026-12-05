@@ -406,7 +406,7 @@ export const it: Record<Key, string> = {
 	'boilerSetup.outdoor.stale': 'Temperatura esterna: {temp}, ma la lettura è troppo vecchia. La curva usa la mandata massima finché non ne arriva una nuova.',
 	'boilerSetup.outdoor.none': 'Nessuna temperatura esterna. Scegli un sensore esterno nelle opzioni dell’integrazione freedo in Home Assistant: senza, la curva usa la mandata massima.',
 	'boilerSetup.defaultCurve': 'Curva climatica predefinita',
-	'boilerSetup.defaultCurve.hint': 'Abbassa la mandata massima di 0-8 °C quando fuori fa più caldo: nessuna riduzione da circa -10 °C in giù, 8 °C da circa 15 °C in su. È ricavata dai dati di un impianto con radiatori e caldaia a condensazione. Serve la mandata massima.',
+	'boilerSetup.defaultCurve.hint': 'Abbassa la mandata massima di 0-8 °C quando fuori fa più caldo: nessuna riduzione da circa -10 °C in giù, 8 °C da circa 15 °C in su. È ricavata dai dati di un impianto con radiatori e caldaia a condensazione. Segue la temperatura esterna media delle ultime 24 ore. Serve la mandata massima.',
 	'boilerSetup.curve.label': 'Curva predefinita con mandata massima {limit}',
 	'boilerSetup.ownCurve': 'Curva propria: {circuit}',
 	'boilerSetup.ownCurve.on': 'Usa una curva propria per questo circuito',

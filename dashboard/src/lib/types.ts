@@ -335,7 +335,8 @@ export interface Boiler {
 	CircuitDemandAt?: string | null;
 	flowLimit: {
 		defaultC: number | null;
-		outdoor: { tempC: number; ageSec: number; stale: boolean } | null;
+		/** meanC: the 24 hour mean that the default curve follows. An older daemon sends none. */
+		outdoor: { tempC: number; meanC?: number | null; ageSec: number; stale: boolean } | null;
 		circuits: FlowCircuit[];
 	};
 	energy: EnergyEstimate;

@@ -406,7 +406,7 @@ export const en = {
 	'boilerSetup.outdoor.stale': 'Outdoor temperature: {temp}, but the reading is too old. The curve uses the highest flow temperature until a new one comes.',
 	'boilerSetup.outdoor.none': 'No outdoor temperature. Choose an outdoor sensor in the options of the freedo integration in Home Assistant: without one, the curve uses the highest flow temperature.',
 	'boilerSetup.defaultCurve': 'Default weather curve',
-	'boilerSetup.defaultCurve.hint': 'It lowers the highest flow temperature by 0 to 8 °C as it gets warmer outside: no reduction from about -10 °C down, 8 °C from about 15 °C up. It is a fit on the data of one plant with radiators and a condensing boiler. It needs the highest flow temperature.',
+	'boilerSetup.defaultCurve.hint': 'It lowers the highest flow temperature by 0 to 8 °C as it gets warmer outside: no reduction from about -10 °C down, 8 °C from about 15 °C up. It is a fit on the data of one plant with radiators and a condensing boiler. It follows the mean outdoor temperature of the last 24 hours. It needs the highest flow temperature.',
 	'boilerSetup.curve.label': 'Default curve with a highest flow temperature of {limit}',
 	'boilerSetup.ownCurve': 'Own curve: {circuit}',
 	'boilerSetup.ownCurve.on': 'Use an own curve for this circuit',

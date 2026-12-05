@@ -406,7 +406,7 @@ export const fr: Record<Key, string> = {
 	'boilerSetup.outdoor.stale': 'Température extérieure : {temp}, mais la mesure est trop ancienne. La courbe utilise le départ maximal jusqu’à une nouvelle mesure.',
 	'boilerSetup.outdoor.none': 'Aucune température extérieure. Choisissez une sonde extérieure dans les options de l’intégration freedo dans Home Assistant : sans elle, la courbe utilise le départ maximal.',
 	'boilerSetup.defaultCurve': 'Courbe de chauffe par défaut',
-	'boilerSetup.defaultCurve.hint': 'Elle baisse le départ maximal de 0 à 8 °C quand il fait plus doux dehors : aucune baisse à partir d’environ -10 °C et en dessous, 8 °C à partir d’environ 15 °C. Elle est tirée des données d’une installation avec radiateurs et chaudière à condensation. Elle demande le départ maximal.',
+	'boilerSetup.defaultCurve.hint': 'Elle baisse le départ maximal de 0 à 8 °C quand il fait plus doux dehors : aucune baisse à partir d’environ -10 °C et en dessous, 8 °C à partir d’environ 15 °C. Elle est tirée des données d’une installation avec radiateurs et chaudière à condensation. Elle suit la température extérieure moyenne des 24 dernières heures. Elle demande le départ maximal.',
 	'boilerSetup.curve.label': 'Courbe par défaut avec un départ maximal de {limit}',
 	'boilerSetup.ownCurve': 'Courbe propre : {circuit}',
 	'boilerSetup.ownCurve.on': 'Utiliser une courbe propre pour ce circuit',

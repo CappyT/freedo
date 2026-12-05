@@ -406,7 +406,7 @@ export const de: Record<Key, string> = {
 	'boilerSetup.outdoor.stale': 'Außentemperatur: {temp}, aber der Wert ist zu alt. Die Kurve nutzt die höchste Vorlauftemperatur, bis ein neuer kommt.',
 	'boilerSetup.outdoor.none': 'Keine Außentemperatur. Wählen Sie einen Außenfühler in den Optionen der freedo-Integration in Home Assistant: ohne ihn nutzt die Kurve die höchste Vorlauftemperatur.',
 	'boilerSetup.defaultCurve': 'Standard-Heizkurve',
-	'boilerSetup.defaultCurve.hint': 'Sie senkt die höchste Vorlauftemperatur um 0 bis 8 °C, wenn es draußen wärmer wird: keine Senkung ab etwa -10 °C abwärts, 8 °C ab etwa 15 °C aufwärts. Sie ist aus den Daten einer Anlage mit Heizkörpern und Brennwertkessel abgeleitet. Sie braucht die höchste Vorlauftemperatur.',
+	'boilerSetup.defaultCurve.hint': 'Sie senkt die höchste Vorlauftemperatur um 0 bis 8 °C, wenn es draußen wärmer wird: keine Senkung ab etwa -10 °C abwärts, 8 °C ab etwa 15 °C aufwärts. Sie ist aus den Daten einer Anlage mit Heizkörpern und Brennwertkessel abgeleitet. Sie folgt der mittleren Außentemperatur der letzten 24 Stunden. Sie braucht die höchste Vorlauftemperatur.',
 	'boilerSetup.curve.label': 'Standardkurve mit höchstem Vorlauf {limit}',
 	'boilerSetup.ownCurve': 'Eigene Kurve: {circuit}',
 	'boilerSetup.ownCurve.on': 'Eigene Kurve für diesen Kreis nutzen',

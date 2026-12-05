@@ -32,6 +32,7 @@
 	const circuitIds = $derived(data.circuits.map((c) => c.ID));
 	const outdoor = $derived(data.boiler?.flowLimit.outdoor ?? null);
 	const outdoorNow = $derived(outdoor && !outdoor.stale ? outdoor.tempC : null);
+	const outdoorMean = $derived(outdoor && !outdoor.stale ? (outdoor.meanC ?? outdoor.tempC) : null);
 
 	// The forms follow the daemon until the person changes a field.
 	let energy = $state<EnergyForm | null>(null);
@@ -193,7 +194,7 @@
 					<label class="check"><input type="checkbox" bind:checked={flow.defaultCurve} data-testid="default-curve" />{t('boilerSetup.defaultCurve')}</label>
 					<p class="note">{t('boilerSetup.defaultCurve.hint')}</p>
 					{#if flow.defaultCurve && typeof limit === 'number'}
-						<CurveChart at={(c) => defaultFlowAt(limit, c)} outdoorC={outdoorNow} label={t('boilerSetup.curve.label', { limit: fmt.degrees(limit) })} />
+						<CurveChart at={(c) => defaultFlowAt(limit, c)} outdoorC={outdoorMean} label={t('boilerSetup.curve.label', { limit: fmt.degrees(limit) })} />
 					{/if}
 				</fieldset>
 
