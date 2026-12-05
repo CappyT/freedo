@@ -69,6 +69,7 @@ func newAdaptRig(t *testing.T, store *stateStore, edit func(*tado.Install)) *ada
 	if err := d.restoreFlowAdapt(); err != nil {
 		t.Fatal(err)
 	}
+	d.restoreOutdoorHours()
 	r := &adaptRig{t: t, d: d, in: in, clock: clock}
 	r.served, _, _ = emu.ServedFlow(1)
 	return r

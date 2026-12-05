@@ -114,13 +114,14 @@ func TestFlowRestartKeepsTheServedValueUntilTheFirstPush(t *testing.T) {
 
 // TestFlowRestartFirstPushServesTheCurveAtOnce: the first value after a start
 // ignores the interval, so a push that differs from the stored value is served
-// at once.
+// at once. The outdoor mean keeps the 10 C sample from before the restart:
+// with -5 C it is 2.5 C, which gives 52 C.
 func TestFlowRestartFirstPushServesTheCurveAtOnce(t *testing.T) {
 	r := restartedDefaultCurve(t)
 	r.run(30*time.Minute, nil)
-	r.holdOutdoor(adaptStep, []float64{-5}, 54)
-	if len(r.writes) != 1 || r.writes[0].c != 54 {
-		t.Errorf("writes %v, want 54 alone", r.writes)
+	r.holdOutdoor(adaptStep, []float64{-5}, 52)
+	if len(r.writes) != 1 || r.writes[0].c != 52 {
+		t.Errorf("writes %v, want 52 alone", r.writes)
 	}
 }
 

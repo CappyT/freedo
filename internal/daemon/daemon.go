@@ -271,6 +271,11 @@ type daemon struct {
 	flowChanged map[int]time.Time
 	flowAdapt   map[int]*flowAdapt
 	flowTrimmed map[int]bool
+	// outdoorHours is the window of the outdoor mean and outdoorSlot the slot
+	// of its last sample. Both belong to the engine goroutine; see
+	// outdoor_mean.go.
+	outdoorHours []outdoorHour
+	outdoorSlot  time.Time
 	// thermal holds the heat-up model of each zone, heating the episode each
 	// zone runs now, thermalTarget the target each zone followed at the last
 	// tick, and early the block each zone started early. All four belong to
@@ -3330,6 +3335,7 @@ func (d *daemon) restoreHomeState(e *tado.EmuState) error {
 	if err := d.restoreFlowAdapt(); err != nil {
 		return err
 	}
+	d.restoreOutdoorHours()
 	if err := d.restoreRoomTemps(); err != nil {
 		return err
 	}

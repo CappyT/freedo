@@ -795,6 +795,23 @@ func (s *stateStore) SetFlowAdapt(ctx context.Context, stored map[int]storedFlow
 	return err
 }
 
+// OutdoorHours returns the window of the outdoor mean, see outdoor_mean.go.
+func (s *stateStore) OutdoorHours(ctx context.Context) ([]outdoorHour, error) {
+	var stored []outdoorHour
+	err := s.metaJSON(ctx, "outdoor_hours", &stored)
+	return stored, err
+}
+
+// SetOutdoorHours replaces the stored window of the outdoor mean.
+func (s *stateStore) SetOutdoorHours(ctx context.Context, stored []outdoorHour) error {
+	raw, err := json.Marshal(stored)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT OR REPLACE INTO meta (key, value) VALUES ('outdoor_hours', ?)`, string(raw))
+	return err
+}
+
 // ShiftRelease returns the shifts, per zone in centi-degrees, that the store
 // migration left to release (install.ShiftReleaseKey).
 func (s *stateStore) ShiftRelease(ctx context.Context) (map[int]int, error) {

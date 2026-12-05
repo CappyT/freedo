@@ -159,12 +159,14 @@ func TestFlowDefaultCurveYieldsToACurveOfItsOwn(t *testing.T) {
 
 // TestFlowDefaultCurveWritesAtMostOncePerInterval: an outdoor temperature that
 // keeps moving changes the served limit by the hysteresis or more, and not more
-// often than the minimum interval.
+// often than the minimum interval. The day at 20 C after the rise brings the
+// 24 hour mean to 20 C.
 func TestFlowDefaultCurveWritesAtMostOncePerInterval(t *testing.T) {
 	r := newDefaultCurveRig(t, nil)
 	r.run(12*time.Hour, func(elapsed time.Duration) {
 		r.outdoor(-5 + 25*elapsed.Hours()/12) // -5 C to 20 C
 	})
+	r.run(24*time.Hour, func(time.Duration) { r.outdoor(20) })
 	if len(r.writes) < 4 {
 		t.Fatalf("writes %v, want several steps", r.writes)
 	}
@@ -313,15 +315,21 @@ func (r *adaptRig) holdOutdoor(span time.Duration, values []float64, want float6
 
 // TestFlowDefaultCurveHysteresisUsesUnroundedValue: a reading that crosses a
 // rounding boundary of the reduction does not move the served limit; it moves
-// once the unrounded value is a full hysteresis away.
+// once the unrounded value is a full hysteresis away. Each step empties the
+// window of the outdoor mean, so the mean is the value of that step.
 func TestFlowDefaultCurveHysteresisUsesUnroundedValue(t *testing.T) {
 	r := newDefaultCurveRig(t, nil)
-	r.holdOutdoor(35*time.Minute, []float64{11.5}, 49) // exact 49.005
+	hold := func(span time.Duration, values []float64, want float64) {
+		t.Helper()
+		r.d.outdoorHours = nil
+		r.holdOutdoor(span, values, want)
+	}
+	hold(35*time.Minute, []float64{11.5}, 49) // exact 49.005
 	n := len(r.writes)
-	r.holdOutdoor(3*time.Hour, []float64{13.0, 13.1, 13.6, 13.1}, 49)
-	r.holdOutdoor(35*time.Minute, []float64{15}, 48) // exact 48.0
-	r.holdOutdoor(3*time.Hour, []float64{12.5, 13.0, 12.5}, 48)
-	r.holdOutdoor(35*time.Minute, []float64{11}, 49)
+	hold(3*time.Hour, []float64{13.0, 13.1, 13.6, 13.1}, 49)
+	hold(35*time.Minute, []float64{15}, 48) // exact 48.0
+	hold(3*time.Hour, []float64{12.5, 13.0, 12.5}, 48)
+	hold(35*time.Minute, []float64{11}, 49)
 	if len(r.writes) != n+2 {
 		t.Errorf("writes %v, want 2 after the first served limit", r.writes)
 	}
@@ -345,5 +353,27 @@ func TestFlowCurveHysteresisUsesUnroundedValue(t *testing.T) {
 	r.holdOutdoor(35*time.Minute, []float64{4.3}, 48) // exact 48.375
 	if len(r.writes) != n+2 {
 		t.Errorf("writes %v, want 2 after the first served limit", r.writes)
+	}
+}
+
+// TestFlowDefaultCurveFollowsTheDailyMean: a daily swing from 13 C at the
+// start to 3.6 C at night, as on a plant in December. On the current reading
+// the served limit would go from 49 to 51 C every night and back every day. On
+// the 24 hour mean it keeps the first value: the mean of 8.3 C computes 50 C,
+// inside the 2 C hysteresis.
+func TestFlowDefaultCurveFollowsTheDailyMean(t *testing.T) {
+	r := newDefaultCurveRig(t, defaultFlowTiming)
+	r.run(72*time.Hour, func(elapsed time.Duration) {
+		r.outdoor(8.3 + 4.7*math.Cos(2*math.Pi*elapsed.Hours()/24))
+	})
+	if len(r.writes) != 1 || r.served != 49 {
+		t.Errorf("writes %v, want 49 alone", r.writes)
+	}
+	outdoor := r.d.flowLimitView(r.d.emu)["outdoor"].(map[string]any)
+	if mean, _ := outdoor["meanC"].(float64); math.Abs(mean-8.3) > 0.1 {
+		t.Errorf("meanC %v, want 8.3", outdoor["meanC"])
+	}
+	if c := r.circuit(); c["reductionC"] != 6 || c["computedC"] != 50 {
+		t.Errorf("view %v, want a reduction of 6 and 50 computed", c)
 	}
 }

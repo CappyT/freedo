@@ -13,7 +13,9 @@ package daemon
 // Each change also moves the ETag of the thermostat config: the thermostat then
 // rereads all of it, which costs minutes of 5.03 on zone measures.
 // The step is measured on the value before its rounding to whole degrees, so a
-// reading near a rounding boundary does not move the served limit.
+// reading near a rounding boundary does not move the served limit. The default
+// curve follows the 24 hour mean of the outdoor temperature, see
+// outdoor_mean.go.
 
 import (
 	"encoding/hex"
@@ -59,10 +61,10 @@ func (d *daemon) flowCeiling(o tado.Options, id int, now time.Time) int {
 		if curve, ok := o.EnabledFlowCurve(id); ok {
 			return curve.FlowAt(*outdoor)
 		}
-		if flowDefaultCurve(o, id) {
-			limit, _ := o.FlowLimit()
-			return tado.DefaultFlowAt(limit, *outdoor)
-		}
+	}
+	if outdoor := d.defaultCurveOutdoor(o, now); outdoor != nil && flowDefaultCurve(o, id) {
+		limit, _ := o.FlowLimit()
+		return tado.DefaultFlowAt(limit, *outdoor)
 	}
 	return flowBase(o)
 }
@@ -73,10 +75,10 @@ func (d *daemon) flowCeilingExact(o tado.Options, id int, now time.Time) float64
 		if curve, ok := o.EnabledFlowCurve(id); ok {
 			return curve.ExactFlowAt(*outdoor)
 		}
-		if flowDefaultCurve(o, id) {
-			limit, _ := o.FlowLimit()
-			return tado.ExactDefaultFlowAt(limit, *outdoor)
-		}
+	}
+	if outdoor := d.defaultCurveOutdoor(o, now); outdoor != nil && flowDefaultCurve(o, id) {
+		limit, _ := o.FlowLimit()
+		return tado.ExactDefaultFlowAt(limit, *outdoor)
 	}
 	return float64(flowBase(o))
 }
@@ -140,6 +142,7 @@ func (d *daemon) tickFlowLimits(e *tado.EmuState) bool {
 		return false
 	}
 	now := d.retryNow()
+	d.sampleOutdoor(inst.Options, now)
 	changed := false
 	for i := range inst.Circuits {
 		c := &inst.Circuits[i]
@@ -263,7 +266,8 @@ func (d *daemon) postOutdoor(w http.ResponseWriter, r *http.Request) {
 // and adaptReason describe the adaptation: its limit, and when and why it last
 // moved. defaultCurve says that the circuit follows the default curve, and
 // reductionC how far under options.flow_limit_c it puts the limit now: null
-// while the outdoor reading is missing or stale.
+// while the outdoor reading is missing or stale. meanC is the 24 hour mean that
+// the default curve follows.
 func (d *daemon) flowLimitView(e *tado.EmuState) map[string]any {
 	out := map[string]any{"outdoor": nil, "circuits": []map[string]any{}}
 	inst := d.inst.Load()
@@ -277,12 +281,17 @@ func (d *daemon) flowLimitView(e *tado.EmuState) map[string]any {
 	}
 	if r := d.outdoor; r != nil {
 		age := now.Sub(r.at)
-		out["outdoor"] = map[string]any{
+		outdoor := map[string]any{
 			"tempC":  r.tempC,
+			"meanC":  nil,
 			"at":     r.at.UTC().Format(time.RFC3339),
 			"ageSec": int(age / time.Second),
 			"stale":  age > inst.Options.OutdoorMaxAge(),
 		}
+		if mean := d.outdoorMean(now); mean != nil {
+			outdoor["meanC"] = math.Round(*mean*100) / 100
+		}
+		out["outdoor"] = outdoor
 	}
 	circuits := make([]map[string]any, 0, len(inst.Circuits))
 	for i := range inst.Circuits {
@@ -303,7 +312,7 @@ func (d *daemon) flowLimitView(e *tado.EmuState) map[string]any {
 		if target, ok := d.flowWanted(inst.Options, id, now); ok {
 			view["computedC"] = target
 		}
-		if outdoor := d.freshOutdoor(inst.Options, now); outdoor != nil && flowDefaultCurve(inst.Options, id) {
+		if outdoor := d.defaultCurveOutdoor(inst.Options, now); outdoor != nil && flowDefaultCurve(inst.Options, id) {
 			limit, _ := inst.Options.FlowLimit()
 			view["reductionC"] = limit - tado.DefaultFlowAt(limit, *outdoor)
 		}
