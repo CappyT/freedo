@@ -527,3 +527,19 @@ pre-release has its notes here.
 - Bridge firmware: no change since beta.16. A bridge on the image of beta.16 or beta.17 needs no
   flash.
 - Not run on a real plant yet: the changes of this release. This pre-release is the first run.
+
+## 0.12.0-beta.19
+
+- Heating: the default weather curve follows the mean outdoor temperature of the last 24 hours. Its
+  fit is on monthly means. On the current reading, the daily swing moved the flow limit twice a day
+  (49 to 51 C on a plant with a highest flow of 56 C), and each change made the wall thermostat
+  register its rooms again and report some of them in frost for 15 to 35 s. A curve of your own
+  keeps the current reading. The mean survives a restart. See issue #53.
+- API: `GET /api/boiler` gives `flowLimit.outdoor.meanC`, the mean that the default curve follows.
+- Dashboard: the chart of the default curve marks the mean.
+- Run on a real plant with beta.18, one night, 9 devices, the 6 heating rooms owned by freedo:
+  8409 of 8889 wake-up trains acknowledged (94.6 %) from 00:33 to 09:53, about 100 s of airtime an
+  hour, no device offline, no boiler fault, no valve back on its own sensor.
+- Bridge firmware: no change since beta.16. A bridge on the image of beta.16 or later needs no
+  flash.
+- Not run on a real plant yet: the changes of this release. This pre-release is the first run.
