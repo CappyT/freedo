@@ -1210,11 +1210,14 @@ session again. Each application closes and opens the session.
   hysteresis still applies to them. After a start, a circuit with a curve keeps its served limit until
   the first outdoor push arrives or `outdoor_max_age_sec` passes. Only then the fallback applies. Each change
   moves the ETag of the thermostat config, so the thermostat rereads the whole config and answers
-  `5.03` to zone measures for 2 to 9 minutes.
+  `5.03` to zone measures for 2 to 9 minutes. It also registers each zone again, one after the
+  other in about 30 s, and reports the zones that it did not register yet in fallback 3 (frost)
+  for 15 to 35 s.
 - A circuit with an active curve of its own refuses `POST /api/boiler/flow` with `409`. An `id` that the
   installation does not declare gets `400`.
-- `GET /api/boiler` shows under `flowLimit` the outdoor temperature and its age, `defaultC`
-  (`null` while `flow_limit_c` is unset) and, for each circuit, the computed and the served
+- `GET /api/boiler` shows under `flowLimit` the outdoor temperature, its age, the 24 hour mean that
+  the default curve follows (`meanC`: `null` without a sample, unused while the reading is stale),
+  `defaultC` (`null` while `flow_limit_c` is unset) and, for each circuit, the computed and the served
   limit, the lowest and the highest limit it accepts (`minC`, `maxC`), the time of the last
   change and whether the thermostat read it. `servedC` is `null` while the circuit is served
   no limit.
@@ -1227,6 +1230,11 @@ algorithm of the tado cloud, which is not public.
 - The curve is relative. The limit is `flow_limit_c` minus a reduction. The reduction is
   `3.2 + 0.33 x outdoor` (outdoor temperature in C), rounded to whole degrees and clamped to 0 to
   8 C. The limit never goes above `flow_limit_c` and never below 30 C.
+- The outdoor temperature of the curve is the mean of the last 24 hours: one sample every 5 minutes
+  while the current reading is fresh. The fit is on monthly means. On the current reading, a daily
+  swing of 10 C moves the limit twice a day, and each change makes the wall thermostat register its
+  zones again. The daemon stores the samples, so a restart keeps the mean. A missing or stale current
+  reading returns the circuit to `flow_limit_c`.
 - The line is the least-squares fit through seven monthly means, from 3 to 21 C outdoors. A monthly
   mean hides the daily swing, so the true curve can be steeper than the line. Below 3 C the line is
   an extrapolation. It gives a reduction of 0 from about -9.7 C down, so a cold day gets
