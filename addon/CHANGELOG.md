@@ -1,5 +1,116 @@
 # Changelog
 
+## 0.12.0
+
+- **Flash the bridge first.** This release needs bridge firmware v2.11 (`CC1101BRIDGE v2.11`).
+  Flash the firmware image of this release before you update the add-on: see
+  [Flash a released image](https://github.com/CappyT/freedo/blob/main/firmware/cc1101_bridge/README.md#flash-a-released-image).
+  With an older firmware the daemon runs without a radio and reports `radioError` in the health.
+- Bridge firmware v2.11: each request carries a CRC, and the bridge counts the airtime of the last
+  hour. The bridge keeps the SPI lines quiet while the radio receives, and the daemon loads a
+  higher AGC target. On a bridge with its radio module on wires, 84 of 86 long weak frames arrived
+  intact, against 57 of 91 before.
+- Radio: the receiver calibrates itself. It measures FSCTRL0 on the uplinks of the paired devices
+  while the daemon runs, on a quiet plant, and stores the value. You no longer stop the daemon to
+  run `freedo-dev autotune`. `POST /api/radio/calibrate` and the button Calibrate again measure it
+  again. `GET /api/health` shows the state in `calibration`.
+- Radio: after a restart the bootstrap trains of the devices go out at once, and a user command
+  goes before the refreshes. A lost synthesizer lock holds the transmissions, and the daemon tries
+  again each minute. The health shows the airtime of the last hour, the downlinks per kind and, for
+  each device, the link of the last hour: transmissions, acknowledged ones, and `weak`.
+- Radio: option `airtime_limit`, alpha and off by default, keeps the hourly airtime under the ETSI
+  budget of 36 s ([#42](https://github.com/CappyT/freedo/issues/42)). Option `radio_diagnostics`
+  logs the bad radio frames around each transmission, with their sender and receiver
+  ([#50](https://github.com/CappyT/freedo/issues/50)).
+- Heating: the wall thermostat keeps every room that freedo owns. freedo serves each room on a
+  two-digit path (`z01` to `z99`). Before, a home with room N and a room from N0 to N9 (room 1 and
+  room 10, and so on) lost room N for 30 minutes after each read of the thermostat configuration.
+  After the update, freedo asks the wall thermostat once to read its configuration again.
+- Heating: freedo takes the reset that a thermostat sends for a subscription it no longer holds.
+  New alert `heatDemandLost` ("Heat demand lost") on the thermostat, in the dashboard, in
+  `GET /api/health` and as an event type in Home Assistant, when the thermostat does not subscribe
+  again within 35 minutes. freedo then restarts the thermostat, at most once every 2 hours. With
+  transmit off it only alerts.
+- Heating: after a start, and after each session request of a device, freedo reads the endpoints
+  that the device reports to. It writes its own endpoints when the device holds other endpoints or
+  none, as the commercial bridge does.
+- Heating: a zone measure that the thermostat refused for a moment goes out again with a new id. A
+  measure that the device acked on the radio goes out once per round. Option
+  `measure_push: "change"` (experimental, API only) sends the measure only when the temperature or
+  the demand changes, and at least every 5 minutes.
+- Heating: a restart within 10 minutes, such as the stop of a Home Assistant backup, keeps the
+  controller of each room freedo owns and the last boiler values.
+- Rooms: in a room with several devices, only the zone owner gives the room temperature and the
+  demand, as in the device firmware. A room owned by a device always has one elected device, and
+  the dashboard shows when it was chosen by default
+  ([#45](https://github.com/CappyT/freedo/issues/45)).
+- Rooms: a late report of a replaced zone block no longer undoes a dashboard write, for up to 8
+  minutes ([#44](https://github.com/CappyT/freedo/issues/44)). A zone keeps an overlay set on a
+  device while another member has not taken it yet
+  ([#38](https://github.com/CappyT/freedo/issues/38)). A device that refuses an overlay write with
+  `4.00` or `4.02` no longer gets the same write every 2 seconds
+  ([#51](https://github.com/CappyT/freedo/issues/51)). Deleting a room owned by freedo no longer
+  fails.
+- Devices: wireless temperature sensor SU02 ([#47](https://github.com/CappyT/freedo/pull/47),
+  thanks @crbain). Setpoint writes and identify accept the `2.05` answer of VA01 firmware 54.20
+  ([#35](https://github.com/CappyT/freedo/pull/35), thanks @GrayTheZebra).
+- Wall thermostat: `PUT /api/install/devices/{ref}/interface_module` and a dashboard form set the
+  interface module id of a thermostat that lost it. A thermostat with no known id keeps its stored
+  id ([#37](https://github.com/CappyT/freedo/issues/37)).
+- Flow limit: it changes at most every 2 hours and by at least 2 C, so the wall thermostat reads
+  its configuration again less often. Installations with values set by hand keep them. The limit
+  is a whole degree, and it is no longer cut to tag `0471`, which bounds the hot water setpoint.
+- Flow limit: the default weather curve follows the mean outdoor temperature of the last 24 hours,
+  which survives a restart. A curve of your own keeps the current reading. On the current reading
+  the daily swing moved the limit twice a day, and each change made the wall thermostat report
+  some rooms in frost for 15 to 35 s ([#53](https://github.com/CappyT/freedo/issues/53)).
+  `GET /api/boiler` gives the mean in `flowLimit.outdoor.meanC`, and the dashboard chart marks it.
+- Boiler: `GET /api/boiler` reports `Fault`, `true` for any fault of the last report, also one
+  without a code, `FaultCodes` and `DiagnosticCode` (OpenTherm id 115, no fault). `FaultCode` is
+  removed. A fault shows as "Boiler fault" with its code on the home page, the boiler page and in
+  the Home Assistant binary sensor, not as a communication warning. A "Boiler data not updated"
+  warning shows when the boiler values stop changing while the rooms ask for heat.
+  `GET /api/boiler` gives `ReportAt` and `CircuitDemandAt`, and the Boiler page shows their age.
+- Boiler: a plant can run without a boiler connection
+  ([#34](https://github.com/CappyT/freedo/issues/34)). The dashboard then hides the heating
+  circuits and the boiler links, and Home Assistant builds no boiler, flow limit, energy or gas
+  entity. A blueprint that reads the sensor Outdoor temperature then needs the outdoor sensor of
+  Home Assistant.
+- Energy: the statistics record the outdoor temperature, the mean indoor temperature and the
+  burner starts. The statistics file moves to schema 2 at the first start. A daemon before this
+  release refuses it and keeps the statistics off: see Schema upgrade and rollback in
+  `docs/OPERATION.md`.
+- Energy: the energy page shows where the fuel of the last 7, 28 or 90 days went, room by room,
+  with hot water and the part no room explains, and lists suggestions with the fuel and the money
+  at stake (`GET /api/history/advice`). The suggestions cover heating with a window open or while
+  away, an open window no sensor reports, comfort targets above the comfort limit (21 C by
+  default), shallow night setbacks, rooms that never reach their target and short burner cycles.
+  The savings of a lower target need about 3 weeks of data with the outdoor temperature. A heating
+  room takes its radiator power (`radiator_w`) and the name of an air volume it shares with other
+  rooms (`shared_space`).
+- Controller gains: the suggestion fits the heat-ups of a room freedo owns on the demand it
+  pushes. The room settings show the current gains, the suggestion with a button to apply it, and
+  the defaults, under Advanced.
+- Valves: `GET /api/nodes/{id}/dbg/stats?f=10` or `f=11` reads the time in each state and the
+  radio counters of a valve, and the dashboard folds them under Radio diagnostics, on request.
+  `POST` on the same route makes the valve clear 62 bytes after its response buffer: use it for a
+  diagnosis, not in a loop. `GET /api/nodes/{id}/dbg/mem` takes a length of 1 to 134 bytes.
+- API: the monitor values carry the names of the firmware: `flame_on`, `flame_current_uA`,
+  `dhw_storage_tank`, `dhw_instantaneous`, and on a valve `ambient_light_pct`, `dial_clicks`,
+  `dial_pins`, `motor_load_mV` and `motor_run_min_mV` replace the old names.
+- Dashboard: a saved order for the room tiles ([#43](https://github.com/CappyT/freedo/pull/43),
+  thanks @XrobproX), a +/- button for the fields that take negative values
+  ([#49](https://github.com/CappyT/freedo/issues/49)), and a schedule block that stays in place
+  while its time is typed ([#36](https://github.com/CappyT/freedo/pull/36), thanks @aavdiere). The
+  device list shows a weak radio link as the state of the device. While another coordinator
+  controls the devices, the dashboard shows one banner.
+- Daemon: a stop signal right after the start gets the whole shutdown, with the final save. The
+  log shows the content of a device error report, and the message id and the source of each
+  answer.
+- Run on a real plant, 9 devices, the 6 heating rooms owned by freedo, several nights on the
+  pre-releases: about 95 % of the wake-up trains acknowledged, about 100 s of airtime an hour, no
+  device offline, no boiler fault, no valve back on its own sensor.
+
 ## 0.11.0
 
 - A heating room has one room temperature source: a device of the room, or the Home Assistant
