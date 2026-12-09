@@ -969,8 +969,9 @@ no demand never raises it: an idle plant sends no `hvac/mon` report for hours.
 
 A thermostat that never sent an `hvac/mon` report and has no OpenTherm interface module id
 raises the alert `setInterfaceModule` instead. Neither clock survives a restart, so the time the
-daemon was down is not counted. After a restart the demand clock starts with the first demand
-report, which the thermostat sends on a change.
+daemon was down is not counted. After a restart within 10 minutes that restores a demand above 0,
+the demand clock starts at the start. Otherwise it starts with the first demand report, which the
+thermostat sends on a change.
 
 Cause: the thermostat keeps the last boiler values when the OpenTherm link to the boiler is
 lost, and it sends them again unchanged. A boiler that is off, in a fault state with no OpenTherm

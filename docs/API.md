@@ -447,6 +447,12 @@ that a device owns. `declared[].target` holds
   `until_auto_change`. `endsAt` is the deadline the daemon keeps, `null` without one. The
   remaining time is `endsAt` minus now.
 - `GET /api/zones` reports the mode of each zone in `demand`.
+- The zone reports in `demand` and the circuit demand of `GET /api/circuits` arrive as delta
+  reports: the wall thermostat sends the heat percent `4160` of a zone again only when it moves
+  by 5 points. The daemon stores the last raw value of each demand tag once a minute and at
+  shutdown, and a restart within 10 minutes restores the values no report has set yet, with
+  their source and report time. A value that changed during the stop stays at its stored value
+  until the next change.
 
 ### Home and away
 
@@ -1364,10 +1370,11 @@ the fault state:
   source thermostat offline, and for a thermostat that sent no `hvac/mon` report and has no
   interface module id (the alert `setInterfaceModule` covers it). It is a flag of the boiler, not
   a radio link flag: it does not appear in `commsWarnings` and it raises no alert. Neither clock
-  survives a restart. After a restart the demand clock starts with the first `c/<id>/act` report
-  that carries a demand above 0. The thermostat sends that report on a change, so a demand that
-  holds across the restart arms the rule only at the next change. The daemon then misses a frozen
-  boiler (no false alarm). See [Boiler data not updated](OPERATION.md#boiler-data-not-updated).
+  survives a restart. After a restart within 10 minutes that restores a circuit demand above 0,
+  the demand clock starts at the start. Otherwise it starts with the first `c/<id>/act` report
+  that carries a demand above 0. The thermostat sends that report on a change, so after a longer
+  stop a demand that holds across the restart arms the rule only at the next change. The daemon
+  then misses a frozen boiler (no false alarm). See [Boiler data not updated](OPERATION.md#boiler-data-not-updated).
 - `ReportAt` is the time of the last `hvac/mon` report, with a new value or not, as an RFC 3339
   time in UTC to the second. It is `null` before the first report. The daemon stores it with the
   boiler values: a start that restores those values restores the time of their report too.
