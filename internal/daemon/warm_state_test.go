@@ -1,7 +1,7 @@
 package daemon
 
-// warm_state_test: the controller of an owned zone and the boiler monitor tags
-// survive a short restart on the same database.
+// warm_state_test: the controller of an owned zone, the boiler monitor tags and
+// the heat-demand chain survive a short restart on the same database.
 
 import (
 	"testing"
@@ -18,14 +18,42 @@ func ownedInstall(t *testing.T, owned bool) *tado.Install {
 	})
 }
 
+// circuitReport feeds a c/1/act report of the wall thermostat, as the boiler
+// tests feed hvac/mon.
+func circuitReport(t *testing.T, d *daemon, mid uint16, tlvs ...tado.TLV) {
+	t.Helper()
+	var body []byte
+	for _, tlv := range tlvs {
+		body = append(body, tlv.Encode()...)
+	}
+	frame := uplinkFrame(t, d.inst.Load(), "RU1000000001", false, tado.CoAPReq{
+		Type: "CON", Code: "0.03", MID: mid, Path: []string{"h", "7654321", "c", "1", "act"}, Payload: body,
+	})
+	d.handleFrame(frame, true)
+}
+
+func circuitDemandOf(d *daemon) int {
+	for _, c := range d.emu.Snapshot().Circuits {
+		if c.ID == 1 {
+			return c.DemandPct
+		}
+	}
+	return -1
+}
+
 // warmSeed starts a daemon on a fresh database with an owned zone 3 holding a
-// controller state and a boiler that reported a flow of 40 C, and saves it.
+// controller state, a boiler that reported a flow of 40 C and a circuit that
+// demands 100 %, and saves it.
 func warmSeed(t *testing.T) (*stateStore, *testClock) {
 	t.Helper()
 	a := newInstallAPIOn(t, ownedInstall(t, true))
 	clock := newTestClock(windowStart)
 	d := newEnergyDaemon(t, ownedInstall(t, true), clock, a.store)
 	boilerReport(t, d, 1, tado.TLV{Tag: "044c", Val: []byte{0x0f, 0xa0}})
+	circuitReport(t, d, 3, tado.TLV{Tag: "4080", Val: []byte{100}}, tado.TLV{Tag: "2090", Val: []byte{1}})
+	if circuitDemandOf(d) != 100 {
+		t.Fatalf("seeded circuit demand = %d, want 100", circuitDemandOf(d))
+	}
 	d.zoneOwners[3] = &zoneOwner{
 		integ: 750, tempC: 18.5, source: "external", pct: 42, haveOut: true,
 		hist:     []ownerSample{{at: clock.now().Add(-time.Minute), c: 18.4}, {at: clock.now(), c: 18.5}},
@@ -63,6 +91,9 @@ func TestWarmStateRestore(t *testing.T) {
 	if f := flowOf(d); f == nil || *f != 40 {
 		t.Errorf("restored flow = %v, want 40", f)
 	}
+	if got := circuitDemandOf(d); got != 100 {
+		t.Errorf("restored circuit demand = %d, want 100", got)
+	}
 }
 
 // TestWarmStateTooOld: a save older than warmStateMaxAge restores nothing.
@@ -73,8 +104,8 @@ func TestWarmStateTooOld(t *testing.T) {
 	if err := d.restoreWarmState(d.emu); err != nil {
 		t.Fatal(err)
 	}
-	if len(d.zoneOwners) != 0 || flowOf(d) != nil {
-		t.Errorf("owners %v flow %v, want nothing restored", d.zoneOwners, flowOf(d))
+	if len(d.zoneOwners) != 0 || flowOf(d) != nil || circuitDemandOf(d) > 0 {
+		t.Errorf("owners %v flow %v circuit demand %d, want nothing restored", d.zoneOwners, flowOf(d), circuitDemandOf(d))
 	}
 }
 

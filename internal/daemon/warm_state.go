@@ -4,9 +4,12 @@ package daemon
 // Assistant cold backup stops the add-on for about two minutes: the zone
 // controllers of the owned zones would restart from zero, and the wall
 // thermostat, which sends hvac/mon as delta reports only, would leave an
-// unchanged boiler value unknown until it changes. Both are stored in meta
-// warm_state and restored only while the save is at most warmStateMaxAge old:
-// an older controller state or boiler value no longer describes the plant.
+// unchanged boiler value unknown until it changes. The heat-demand chain is a
+// delta report too: the thermostat repeats the heat percent 4160 of a zone only
+// when it moves by 5 points, so a steady demand would read 0 for hours. All are
+// stored in meta warm_state and restored only while the save is at most
+// warmStateMaxAge old: an older controller state, boiler value or demand no
+// longer describes the plant.
 
 import (
 	"context"
@@ -48,16 +51,26 @@ type storedBoilerNode struct {
 	Tags map[string]string `json:"tags"`
 }
 
+// storedDemandReport is the JSON of one tado.DemandChainReport.
+type storedDemandReport struct {
+	Circuit bool              `json:"circuit"`
+	ID      int               `json:"id"`
+	Source  string            `json:"source"`
+	AtMs    int64             `json:"atMs"`
+	Tags    map[string]string `json:"tags"`
+}
+
 // storedWarmState is the JSON of meta warm_state.
 type storedWarmState struct {
-	SavedMs int64              `json:"savedMs"`
-	Zones   []storedZoneOwner  `json:"zones"`
-	Boiler  []storedBoilerNode `json:"boiler"`
+	SavedMs int64                `json:"savedMs"`
+	Zones   []storedZoneOwner    `json:"zones"`
+	Boiler  []storedBoilerNode   `json:"boiler"`
+	Demand  []storedDemandReport `json:"demand"`
 }
 
 // warmStateRows reads the state to store from the engine.
 func (d *daemon) warmStateRows(e *tado.EmuState, now time.Time) storedWarmState {
-	out := storedWarmState{SavedMs: now.UnixMilli(), Zones: []storedZoneOwner{}, Boiler: []storedBoilerNode{}}
+	out := storedWarmState{SavedMs: now.UnixMilli(), Zones: []storedZoneOwner{}, Boiler: []storedBoilerNode{}, Demand: []storedDemandReport{}}
 	if inst := d.inst.Load(); inst != nil {
 		for zone, x := range d.zoneOwners {
 			if !x.haveOut || !inst.Options.CoordinatorOwns(zone) {
@@ -73,6 +86,9 @@ func (d *daemon) warmStateRows(e *tado.EmuState, now time.Time) storedWarmState 
 	}
 	for _, n := range e.ExportHVACMon() {
 		out.Boiler = append(out.Boiler, storedBoilerNode{Node: n.Node, AtMs: n.At.UnixMilli(), Tags: n.Tags})
+	}
+	for _, r := range e.ExportDemandChain() {
+		out.Demand = append(out.Demand, storedDemandReport{Circuit: r.Circuit, ID: r.ID, Source: r.Source, AtMs: r.At.UnixMilli(), Tags: r.Tags})
 	}
 	return out
 }
@@ -111,8 +127,8 @@ func (d *daemon) saveWarmStateBefore(deadline time.Time) error {
 
 // restoreWarmState loads the stored state before the engine starts, when the
 // save is at most warmStateMaxAge old. A controller of a zone the coordinator
-// no longer owns, and a boiler node the installation no longer declares, is
-// dropped.
+// no longer owns, a boiler node, a zone or a circuit the installation no longer
+// declares, is dropped.
 func (d *daemon) restoreWarmState(e *tado.EmuState) error {
 	if d.state == nil {
 		return nil
@@ -155,6 +171,18 @@ func (d *daemon) restoreWarmState(e *tado.EmuState) error {
 	}
 	if len(stored.Boiler) > 0 {
 		d.energy.floor = now
+	}
+	for _, s := range stored.Demand {
+		kind := "zone"
+		if s.Circuit {
+			kind = "circuit"
+		}
+		set, ok := e.RestoreDemandChain(tado.DemandChainReport{Circuit: s.Circuit, ID: s.ID, Source: s.Source, At: time.UnixMilli(s.AtMs).UTC(), Tags: s.Tags})
+		if !ok {
+			log.Printf("%s %d: stored demand of a %s the installation does not declare, dropped", kind, s.ID, kind)
+			continue
+		}
+		log.Printf("%s %d: demand restored, %d tags set", kind, s.ID, set)
 	}
 	return nil
 }
