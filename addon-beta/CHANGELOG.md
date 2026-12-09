@@ -543,3 +543,16 @@ pre-release has its notes here.
 - Bridge firmware: no change since beta.16. A bridge on the image of beta.16 or later needs no
   flash.
 - Not run on a real plant yet: the changes of this release. This pre-release is the first run.
+
+## 0.12.1-beta.1
+
+- Heating: the heat percent of each room (`heat_pct` in Home Assistant) and the circuit demand
+  survive a short restart, as the boiler values do. A Home Assistant backup stops the add-on for a
+  few seconds, and the wall thermostat sends the heat percent again only when it moves by 5 points.
+  On a plant with a steady demand, `heat_pct` read 0 % for 4 to 8 hours after each nightly backup.
+- Boiler data warning: after a short restart with a circuit demand above 0, the 70 minute clock
+  starts at the start. A frozen boiler during a steady demand no longer waits for the next demand
+  change.
+- Bridge firmware: no change since beta.16. A bridge on the image of beta.16 or later needs no
+  flash.
+- Not run on a real plant yet: the changes of this release. This pre-release is the first run.
