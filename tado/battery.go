@@ -53,14 +53,17 @@ func (e *EmuState) evalLowBattery(ns *NodeState) {
 	}
 }
 
-// lowVoltageState reports whether a fault word holds a state code that a valve
-// sets only after its voltage under motor load fell to 2149 mV or less. Old
-// cells can still read high at rest then, and the valve stops moving. Code 7
-// also covers a motor driver that is not ready, so it does not count.
-func lowVoltageState(word uint32) bool {
+// motorLowVoltage follows the state code of a valve fault word. Codes 13 and 5
+// come only from a voltage under motor load of 2149 mV or less, while old cells
+// can still read high at rest. Code 13 stays latched and each move the valve
+// then refuses reports code 7, so code 7 keeps a mark that is set. Code 7 alone
+// also covers a motor driver that is not ready, so it sets none.
+func motorLowVoltage(held bool, word uint32) bool {
 	switch (word & FaultStateMask) >> FaultStateShift {
 	case ValveStateLowVoltage, ValveStateLowVoltageReference:
 		return true
+	case ValveStateLowVoltageMove:
+		return held
 	}
 	return false
 }

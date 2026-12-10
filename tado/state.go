@@ -54,7 +54,7 @@ type ValveView struct {
 	SessionIssuedUnix int64 `json:"SessionIssuedUnix"`
 	// LowBattery follows the installation's low battery voltage with a
 	// hysteresis of BatteryHysteresisCellMV, and the valve state codes of a low
-	// voltage under motor load (lowVoltageState). Fault, Faults, DeviceWarnings,
+	// voltage under motor load (motorLowVoltage). Fault, Faults, DeviceWarnings,
 	// CommsWarnings and Offline come from the daemon: the engine leaves them
 	// false and null. The three lists hold the names DecodeFaultWord gives
 	// for FaultWord, null with none, and Fault says that Faults holds one.
@@ -339,7 +339,7 @@ func (e *EmuState) valveView(ns *NodeState) ValveView {
 		opts, kind := e.batteryModel(ns.Short)
 		v.BatteryPct = opts.BatteryPct(kind, level)
 	}
-	v.LowBattery = ns.lowBattery || lowVoltageState(v.FaultWord)
+	v.LowBattery = ns.lowBattery || ns.motorLowVoltage
 	if !ns.LastSeen.IsZero() {
 		v.LastSeenUnix = ns.LastSeen.Unix()
 	}

@@ -884,10 +884,12 @@ at least one alarm. `/api/nodes` shows the same data as `LowBattery`, `Fault`, `
   plus 50 mV per cell. `BatteryPct` is linear per cell, 0 % at the threshold and 100 % at
   1500 mV.
 - A valve that reports state code 13 or 5 (`deviceWarnings` holds `lowVoltage`) also raises
-  `lowBattery`, whatever its `0162` level. The valve sets them when its voltage under motor load
-  falls to 2149 mV, and then it stops moving. Old cells can read high at rest then: on one plant
-  a valve read 2870 mV (84 %) at rest and no longer moved. The flag clears when the valve reports
-  another code. Code 7 also covers a motor driver that is not ready, so it raises no `lowBattery`.
+  `lowBattery`, whatever its `0162` level. The valve sets code 13 when its voltage under motor
+  load falls to 2149 mV. It makes one last move, then it refuses each move with code 7, and the
+  flag stays on. Old cells can read high at rest then: on one plant a valve read 2870 mV (84 %) at
+  rest and no longer moved. The flag clears when the valve reports a code other than 5, 7 and 13,
+  as after new batteries. Code 7 alone also covers a motor driver that is not ready, so it raises
+  no `lowBattery`. The daemon keeps the flag in memory only.
 - A device is `offline` after `offline_after_sec` without a frame.
 - `bridgePresent` turns true when the daemon hears a frame that only the commercial bridge
   sends: a data frame or a broadcast with its own coordinator source address, and, on a live

@@ -280,6 +280,9 @@ type NodeState struct {
 	// battery holds the tag 0162 readings of the last BatteryWindow.
 	battery    []batteryReading
 	lowBattery bool
+	// motorLowVoltage marks a valve whose fault word reported a low voltage
+	// under motor load. It does not survive a restart.
+	motorLowVoltage bool
 }
 
 // SetpointParams is a queued "set temperature" downlink.
@@ -2209,6 +2212,8 @@ func (e *EmuState) cacheTLVs(ns *NodeState, tlvs []TLV, uri string, class FrameC
 		switch t.Tag {
 		case "0162":
 			e.noteBattery(ns, rawInt(t.Val))
+		case "01a3":
+			ns.motorLowVoltage = motorLowVoltage(ns.motorLowVoltage, uint32(be(t.Val)))
 		case "012d":
 			ns.tempAt = e.cfg.Now()
 		case "4080":

@@ -312,14 +312,12 @@ func TestHealthLowBatteryThresholdChange(t *testing.T) {
 	}
 }
 
-// TestHealthValveState: the state code of the fault word is a warning or a
-// fault by its value. A valve off its radiator (code 8, word 0x4000) is a
-// warning: it raises no fault and no alert.
 // TestHealthLowBatteryFromMotorLoad: a valve whose voltage under motor load
 // fell to the firmware limit sets state code 13, and code 5 after the move that
 // ends that sequence. Its resting voltage can still read high, so both codes
-// raise lowBattery. Code 7 also stands for a motor driver that is not ready,
-// so it does not.
+// raise lowBattery. Code 13 stays latched and each refused move reports code 7,
+// which keeps the alert. Code 7 alone also stands for a motor driver that is
+// not ready, so it raises nothing.
 func TestHealthLowBatteryFromMotorLoad(t *testing.T) {
 	clock := newTestClock(windowStart)
 	in := windowInstall(t, nil)
@@ -345,12 +343,23 @@ func TestHealthLowBatteryFromMotorLoad(t *testing.T) {
 		t.Errorf("valve at 2870 mV with code 7 = %+v, want no low battery", got)
 	}
 
-	deviceReport(t, d, in, "VA1000000001", "err", 0x6514, faultWord(0))
+	deviceReport(t, d, in, "VA1000000001", "err", 0x6514, faultWord(7<<11))
+	if got := alertHealthOf(t, url).device(t, "VA1000000001"); !got.LowBattery {
+		t.Errorf("valve that refuses a move after code 13 = %+v, want low battery", got)
+	}
+	deviceReport(t, d, in, "VA1000000001", "err", 0x6515, faultWord(0))
 	if got := alertHealthOf(t, url).device(t, "VA1000000001"); got.LowBattery {
 		t.Errorf("valve after a move that ended at its target = %+v, want no low battery", got)
 	}
+	deviceReport(t, d, in, "VA1000000001", "err", 0x6516, faultWord(7<<11))
+	if got := alertHealthOf(t, url).device(t, "VA1000000001"); got.LowBattery {
+		t.Errorf("valve with code 7 after a good move = %+v, want no low battery", got)
+	}
 }
 
+// TestHealthValveState: the state code of the fault word is a warning or a
+// fault by its value. A valve off its radiator (code 8, word 0x4000) is a
+// warning: it raises no fault and no alert.
 func TestHealthValveState(t *testing.T) {
 	var logs bytes.Buffer
 	log.SetOutput(&logs)

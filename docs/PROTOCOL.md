@@ -2188,7 +2188,8 @@ Only code 8 is measured on a plant. The other names come from the firmware analy
 alone. Codes 6 and 7 also cover a motor driver that is not ready, which the names
 `calibrationPower` and `lowVoltage` do not say. Codes 12 and 15 have no resolved cause,
 so their names carry the number only. Codes 5 and 13 come only from the low voltage under
-motor load, so the daemon also raises the low battery alert for them.
+motor load, so the daemon also raises the low battery alert for them, and keeps it through the
+code 7 of each refused move after them.
 
 The wall thermostat sets the same bits `0x02`, `0x04`, `0x08`, `0x80` and `0x100000`
 from the same conditions. Its two interface module records (0x5bd78, 0x5bd9c) hold no
