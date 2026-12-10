@@ -22,6 +22,10 @@ CONF_ROOM_TEMPS = "room_temperatures"
 # Zones whose external room temperature pushes are paused, because the user chose
 # a device of the room as the temperature source.
 CONF_ROOM_TEMP_PAUSED = "room_temperature_paused"
+# The end rule of a room temperature that a standard climate action sets, and
+# the timer length in seconds. That action carries no end rule of its own.
+CONF_SETPOINT_END_RULE = "setpoint_end_rule"
+CONF_SETPOINT_END_SEC = "setpoint_end_sec"
 
 # A write reaches a device at its next wake-up, so a reported value lags. An entity
 # shows the requested value until the daemon reports it, or at most this long.

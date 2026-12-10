@@ -57,6 +57,24 @@ OVERLAY_END_DEFAULT_SEC = 3600
 # until_auto_change ends at the next program block or the next home or away
 # change, the tado app rule "until the next automatic change".
 ZONE_OVERLAY_RULES = (*OVERLAY_END_RULES, "until_auto_change")
+# The shortest timer the options accept, as the dashboard does.
+OVERLAY_END_MIN_SEC = 60
+
+
+def setpoint_end_rule(rule: Any, seconds: Any) -> tuple[str, int | None]:
+    """The end rule and timer length of a room temperature set by a standard
+    climate action, from the stored options. No option, or a rule the daemon
+    does not know, keeps manual. A timer with no valid length takes
+    OVERLAY_END_DEFAULT_SEC."""
+    if rule not in ZONE_OVERLAY_RULES:
+        return "manual", None
+    if rule != "timer":
+        return rule, None
+    if not isinstance(seconds, int) or not OVERLAY_END_MIN_SEC <= seconds <= OVERLAY_END_MAX_SEC:
+        return "timer", OVERLAY_END_DEFAULT_SEC
+    return "timer", seconds
+
+
 # The daemon bounds the open window detection time at 16 bits of seconds.
 OPEN_WINDOW_MAX_SEC = 0xFFFF
 

@@ -41,7 +41,8 @@
         "title": "Opzioni di freedo",
         "menu_options": {
           "rooms": "Stanze",
-          "outdoor": "Temperatura esterna"
+          "outdoor": "Temperatura esterna",
+          "changes": "Modifiche da Home Assistant"
         }
       },
       "rooms": {
@@ -73,10 +74,23 @@
         "data_description": {
           "outdoor_entity": "Inviato a freedo a ogni variazione e ogni 15 minuti. Guida le curve climatiche della mandata max."
         }
+      },
+      "changes": {
+        "title": "Modifiche da Home Assistant",
+        "description": "Una scheda termostato, un assistente vocale o un'automazione impostano la temperatura di una stanza con un'azione senza regola di fine. freedo dà a quella modifica la regola qui sotto. L'azione freedo.set_overlay mantiene la sua regola. L'acqua calda non cambia.",
+        "data": {
+          "setpoint_end_rule": "Termina",
+          "setpoint_end_sec": "Durata del timer"
+        },
+        "data_description": {
+          "setpoint_end_rule": "Fino a quando la termino io tiene la modifica finché la stanza non torna al suo programma.",
+          "setpoint_end_sec": "Usata solo da Per un tempo stabilito: da 1 minuto a 7 giorni."
+        }
       }
     },
     "error": {
-      "write_failed": "freedo ha rifiutato la modifica. Il log di Home Assistant mostra il motivo."
+      "write_failed": "freedo ha rifiutato la modifica. Il log di Home Assistant mostra il motivo.",
+      "timer_length": "Imposta una durata del timer da 1 minuto a 7 giorni."
     },
     "abort": {
       "not_loaded": "L'integrazione non è caricata. Caricala, poi apri di nuovo le opzioni.",

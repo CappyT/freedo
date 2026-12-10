@@ -24,7 +24,15 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv, entity_platform
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DOMAIN, NOTE_NO_TARGET, SERVICE_BOOST, SERVICE_SET_OVERLAY, SERVICE_SET_WINDOW
+from .const import (
+    CONF_SETPOINT_END_RULE,
+    CONF_SETPOINT_END_SEC,
+    DOMAIN,
+    NOTE_NO_TARGET,
+    SERVICE_BOOST,
+    SERVICE_SET_OVERLAY,
+    SERVICE_SET_WINDOW,
+)
 from .coordinator import FreedoConfigEntry, FreedoCoordinator
 from .entity import FreedoScheduleEntity, call_api
 from .model import (
@@ -33,6 +41,7 @@ from .model import (
     ZONE_MIN_C,
     ZONE_OVERLAY_RULES,
     Zone,
+    setpoint_end_rule,
     zone_boost,
     zone_current_humidity,
     zone_current_temperature,
@@ -232,6 +241,10 @@ class FreedoZoneClimate(FreedoScheduleEntity, ClimateEntity):
         the corrected scale, where a reported target can exceed max_temp."""
         return round(min(max(temp, self.min_temp), self.max_temp), 2)
 
+    def _end_rule(self) -> tuple[str, int | None]:
+        options = self.coordinator.config_entry.options
+        return setpoint_end_rule(options.get(CONF_SETPOINT_END_RULE), options.get(CONF_SETPOINT_END_SEC))
+
     async def async_set_temperature(self, **kwargs: Any) -> None:
         zone = self._zone
         if zone is None:
@@ -246,7 +259,7 @@ class FreedoZoneClimate(FreedoScheduleEntity, ClimateEntity):
         if temp is None:
             return
         temp = self._valid_target(round(float(temp), 1))
-        await call_api(self.coordinator.client.zone_setpoint(zone.number, temp))
+        await call_api(self.coordinator.client.zone_setpoint(zone.number, temp, *self._end_rule()))
         deadline = time.monotonic() + PENDING_SEC
         self._pending_target = (temp, deadline)
         self._pending_mode = (HVACMode.HEAT, deadline)
@@ -270,7 +283,7 @@ class FreedoZoneClimate(FreedoScheduleEntity, ClimateEntity):
                 raise ServiceValidationError(
                     translation_domain=DOMAIN, translation_key="zone_temperature_required"
                 )
-            await call_api(client.zone_setpoint(zone.number, self._valid_target(temp)))
+            await call_api(client.zone_setpoint(zone.number, self._valid_target(temp), *self._end_rule()))
         self._pending_mode = (hvac_mode, time.monotonic() + PENDING_SEC)
         self.async_write_ha_state()
         await self.coordinator.async_request_refresh()

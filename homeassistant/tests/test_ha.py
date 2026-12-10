@@ -1431,7 +1431,7 @@ async def open_branch(hass, entry, branch):
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] is FlowResultType.MENU
     assert result["step_id"] == "init"
-    assert result["menu_options"] == ["rooms", "outdoor"]
+    assert result["menu_options"] == ["rooms", "outdoor", "changes"]
     return await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": branch}
     )
@@ -2011,6 +2011,65 @@ async def test_outdoor_branch_keeps_the_room_options(hass, client):
     with patch("custom_components.freedo.FreedoClient", return_value=client):
         await save_outdoor(hass, entry, {})
     assert entry.options == rooms
+
+
+async def save_changes(hass, entry, user_input):
+    result = await open_branch(hass, entry, "changes")
+    assert result["step_id"] == "changes"
+    with patch("custom_components.freedo.FreedoClient", return_value=entry.runtime_data.coordinator.client):
+        result = await hass.config_entries.options.async_configure(result["flow_id"], user_input)
+        await hass.async_block_till_done()
+    return result
+
+
+async def test_set_temperature_takes_the_end_rule_of_the_options(hass, client):
+    entry = await setup_entry(hass, client, options={"outdoor_entity": "sensor.outdoor"})
+    await call(hass, SERVICE_SET_TEMPERATURE, {ATTR_ENTITY_ID: BEDROOM, ATTR_TEMPERATURE: 21})
+    assert client.end_rules == [("setpoint", 2, "manual", None)]
+
+    result = await save_changes(hass, entry, {"setpoint_end_rule": "until_next"})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options == {"outdoor_entity": "sensor.outdoor", "setpoint_end_rule": "until_next"}
+    client.end_rules.clear()
+    await call(hass, SERVICE_SET_TEMPERATURE, {ATTR_ENTITY_ID: BEDROOM, ATTR_TEMPERATURE: 21})
+    await call(hass, SERVICE_SET_HVAC_MODE, {ATTR_ENTITY_ID: BEDROOM, ATTR_HVAC_MODE: HVACMode.HEAT})
+    assert client.end_rules == [("setpoint", 2, "until_next", None)] * 2
+    # The action of freedo keeps its own rule.
+    client.end_rules.clear()
+    await call_freedo(hass, "set_overlay", {ATTR_ENTITY_ID: BEDROOM, "temperature": 21})
+    assert client.end_rules == [("setpoint", 2, "manual", None)]
+
+    result = await save_changes(
+        hass, entry, {"setpoint_end_rule": "timer", "setpoint_end_sec": {"hours": 2}}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options["setpoint_end_sec"] == 7200
+    client.end_rules.clear()
+    await call(hass, SERVICE_SET_TEMPERATURE, {ATTR_ENTITY_ID: BEDROOM, ATTR_TEMPERATURE: 21})
+    assert client.end_rules == [("setpoint", 2, "timer", 7200)]
+
+    # The form shows the stored rule and length.
+    result = await open_branch(hass, entry, "changes")
+    assert suggested(result, "setpoint_end_rule") == "timer"
+    assert suggested(result, "setpoint_end_sec") == {"days": 0, "hours": 2, "minutes": 0, "seconds": 0}
+    hass.config_entries.options.async_abort(result["flow_id"])
+
+    # A rule other than timer drops the length.
+    await save_changes(hass, entry, {"setpoint_end_rule": "manual"})
+    assert entry.options == {"outdoor_entity": "sensor.outdoor", "setpoint_end_rule": "manual"}
+
+
+@pytest.mark.parametrize("length", [None, {"seconds": 30}, {"days": 7, "seconds": 1}])
+async def test_changes_refuse_a_timer_out_of_range(hass, client, length):
+    entry = await setup_entry(hass, client)
+    user_input = {"setpoint_end_rule": "timer"}
+    if length is not None:
+        user_input["setpoint_end_sec"] = length
+    result = await save_changes(hass, entry, user_input)
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"setpoint_end_sec": "timer_length"}
+    assert "setpoint_end_rule" not in entry.options
+    hass.config_entries.options.async_abort(result["flow_id"])
 
 
 async def test_options_while_the_entry_is_not_loaded(hass, client):

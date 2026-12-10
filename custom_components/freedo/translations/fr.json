@@ -41,7 +41,8 @@
         "title": "Options de freedo",
         "menu_options": {
           "rooms": "Pièces",
-          "outdoor": "Température extérieure"
+          "outdoor": "Température extérieure",
+          "changes": "Changements depuis Home Assistant"
         }
       },
       "rooms": {
@@ -73,10 +74,23 @@
         "data_description": {
           "outdoor_entity": "Envoyé à freedo à chaque changement et toutes les 15 minutes. Il pilote les courbes de chauffe de la limite de départ."
         }
+      },
+      "changes": {
+        "title": "Changements depuis Home Assistant",
+        "description": "Une carte thermostat, un assistant vocal ou une automatisation règle la température d'une pièce avec une action sans règle de fin. freedo donne à ce changement la règle ci-dessous. L'action freedo.set_overlay garde sa propre règle. L'eau chaude n'est pas concernée.",
+        "data": {
+          "setpoint_end_rule": "Se termine",
+          "setpoint_end_sec": "Durée du minuteur"
+        },
+        "data_description": {
+          "setpoint_end_rule": "Jusqu'à ce que je le termine garde le changement jusqu'au retour de la pièce à son programme.",
+          "setpoint_end_sec": "Utilisée seulement par Pour une durée fixe : de 1 minute à 7 jours."
+        }
       }
     },
     "error": {
-      "write_failed": "freedo a refusé la modification. Le journal de Home Assistant indique la raison."
+      "write_failed": "freedo a refusé la modification. Le journal de Home Assistant indique la raison.",
+      "timer_length": "Choisissez une durée de minuteur de 1 minute à 7 jours."
     },
     "abort": {
       "not_loaded": "L'intégration n'est pas chargée. Chargez-la, puis rouvrez les options.",

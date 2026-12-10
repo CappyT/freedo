@@ -561,13 +561,14 @@ the devices with their kind, label and serial.
   keeps the control hidden while its target is empty (off, open window, away),
   as before.
 - A new target temperature sends `POST /api/zones/{n}/setpoint` with
-  `{"setpointC": t, "mode": "manual"}`. The daemon writes the zone to its
+  `{"setpointC": t, "mode": "manual"}`, or with the end rule of Configure >
+  Changes from Home Assistant. The daemon writes the zone to its
   demand reporter, as the commercial coordinator does. A target outside
   5..25 C is clamped to that range, which the daemon accepts on the corrected
   scale.
 - `climate.set_temperature` with `hvac_mode` `auto` or `off` sets that mode
   and does not apply the temperature: the program sets the target on `auto`,
-  and `off` has none. With `hvac_mode` `heat` it sets the manual overlay.
+  and `off` has none. With `hvac_mode` `heat` it sets the overlay.
 - A device applies a write at its next wake-up. The entity shows the requested
   value until the daemon reports it, for at most 15 minutes. A change to
   `auto` or `off` or a boost drops the requested target.
@@ -730,7 +731,7 @@ take no target.
 
 ## Configure
 
-Configure of the integration opens a menu of two branches.
+Configure of the integration opens a menu of three branches.
 
 - Rooms lists the heating rooms and opens the page of one: see Rooms.
 - Outdoor temperature maps the outdoor temperature sensor. The integration
@@ -740,6 +741,12 @@ Configure of the integration opens a menu of two branches.
   converted. A state that is `unavailable`, `unknown` or not a number is not
   sent. A value outside -60..60 C is not sent, because the daemon rejects it.
   Saving a changed sensor reloads the integration.
+- Changes from Home Assistant sets the end rule of a room temperature that
+  `climate.set_temperature` or `climate.set_hvac_mode` `heat` sets, as a
+  thermostat card, a voice assistant or an automation does. Those actions carry
+  no end rule. The default is `manual`. `timer` takes a length of 1 minute to
+  7 days. The rules are those of `freedo.set_overlay`, which keeps its own
+  `end_rule`. Hot water is not affected. Saving reloads the integration.
 
 ### Rooms
 

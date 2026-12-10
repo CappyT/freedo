@@ -41,7 +41,8 @@
         "title": "freedo-Optionen",
         "menu_options": {
           "rooms": "Räume",
-          "outdoor": "Außentemperatur"
+          "outdoor": "Außentemperatur",
+          "changes": "Änderungen aus Home Assistant"
         }
       },
       "rooms": {
@@ -73,10 +74,23 @@
         "data_description": {
           "outdoor_entity": "Wird bei jeder Änderung und alle 15 Minuten an freedo gesendet. Er steuert die Heizkurven der Vorlaufgrenze."
         }
+      },
+      "changes": {
+        "title": "Änderungen aus Home Assistant",
+        "description": "Eine Thermostatkarte, ein Sprachassistent oder eine Automatisierung setzt die Temperatur eines Raums mit einer Aktion ohne Endregel. freedo gibt dieser Änderung die Regel unten. Die Aktion freedo.set_overlay behält ihre eigene Regel. Warmwasser ist nicht betroffen.",
+        "data": {
+          "setpoint_end_rule": "Endet",
+          "setpoint_end_sec": "Timerdauer"
+        },
+        "data_description": {
+          "setpoint_end_rule": "Bis ich sie beende hält die Änderung, bis der Raum zu seinem Programm zurückkehrt.",
+          "setpoint_end_sec": "Nur für Für eine feste Zeit: 1 Minute bis 7 Tage."
+        }
       }
     },
     "error": {
-      "write_failed": "freedo hat die Änderung abgelehnt. Das Home Assistant-Protokoll zeigt den Grund."
+      "write_failed": "freedo hat die Änderung abgelehnt. Das Home Assistant-Protokoll zeigt den Grund.",
+      "timer_length": "Wähle eine Timerdauer von 1 Minute bis 7 Tagen."
     },
     "abort": {
       "not_loaded": "Die Integration ist nicht geladen. Lade sie und öffne die Optionen dann erneut.",

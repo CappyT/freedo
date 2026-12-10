@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import timedelta
 import logging
 from typing import Any
 
@@ -25,16 +26,23 @@ from .const import (
     CONF_OUTDOOR_ENTITY,
     CONF_ROOM_TEMP_PAUSED,
     CONF_ROOM_TEMPS,
+    CONF_SETPOINT_END_RULE,
+    CONF_SETPOINT_END_SEC,
     CONF_TOKEN,
     CONF_WINDOWS,
     DEFAULT_PORT,
     DOMAIN,
 )
 from .model import (
+    OVERLAY_END_DEFAULT_SEC,
+    OVERLAY_END_MAX_SEC,
+    OVERLAY_END_MIN_SEC,
+    ZONE_OVERLAY_RULES,
     FreedoData,
     Zone,
     room_temp_paused,
     room_temp_zones,
+    setpoint_end_rule,
     window_zones,
 )
 from .rooms import (
@@ -194,7 +202,67 @@ class FreedoOptionsFlow(OptionsFlowWithReload):
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        return self.async_show_menu(step_id="init", menu_options=["rooms", "outdoor"])
+        return self.async_show_menu(step_id="init", menu_options=["rooms", "outdoor", "changes"])
+
+    async def async_step_changes(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """The end rule of a room temperature that a standard climate action
+        sets, as a thermostat card does. That action carries no end rule."""
+        options = self.config_entry.options
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            rule = user_input[CONF_SETPOINT_END_RULE]
+            saved = {
+                k: v
+                for k, v in options.items()
+                if k not in (CONF_SETPOINT_END_RULE, CONF_SETPOINT_END_SEC)
+            }
+            saved[CONF_SETPOINT_END_RULE] = rule
+            if rule == "timer":
+                length = user_input.get(CONF_SETPOINT_END_SEC)
+                seconds = int(timedelta(**length).total_seconds()) if length else 0
+                if OVERLAY_END_MIN_SEC <= seconds <= OVERLAY_END_MAX_SEC:
+                    saved[CONF_SETPOINT_END_SEC] = seconds
+                else:
+                    errors[CONF_SETPOINT_END_SEC] = "timer_length"
+            if not errors:
+                return self.async_create_entry(data=saved)
+        rule, seconds = setpoint_end_rule(
+            options.get(CONF_SETPOINT_END_RULE), options.get(CONF_SETPOINT_END_SEC)
+        )
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_SETPOINT_END_RULE): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=list(ZONE_OVERLAY_RULES),
+                        translation_key="overlay_end_rule",
+                        mode=selector.SelectSelectorMode.LIST,
+                    )
+                ),
+                vol.Optional(CONF_SETPOINT_END_SEC): selector.DurationSelector(
+                    selector.DurationSelectorConfig(enable_day=True)
+                ),
+            }
+        )
+        length = seconds or OVERLAY_END_DEFAULT_SEC
+        return self.async_show_form(
+            step_id="changes",
+            data_schema=self.add_suggested_values_to_schema(
+                schema,
+                user_input
+                or {
+                    CONF_SETPOINT_END_RULE: rule,
+                    CONF_SETPOINT_END_SEC: {
+                        "days": length // 86400,
+                        "hours": length % 86400 // 3600,
+                        "minutes": length % 3600 // 60,
+                        "seconds": length % 60,
+                    },
+                },
+            ),
+            errors=errors,
+        )
 
     async def async_step_outdoor(
         self, user_input: dict[str, Any] | None = None

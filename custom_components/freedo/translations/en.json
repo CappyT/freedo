@@ -41,7 +41,8 @@
         "title": "freedo options",
         "menu_options": {
           "rooms": "Rooms",
-          "outdoor": "Outdoor temperature"
+          "outdoor": "Outdoor temperature",
+          "changes": "Changes from Home Assistant"
         }
       },
       "rooms": {
@@ -73,10 +74,23 @@
         "data_description": {
           "outdoor_entity": "Sent to freedo on each change and every 15 minutes. It drives the weather curves of the flow limit."
         }
+      },
+      "changes": {
+        "title": "Changes from Home Assistant",
+        "description": "A thermostat card, a voice assistant or an automation sets the temperature of a room with an action that has no end rule. freedo gives that change the rule below. The action freedo.set_overlay keeps its own rule. Hot water is not affected.",
+        "data": {
+          "setpoint_end_rule": "Ends",
+          "setpoint_end_sec": "Timer length"
+        },
+        "data_description": {
+          "setpoint_end_rule": "Until I end it keeps the change until the room returns to its program.",
+          "setpoint_end_sec": "Used only by For a set time: 1 minute to 7 days."
+        }
       }
     },
     "error": {
-      "write_failed": "freedo refused the change. The Home Assistant log shows the reason."
+      "write_failed": "freedo refused the change. The Home Assistant log shows the reason.",
+      "timer_length": "Set a timer length of 1 minute to 7 days."
     },
     "abort": {
       "not_loaded": "The integration is not loaded. Load it, then open the options again.",

@@ -36,6 +36,7 @@ from model import (
     room_temp_zones,
     schedule_payload,
     schedule_programs,
+    setpoint_end_rule,
     window_payload,
     window_zones,
     zone_boost,
@@ -288,6 +289,24 @@ def test_offline_schedule():
     # No installation (503 read as {}) or a field of another type: unknown.
     assert parse(HEALTH, ZONES, NODES, BOILER, HOME, INSTALL_ZONES, {}).offline_schedule is None
     assert parse(HEALTH, ZONES, NODES, BOILER, HOME, None, {"offline_schedule": 1}).offline_schedule is None
+
+
+@pytest.mark.parametrize(
+    ("rule", "seconds", "expected"),
+    [
+        (None, None, ("manual", None)),
+        ("bogus", None, ("manual", None)),
+        ("until_next", 600, ("until_next", None)),
+        ("until_auto_change", None, ("until_auto_change", None)),
+        ("timer", 5400, ("timer", 5400)),
+        ("timer", None, ("timer", 3600)),
+        ("timer", 59, ("timer", 3600)),
+        ("timer", 7 * 24 * 3600 + 1, ("timer", 3600)),
+        ("timer", True, ("timer", 3600)),
+    ],
+)
+def test_setpoint_end_rule(rule, seconds, expected):
+    assert setpoint_end_rule(rule, seconds) == expected
 
 
 def test_zone_overlay_rule():
