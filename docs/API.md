@@ -1081,7 +1081,8 @@ thermostat or from a `d/config` document of the thermostat, and stores it.
   `alerts` of `/api/health`. The key names the route that clears it. The thermostat must have
   sent a frame within `offline_after_sec`: a silent thermostat raises `offline` alone, and the
   10 minutes start again when it is heard again. A thermostat that sent an `hvac/mon` report
-  once never raises the alert.
+  once never raises the alert. With `no_boiler` on, no thermostat raises it: it drives no
+  boiler, so it needs no id.
 
 `GET /api/install/devices/{ref}/interface_module` answers
 `{"module", "family", "source", "known"}` for a wall thermostat. `module` and `source` are `null`

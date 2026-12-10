@@ -99,6 +99,24 @@ func TestHealthRaisesNoModuleAlertWhenTheIDIsKnown(t *testing.T) {
 	}
 }
 
+// A plant with no boiler connection has a wall thermostat with no id on
+// purpose: it only measures its room.
+func TestHealthRaisesNoModuleAlertWithoutABoiler(t *testing.T) {
+	clock := newTestClock(windowStart)
+	in := windowInstall(t, func(in *tado.Install) {
+		on := true
+		in.Options.NoBoiler = &on
+	})
+	d, url := newAlertDaemon(t, in, clock)
+	heardFrom(t, d, in, 0x7104)
+
+	alertHealthOf(t, url)
+	clock.advance(interfaceModuleAlertAfter)
+	if h := alertHealthOf(t, url); raised(h, moduleThermostat, alertSetInterfaceModule) {
+		t.Errorf("alerts with no boiler connection = %v, want none", h.alerts())
+	}
+}
+
 // A thermostat that sent no frame, or none within the offline limit, needs a
 // battery or a radio link: the alert would point at the wrong cure.
 func TestHealthRaisesNoModuleAlertForASilentThermostat(t *testing.T) {

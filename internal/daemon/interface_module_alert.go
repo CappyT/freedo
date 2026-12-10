@@ -20,11 +20,12 @@ const (
 // id and no boiler report, and sent a frame within the offline limit. A
 // thermostat that is silent needs a battery or a radio link, not an id. It
 // returns, by ref, those that have been in that state for
-// interfaceModuleAlertAfter since the daemon first saw them. It runs on the
-// engine goroutine.
+// interfaceModuleAlertAfter since the daemon first saw them. A plant with no
+// boiler connection needs no id. It runs on the engine goroutine.
 func (d *daemon) noteUnknownModules(e *tado.EmuState) map[string]bool {
 	inst := d.inst.Load()
-	if inst == nil {
+	if inst == nil || inst.Options.NoBoilerSet() {
+		clear(d.moduleUnknownSince)
 		return nil
 	}
 	now := d.retryNow()
