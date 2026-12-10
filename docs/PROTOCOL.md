@@ -1523,6 +1523,12 @@ Sync icon:
 - The protothread writes attribute 0x17c: 0 when a push pass starts, 1 when no pending bit is
   left, 2 when a pending `z/s` push stays undelivered for 10 minutes (V 0x28824, T 0x27c7c).
   The value 0 changes no display flag, so only a pass with every endpoint answered clears it.
+- A 60 s timer (V 0x28e18) adds one to a counter of each push slot with a pending bit. The
+  tenth tick writes 2 (V 0x28df8), so the icon lights 9 to 10 minutes after the push. Each
+  eighth tick sets the flag that starts a new push pass of the slot (set at V 0x28e08, read at
+  V 0x288ec). No other code of the valve writes 2 to 0x17c.
+- Open: on one plant a valve showed the icon 1 to 2 s after a turn of its wheel (observed, not
+  measured). That does not come from 0x17c. Which display state draws it is not traced.
 - Wall thermostat: 0x17c = 2 sets bit 4 of the status byte 0x200061a4 and 1 clears it
   (`coap_hvac_attr_write` T 0x25808). At the next display wake that gives status code 9
   (T 0x25068, 0x23c98), and `hvac_ui_state_machine` (T 0x2493c) draws the bitmap at 0x5b862:
