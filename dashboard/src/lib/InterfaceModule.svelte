@@ -5,6 +5,7 @@
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import { data } from './data.svelte.ts';
 	import { t } from './i18n.svelte.ts';
+	import { install } from './install.svelte.ts';
 	import { groupByFamily, setAndRead } from './interfacemodule.ts';
 	import { api, setModule } from './session.ts';
 	import { toasts } from './toast.svelte.ts';
@@ -23,6 +24,8 @@
 	let busy = $state(false);
 	let confirmSet: ConfirmDialog | undefined = $state();
 
+	// A thermostat that drives no boiler needs no id, so the page offers none to choose.
+	const noBoiler = $derived(install.info?.no_boiler ?? false);
 	const groups = $derived(groupByFamily(view?.known ?? []));
 	const chosen = $derived(view?.known.find((k) => String(k.module) === choice));
 
@@ -75,7 +78,7 @@
 				<dd class="num">{view.module === null ? '-' : `${view.module} · ${view.family}`}</dd>
 			</div>
 		</dl>
-		{#if view.module === null}
+		{#if view.module === null && !noBoiler}
 			<form
 				class="set"
 				onsubmit={(e) => {

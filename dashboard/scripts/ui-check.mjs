@@ -1297,10 +1297,19 @@ try {
 	// A plant without a boiler connection: no circuits section, a note for circuits that remain, and the consumption page goes back to Settings.
 	const setNoBoiler = (value) =>
 		fetch(`${daemon.base}/api/install/boiler`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ no_boiler: value }) });
+	// The thermostat is in two rooms, so two rows share its open state: open the first one only.
+	const thermostatModule = async () => {
+		await tab.evaluate(`document.querySelector('#device-a205 .head[aria-expanded=false]')?.click()`);
+		await tab.waitFor(`document.querySelector('#device-a205 .module dl')`, 4000);
+		return tab.evaluate(`!!document.querySelector('#device-a205 [data-testid=module-select]')`);
+	};
+	await open('#/devices', `document.querySelector('#circuits-title')`);
+	check(await thermostatModule(), 'with a boiler connection the thermostat with no interface module id offers the choice of one');
 	await setNoBoiler(true);
 	await open('#/devices', `document.querySelector('[data-testid=circuits-hidden]') || document.querySelector('[data-room="none"]')`);
 	await sleep(500);
 	check(await tab.evaluate(`!document.querySelector('#circuits-title')`), 'without a boiler connection the devices page has no circuits section');
+	check(!(await thermostatModule()), 'without a boiler connection the thermostat with no interface module id offers no choice of one');
 	await open('#/boiler/energy', `document.querySelector('details.table-twin')`);
 	check(
 		await tab.evaluate(`document.querySelector('main .section-link').getAttribute('href') === '#/settings'`),
