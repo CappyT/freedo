@@ -12,21 +12,24 @@
 
 	const number = $derived(Number(page.params.n));
 	const model = $derived(data.heating.find((m) => m.zone.number === number));
-	const today = localDay(new Date());
-
-	let date = $state(today);
+	// The daemon counts the days in the time zone of the programs, which the browser may not share.
+	// A load with no date asks for its today, and the answer sets it.
+	let today = $state(localDay(new Date()));
+	let date = $state<string | null>(null);
+	const shown = $derived(date ?? today);
 	let info = $state<HistoryInfo | null>(null);
 	let day = $state<ZoneHistory | null>(null);
 	let error = $state<string | null>(null);
 	let loading = $state(true);
 	let busy = $state(false);
 
-	async function load(n: number, d: string) {
+	async function load(n: number, d: string | null) {
 		loading = true;
 		error = null;
 		try {
 			info = await api.history();
-			day = info.enabled ? await api.zoneHistory(n, d) : null;
+			day = info.enabled ? await api.zoneHistory(n, d ?? undefined) : null;
+			if (day && d === null) today = day.date;
 		} catch (e) {
 			error = errorText(e);
 		} finally {
@@ -59,7 +62,7 @@
 	});
 	const fromMs = $derived(day ? Date.parse(day.from) : 0);
 	const toMs = $derived(day ? Date.parse(day.to) : 0);
-	const canBack = $derived(day?.first !== null && day?.first !== undefined && date > day.first);
+	const canBack = $derived(day?.first !== null && day?.first !== undefined && shown > day.first);
 	// One row per hour for the table twin of the chart: the sample nearest to the full hour.
 	const hours = $derived.by(() => {
 		if (!day || day.samples.length === 0) return [];
@@ -115,19 +118,19 @@
 	</div>
 
 	<div class="day-nav">
-		<button class="btn icon" aria-label={t('report.previous')} disabled={!canBack || loading} onclick={() => (date = shiftDay(date, -1))}>
+		<button class="btn icon" aria-label={t('report.previous')} disabled={!canBack || loading} onclick={() => (date = shiftDay(shown, -1))}>
 			<Icon name="back" size={20} />
 		</button>
-		<p class="day-label">{date === today ? t('report.today') : fmt.longDay(date)}</p>
+		<p class="day-label">{shown === today ? t('report.today') : fmt.longDay(shown)}</p>
 		<button
 			class="btn icon next"
 			aria-label={t('report.next')}
-			disabled={date >= today || loading}
-			onclick={() => (date = shiftDay(date, 1))}
+			disabled={shown >= today || loading}
+			onclick={() => (date = shiftDay(shown, 1))}
 		>
 			<Icon name="back" size={20} />
 		</button>
-		{#if date !== today}<button class="btn" onclick={() => (date = today)}>{t('report.toToday')}</button>{/if}
+		{#if shown !== today}<button class="btn" onclick={() => (date = null)}>{t('report.toToday')}</button>{/if}
 	</div>
 
 	{#if error}

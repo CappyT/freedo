@@ -1158,7 +1158,15 @@ try {
 	check(zoneDay.samples.length === 1, `the daemon holds a sample of the room (${zoneDay.samples.length})`);
 	await open('#/zones/8', `document.querySelector('[data-testid=report-link]')`);
 	check(await tab.evaluate(`document.querySelector('[data-testid=report-link]').getAttribute('href') === '#/zones/8/report'`), 'a room screen links to its report');
+	// The browser takes a time zone whose date is not the date of the plant (UTC+1 in the seed):
+	// the report and the consumption page show the days of the plant.
+	const plantHour = (new Date().getUTCHours() + 1) % 24;
+	await tab.call('Emulation.setTimezoneOverride', { timezoneId: plantHour >= 11 ? 'Etc/GMT-14' : 'Etc/GMT+10' });
+	const browserDate = await tab.evaluate(`((d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'))(new Date())`);
+	const plantDate = new Date(Date.now() + 3_600_000).toISOString().slice(0, 10);
+	check(browserDate !== plantDate, `the browser date is not the date of the plant (${browserDate}, ${plantDate})`);
 	await open('#/zones/8/report', `document.querySelector('main svg[role=slider]')`);
+	check(await tab.evaluate(`document.querySelector('main .day-label').textContent.trim() === 'Today'`), 'the room report opens on the today of the plant');
 	check(await tab.evaluate(`document.querySelectorAll('main .stat-tiles > div').length >= 3`), 'the room report shows the stats and the chart of today');
 	check(await tab.evaluate(`[...document.querySelectorAll('main .day-nav button')].slice(0, 2).every((b) => b.disabled)`), 'the report of the first day offers no other day');
 	await tab.evaluate(`document.querySelector('main svg[role=slider]').focus()`);
@@ -1184,6 +1192,11 @@ try {
 	check(await tab.evaluate(`document.querySelector('[data-testid=energy-link]').getAttribute('href') === '#/boiler/energy'`), 'the boiler page links to the consumption page');
 	await open('#/boiler/energy', `document.querySelector('main svg[role=slider]')`);
 	check(true, 'the consumption page shows the chart of the month');
+	check(
+		await tab.evaluate(`document.querySelector('main .month-nav .next').disabled`),
+		'the consumption page opens on the month of the plant and offers no later month'
+	);
+	await tab.call('Emulation.setTimezoneOverride', { timezoneId: '' });
 	// The notice of a stopped fuel counter names its reason, and links to the setup only for a missing fuel flow.
 	const energyNow = (await api(daemon.base, 'boiler')).energy;
 	const gasReason = async (reason) => {
