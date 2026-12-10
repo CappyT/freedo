@@ -222,6 +222,26 @@ func TestExtuiQueuedWriteWins(t *testing.T) {
 	}
 }
 
+// TestExtuiWriteSurvivesTheReadAnswer: the answer to the read closes the GET at
+// the head of the queue and keeps the write that the answer queued.
+func TestExtuiWriteSurvivesTheReadAnswer(t *testing.T) {
+	now := time.Unix(1000, 0)
+	e, _ := extuiTestEmu(t, now)
+	key := e.ReadExtui(now)
+	if key == "" {
+		t.Fatal("no read")
+	}
+	wire := mustHex(key)
+	if _, ok := e.nextDownlink(wire, ShortFromWire(wire)); !ok {
+		t.Fatal("the read was not sent")
+	}
+	mk := extuiPendingRead(t, e, key)
+	e.confirmByMID(wire, &CoAPMessage{Type: "ACK", Code: "2.05", MID: mk.mid, Token: e.pendGet[mk].token, Payload: extuiForeignBody})
+	if q := e.Queue(key); len(q) != 1 || q[0].Desc != "extui lid=pzh" {
+		t.Fatalf("queue after the answer = %+v, want the extui write alone", q)
+	}
+}
+
 // TestSessionRequestReadsExtuiAgain: a device asks for a session when it joins
 // again, as after a restart, and it holds its endpoints in RAM. So the request
 // takes the read mark away, and a retransmission of it does not.

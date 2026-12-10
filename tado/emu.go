@@ -5758,7 +5758,8 @@ func (e *EmuState) confirmByMID(srcEUI []byte, m *CoAPMessage) {
 	if q[0].dhw != nil && strings.HasPrefix(m.Code, "2.") {
 		e.promoteDHWBlock(q[0].dhw)
 	}
-	e.queue[key] = q[1:]
+	// The answer to a GET can queue a write for the device, so q is stale here.
+	e.queue[key] = e.queue[key][1:]
 	if strings.HasPrefix(m.Code, "2.") {
 		e.noteDelivered(key, q[0])
 	}
