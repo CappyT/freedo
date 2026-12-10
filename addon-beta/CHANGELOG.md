@@ -556,3 +556,23 @@ pre-release has its notes here.
 - Bridge firmware: no change since beta.16. A bridge on the image of beta.16 or later needs no
   flash.
 - Not run on a real plant yet: the changes of this release. This pre-release is the first run.
+
+## 0.12.1-beta.2
+
+- Radio: the endpoint write after the endpoint read runs. The answer to the read removed the
+  write that it had just queued, so a device that held the endpoints of another coordinator kept
+  them, and its sync icon stayed on. See issue #55.
+- Daemon: with "No boiler connection" on, a wall thermostat without an interface module id raises
+  no alert. It drives no boiler, so it needs no id. See issue #34.
+- Daemon: a valve that reports a low voltage under motor load (state code 13 or 5, the warning
+  `lowVoltage`) raises the low battery alert, whatever its battery voltage at rest. The alert stays
+  on while the valve refuses its moves (code 7), and clears when the valve reports another code, as
+  after new batteries. On one plant a valve read 84 % at rest and no longer moved. See issue #57.
+- Home Assistant: Configure, Changes from Home Assistant sets the end rule of a room temperature
+  that a thermostat card, a voice assistant or an automation sets: "Until I end it" (the default),
+  "Until the next block", "Until the next automatic change", or "For a set time" from 1 minute to
+  7 days. The action `freedo.set_overlay` keeps its own rule. Hot water is not affected. See issue
+  #56.
+- Bridge firmware: no change since beta.16. A bridge on the image of beta.16 or later needs no
+  flash.
+- Not run on a real plant yet: the changes of this release. This pre-release is the first run.
