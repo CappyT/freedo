@@ -315,6 +315,42 @@ func TestHealthLowBatteryThresholdChange(t *testing.T) {
 // TestHealthValveState: the state code of the fault word is a warning or a
 // fault by its value. A valve off its radiator (code 8, word 0x4000) is a
 // warning: it raises no fault and no alert.
+// TestHealthLowBatteryFromMotorLoad: a valve whose voltage under motor load
+// fell to the firmware limit sets state code 13, and code 5 after the move that
+// ends that sequence. Its resting voltage can still read high, so both codes
+// raise lowBattery. Code 7 also stands for a motor driver that is not ready,
+// so it does not.
+func TestHealthLowBatteryFromMotorLoad(t *testing.T) {
+	clock := newTestClock(windowStart)
+	in := windowInstall(t, nil)
+	d, url := newAlertDaemon(t, in, clock)
+
+	for i, serial := range []string{"VA1000000001", "VA1000000002", "VA1000000003"} {
+		deviceReport(t, d, in, serial, "sen", 0x6501+uint16(i), battery(2870))
+	}
+	deviceReport(t, d, in, "VA1000000001", "err", 0x6511, faultWord(13<<11))
+	deviceReport(t, d, in, "VA1000000002", "err", 0x6512, faultWord(5<<11))
+	deviceReport(t, d, in, "VA1000000003", "err", 0x6513, faultWord(7<<11))
+
+	h := alertHealthOf(t, url)
+	for _, serial := range []string{"VA1000000001", "VA1000000002"} {
+		if got := h.device(t, serial); !got.LowBattery || !reflect.DeepEqual(got.DeviceWarnings, []string{"lowVoltage"}) {
+			t.Errorf("%s at 2870 mV with code %d = %+v, want low battery and the warning lowVoltage", serial, got.FaultWord>>11, got)
+		}
+		if got := h.alerts()[serial]; !reflect.DeepEqual(got, []string{"lowBattery"}) {
+			t.Errorf("alerts of %s = %v, want lowBattery", serial, got)
+		}
+	}
+	if got := h.device(t, "VA1000000003"); got.LowBattery {
+		t.Errorf("valve at 2870 mV with code 7 = %+v, want no low battery", got)
+	}
+
+	deviceReport(t, d, in, "VA1000000001", "err", 0x6514, faultWord(0))
+	if got := alertHealthOf(t, url).device(t, "VA1000000001"); got.LowBattery {
+		t.Errorf("valve after a move that ended at its target = %+v, want no low battery", got)
+	}
+}
+
 func TestHealthValveState(t *testing.T) {
 	var logs bytes.Buffer
 	log.SetOutput(&logs)

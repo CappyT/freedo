@@ -2099,7 +2099,7 @@ marks a role that the capture shows but does not resolve.
 | 0265 | `valve_travel_0265` | uint16 | travel counter, paired with `0294` |
 | 0294 | `valve_travel_0294` | uint16 | travel counter, paired with `0265` |
 | 028d | `valve_travel_delta` | uint16 | `0265 - 0294` in every frame that carries it |
-| 0273 | `motor_load_mV` | uint16 | ADC reading under motor load in mV, raw*1875/1000 (@0x1d684). Two readings of 2149 or less set fault code 13 (@0x1d618) |
+| 0273 | `motor_load_mV` | uint16 | ADC reading under motor load in mV, raw*1875/1000 (@0x1d684). Two readings of 2149 or less set fault code 13 (@0x1d618). The captures show it 150 to 250 mV below `0162` |
 | 027c | `motor_run_min_mV` | uint16 | lowest averaged reading of the last motor run, same scale as `0273`. Reset to 0xffff after each report (@0xf0b0..0xf110) |
 | 0137 | `dial_clicks` | uint | detent clicks counted in the last user interface session, unsigned. Quadrature decoder on P0.25 and P0.26 (@0x2d224), counter at 0x254ac, reset after each report (@0x25038) |
 | 027a | `dial_pins` | uint | raw encoder pin state at report time: bit 0 = P0.25 low, bit 1 = P0.26 low. 0 at a detent |
@@ -2187,7 +2187,8 @@ works, or it recovers with a new calibration, new batteries or a mount on a radi
 Only code 8 is measured on a plant. The other names come from the firmware analysis
 alone. Codes 6 and 7 also cover a motor driver that is not ready, which the names
 `calibrationPower` and `lowVoltage` do not say. Codes 12 and 15 have no resolved cause,
-so their names carry the number only.
+so their names carry the number only. Codes 5 and 13 come only from the low voltage under
+motor load, so the daemon also raises the low battery alert for them.
 
 The wall thermostat sets the same bits `0x02`, `0x04`, `0x08`, `0x80` and `0x100000`
 from the same conditions. Its two interface module records (0x5bd78, 0x5bd9c) hold no
@@ -2483,8 +2484,6 @@ Open questions on tags:
 - `z/p?lid=N` carries `0135` with a value that differs from the `0135` of `d/<serial>/sen` for
   the same device (62.70 % constant over 594 s against 64.20 to 64.80 %). `4060` in the same
   payload matches `012d` exactly.
-- `0273` and `027c` stay 150 to 250 units below the battery voltage `0162` reports (in mV). The
-  data do not choose between a loaded supply voltage and a stroke time in milliseconds.
 - `0265` and `0294` pair with the valve travel. The data do not separate an absolute position
   from the length of the last movement.
 
