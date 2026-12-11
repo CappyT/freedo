@@ -24,8 +24,9 @@
 	let busy = $state(false);
 	let confirmSet: ConfirmDialog | undefined = $state();
 
-	// A thermostat that drives no boiler needs no id, so the page offers none to choose.
-	const noBoiler = $derived(install.info?.no_boiler ?? false);
+	// A thermostat that drives no boiler needs no id. Until the page has read the installation, it
+	// does not know which case applies, so it offers no id.
+	const offerIds = $derived(install.info !== null && !install.info.no_boiler);
 	const groups = $derived(groupByFamily(view?.known ?? []));
 	const chosen = $derived(view?.known.find((k) => String(k.module) === choice));
 
@@ -78,7 +79,7 @@
 				<dd class="num">{view.module === null ? '-' : `${view.module} · ${view.family}`}</dd>
 			</div>
 		</dl>
-		{#if view.module === null && !noBoiler}
+		{#if view.module === null && offerIds}
 			<form
 				class="set"
 				onsubmit={(e) => {
