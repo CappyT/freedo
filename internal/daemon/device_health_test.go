@@ -347,6 +347,10 @@ func TestHealthLowBatteryFromMotorLoad(t *testing.T) {
 	if got := alertHealthOf(t, url).device(t, "VA1000000001"); !got.LowBattery {
 		t.Errorf("valve that refuses a move after code 13 = %+v, want low battery", got)
 	}
+	deviceReport(t, d, in, "VA1000000002", "err", 0x6517, faultWord(7<<11))
+	if got := alertHealthOf(t, url).device(t, "VA1000000002"); !got.LowBattery {
+		t.Errorf("valve that refuses a move after code 5 = %+v, want low battery", got)
+	}
 	deviceReport(t, d, in, "VA1000000001", "err", 0x6515, faultWord(0))
 	if got := alertHealthOf(t, url).device(t, "VA1000000001"); got.LowBattery {
 		t.Errorf("valve after a move that ended at its target = %+v, want no low battery", got)
