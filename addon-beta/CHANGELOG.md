@@ -576,3 +576,14 @@ pre-release has its notes here.
 - Bridge firmware: no change since beta.16. A bridge on the image of beta.16 or later needs no
   flash.
 - Not run on a real plant yet: the changes of this release. This pre-release is the first run.
+
+## 0.12.1-beta.3
+
+- Dashboard: with "No boiler connection" on, the row of a wall thermostat with no interface module
+  id offers no id to choose. The thermostat drives no boiler, so it needs no id. See issue #34.
+- Dashboard: the room report and the page Consumption count their days in the time zone of the
+  programs, as the daemon does. A browser in another time zone opened the report on another day for
+  some hours each day, with no chart.
+- Bridge firmware: no change since beta.16. A bridge on the image of beta.16 or later needs no
+  flash.
+- Not run on a real plant yet: the changes of this release. This pre-release is the first run.
