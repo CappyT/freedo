@@ -37,7 +37,7 @@ export const fmt = {
 	duration: format.duration,
 	uptime: format.uptime,
 	day: (d: Day, width: 'short' | 'long' = 'short') => format.dayName(d, prefs.locale, width),
-	longDay: (day: string) => format.longDay(day, prefs.locale),
+	longDay: (day: string, today?: string) => format.longDay(day, prefs.locale, today),
 	shortDay: (day: string) => format.shortDay(day, prefs.locale),
 	month: (month: string, width: 'long' | 'short' = 'long') => format.monthName(month, prefs.locale, width),
 	money: (v: number | null, currency: string) => format.money(v, currency, prefs.locale),

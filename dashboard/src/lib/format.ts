@@ -98,10 +98,14 @@ export function uptime(seconds: number): string {
 	return d > 0 ? `${d} d ${duration(rest)}` : duration(rest) === '0 min' ? '<1 min' : duration(rest);
 }
 
-/** A local date YYYY-MM-DD as a long day: "martedì 21 ottobre", with the year only for another year. */
-export function longDay(day: string, locale: string, now: Date = new Date()): string {
+/**
+ * A local date YYYY-MM-DD as a long day: "martedì 21 ottobre", with the year only outside the year of
+ * today. Today is YYYY-MM-DD, the date of the browser by default.
+ */
+export function longDay(day: string, locale: string, today?: string): string {
 	const [y = 0, m = 1, d = 1] = day.split('-').map(Number);
-	const year = y === now.getFullYear() ? undefined : 'numeric';
+	const thisYear = today === undefined ? new Date().getFullYear() : Number(today.slice(0, 4));
+	const year = y === thisYear ? undefined : 'numeric';
 	return new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long', year, timeZone: 'UTC' }).format(
 		Date.UTC(y, m - 1, d)
 	);

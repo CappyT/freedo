@@ -121,7 +121,7 @@
 		<button class="btn icon" aria-label={t('report.previous')} disabled={!canBack || loading} onclick={() => (date = shiftDay(shown, -1))}>
 			<Icon name="back" size={20} />
 		</button>
-		<p class="day-label">{shown === today ? t('report.today') : fmt.longDay(shown)}</p>
+		<p class="day-label">{shown === today ? t('report.today') : fmt.longDay(shown, today)}</p>
 		<button
 			class="btn icon next"
 			aria-label={t('report.next')}
@@ -169,7 +169,7 @@
 						{fromMs}
 						{toMs}
 						intervalSec={day.intervalSec}
-						label={t('report.chartLabel', { room: model?.zone.name ?? '', day: fmt.longDay(day.date) })}
+						label={t('report.chartLabel', { room: model?.zone.name ?? '', day: fmt.longDay(day.date, today) })}
 					/>
 				</div>
 

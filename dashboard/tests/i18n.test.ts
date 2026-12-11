@@ -56,9 +56,11 @@ describe('formats', () => {
 	});
 
 	it('write a date, a month, money, fuel and a size', () => {
-		const now = new Date(2026, 9, 21);
-		expect(format.longDay('2026-10-21', 'it', now)).toBe('mercoledì 21 ottobre');
-		expect(format.longDay('2025-10-21', 'en', now)).toBe('Tuesday, October 21, 2025');
+		expect(format.longDay('2026-10-21', 'it', '2026-10-21')).toBe('mercoledì 21 ottobre');
+		expect(format.longDay('2025-10-21', 'en', '2026-10-21')).toBe('Tuesday, October 21, 2025');
+		// The year of today comes from the caller, as the report takes it from the plant.
+		expect(format.longDay('2026-12-31', 'en', '2027-01-01')).toBe('Thursday, December 31, 2026');
+		expect(format.longDay('2026-12-31', 'en', '2026-12-31')).toBe('Thursday, December 31');
 		expect(format.shortDay('2026-10-21', 'it')).toBe('21 ott');
 		expect(format.monthName('2026-10', 'it', 'long')).toBe('ottobre 2026');
 		expect(format.monthName('2026-10', 'en', 'short')).toBe('Oct');
