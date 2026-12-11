@@ -108,6 +108,8 @@ try {
 	let boilerPatch = null;
 	// The samples put into the answer of GET /api/history/zones/{n}, built from the bounds of the day. Null changes nothing.
 	let zoneDayPatch = null;
+	// Fields put into the answer of GET /api/history/energy. Null changes nothing.
+	let energyPatch = null;
 	// The answers of GET /api/nodes/{id}/dbg/stats by function, as if the valve had answered. Null changes nothing.
 	let dbgStats = null;
 	// The answer of GET /api/history/advice for a window of days, as if the daemon had a model. Null changes nothing.
@@ -137,7 +139,8 @@ try {
 			{ urlPattern: '*/api/pair/window', requestStage: 'Response' },
 			{ urlPattern: '*/api/nodes', requestStage: 'Response' },
 			{ urlPattern: '*/api/boiler', requestStage: 'Response' },
-			{ urlPattern: '*/api/history/zones/*', requestStage: 'Response' }
+			{ urlPattern: '*/api/history/zones/*', requestStage: 'Response' },
+			{ urlPattern: '*/api/history/energy*', requestStage: 'Response' }
 		]
 	});
 	tab.on('Fetch.requestPaused', async (p) => {
@@ -216,6 +219,11 @@ try {
 				if (zoneDayPatch === null) return void (await tab.call('Fetch.continueResponse', { requestId: p.requestId }));
 				const json = await bodyOf(p);
 				await fulfill(p, { ...json, samples: zoneDayPatch(Date.parse(json.from)), episodes: [] });
+				return;
+			}
+			if (path.endsWith('/api/history/energy')) {
+				if (energyPatch === null) return void (await tab.call('Fetch.continueResponse', { requestId: p.requestId }));
+				await fulfill(p, { ...(await bodyOf(p)), ...energyPatch });
 				return;
 			}
 			if (path.endsWith('/api/nodes')) {
@@ -1166,7 +1174,12 @@ try {
 	const plantDate = new Date(Date.now() + 3_600_000).toISOString().slice(0, 10);
 	check(browserDate !== plantDate, `the browser date is not the date of the plant (${browserDate}, ${plantDate})`);
 	await open('#/zones/8/report', `document.querySelector('main svg[role=slider]')`);
-	check(await tab.evaluate(`document.querySelector('main .day-label').textContent.trim() === 'Today'`), 'the room report opens on the today of the plant');
+	const [plantY, plantM, plantD] = plantDate.split('-').map(Number);
+	const plantDay = new Intl.DateTimeFormat('en-US', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(Date.UTC(plantY, plantM - 1, plantD));
+	const [dayLabel, chartLabel] = await tab.evaluate(
+		`[document.querySelector('main .day-label').textContent.trim(), document.querySelector('main svg[role=slider]').getAttribute('aria-label')]`
+	);
+	check(dayLabel === 'Today' && chartLabel.endsWith(`, ${plantDay}`), `the room report opens on the today of the plant (${dayLabel}, ${chartLabel})`);
 	check(await tab.evaluate(`document.querySelectorAll('main .stat-tiles > div').length >= 3`), 'the room report shows the stats and the chart of today');
 	check(await tab.evaluate(`[...document.querySelectorAll('main .day-nav button')].slice(0, 2).every((b) => b.disabled)`), 'the report of the first day offers no other day');
 	await tab.evaluate(`document.querySelector('main svg[role=slider]').focus()`);
@@ -1192,10 +1205,19 @@ try {
 	check(await tab.evaluate(`document.querySelector('[data-testid=energy-link]').getAttribute('href') === '#/boiler/energy'`), 'the boiler page links to the consumption page');
 	await open('#/boiler/energy', `document.querySelector('main svg[role=slider]')`);
 	check(true, 'the consumption page shows the chart of the month');
-	check(
-		await tab.evaluate(`document.querySelector('main .month-nav .next').disabled`),
-		'the consumption page opens on the month of the plant and offers no later month'
+	// The plant passes into the month after the one of the browser, as at the midnight of a first day.
+	const plantMonthStart = new Date(Date.UTC(Number(browserDate.slice(0, 4)), Number(browserDate.slice(5, 7)), 1));
+	const plantMonthName = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(plantMonthStart);
+	energyPatch = { to: plantMonthStart.toISOString().slice(0, 10) };
+	await open('#/boiler/energy', `document.querySelector('main .month-nav .period')`);
+	const [shownMonthName, nextOff] = await tab.evaluate(
+		`[document.querySelector('main .month-nav .period').textContent.trim(), document.querySelector('main .month-nav .next').disabled]`
 	);
+	check(
+		shownMonthName === plantMonthName && nextOff,
+		`the consumption page opens on the month of the plant and offers no later month (${shownMonthName}, browser on ${browserDate})`
+	);
+	energyPatch = null;
 	await tab.call('Emulation.setTimezoneOverride', { timezoneId: '' });
 	// The notice of a stopped fuel counter names its reason, and links to the setup only for a missing fuel flow.
 	const energyNow = (await api(daemon.base, 'boiler')).energy;
