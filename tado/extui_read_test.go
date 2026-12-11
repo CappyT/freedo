@@ -223,7 +223,8 @@ func TestExtuiQueuedWriteWins(t *testing.T) {
 }
 
 // TestExtuiWriteSurvivesTheReadAnswer: the answer to the read closes the GET at
-// the head of the queue and keeps the write that the answer queued.
+// the head of the queue and keeps the write that the answer queued. The next
+// downlink sends that write.
 func TestExtuiWriteSurvivesTheReadAnswer(t *testing.T) {
 	now := time.Unix(1000, 0)
 	e, _ := extuiTestEmu(t, now)
@@ -239,6 +240,12 @@ func TestExtuiWriteSurvivesTheReadAnswer(t *testing.T) {
 	e.confirmByMID(wire, &CoAPMessage{Type: "ACK", Code: "2.05", MID: mk.mid, Token: e.pendGet[mk].token, Payload: extuiForeignBody})
 	if q := e.Queue(key); len(q) != 1 || q[0].Desc != "extui lid=pzh" {
 		t.Fatalf("queue after the answer = %+v, want the extui write alone", q)
+	}
+	if acts, ok := e.nextDownlink(wire, ShortFromWire(wire)); !ok || len(acts) == 0 {
+		t.Fatalf("the extui write was not sent: %+v", acts)
+	}
+	if q := e.Queue(key); len(q) != 1 || q[0].Desc != "extui lid=pzh" || !q[0].InFlight || q[0].Tries != 1 {
+		t.Fatalf("queue after the next downlink = %+v, want the extui write on its first try", q)
 	}
 }
 
