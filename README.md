@@ -94,8 +94,7 @@ Tested only with automated tests and synthetic fixtures:
 - Away temperatures, away programs and the end rule `until_auto_change`.
 - A network that starts with no paired device, and the pairing of a wall thermostat.
 - A window that a valve detects.
-- The Router Advertisement gateway and DNS addresses (`router_gateway`, `router_dns`) and the zone
-  configuration of a heating zone with no circuit.
+- The Router Advertisement gateway and DNS addresses (`router_gateway`, `router_dns`).
 - A schedule document with several day programs, the program profiles and the offline schedule
   (devices run the program alone).
 - Firmware transfer to a device. No block was ever sent on air.
@@ -141,9 +140,12 @@ No record covers a long run or a long outage of the coordinator.
   (wireless receiver, extension kit) are not supported yet, because no complete capture of
   them exists. See [Supported devices](#supported-devices) for the other tado lines.
 - A circuit needs a wall thermostat as its heat source. A heating zone with no circuit gets a zone
-  configuration without the circuit tag and without the heat source among the members. No device has
-  run this configuration, and the install check warns about such a zone. A plant of valves without a
-  wall thermostat is not supported yet.
+  configuration without the circuit tag and without the heat source among the members. Two plants of
+  other users run such zones on air with `no_boiler` on: one with valves and a wireless sensor alone in
+  its zone and no wall thermostat ([#7](https://github.com/CappyT/freedo/issues/7)), one with rooms of
+  valves only ([#34](https://github.com/CappyT/freedo/issues/34)). Turn `no_boiler` on for a plant
+  without a boiler connection: the install check then does not warn about the missing circuits. A
+  wireless sensor that owns a zone with valves is not verified on air.
 - The boiler energy estimate needs a boiler that reports its modulation over OpenTherm. A boiler on a
   relay has no estimate yet.
 - Geofencing, push notifications and multiple users are not part of the daemon. Home Assistant provides

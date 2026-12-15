@@ -289,7 +289,8 @@ one or more zones to a heat source. The three have separate identifiers.
 - A circuit needs a heat source, and the heat source must be a wall thermostat. A heating
   zone should have a circuit. Without one, the zone configuration for its valves has no
   circuit tag `6060` and no heat source among the members, and the install check warns about
-  the zone. No device has run a zone configuration of this kind.
+  the zone unless `no_boiler` is on. Valves run this configuration on air: see
+  [Scope and limits](../README.md#scope-and-limits).
 - The order of the members matters: the zone configuration document has other bytes with
   another order.
 

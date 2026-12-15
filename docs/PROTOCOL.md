@@ -1964,8 +1964,9 @@ Member order changes the bytes, so the installation store must keep it.
 | 6380 | `zone_refresh_ivl_sec` | uint16 | 900 seconds, the open window report timer |
 
 A heating zone with no circuit gets a document without `6060` and without the heat source
-among the `8000` members. No device has run this document. The install check states that such
-a zone falls back to circuit 9, whose demand nobody publishes.
+among the `8000` members. Valves and a wireless sensor run this document on air. With `no_boiler`
+off, the install check states that such a zone falls back to circuit 9, whose demand nobody
+publishes.
 
 Every URI tag holds the ASCII form `coap://[<ipv6>]/z/<resource>` of one
 member endpoint. The 0x8xxx tags are indexed containers: one TLV per member,

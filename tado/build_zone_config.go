@@ -106,7 +106,7 @@ func BuildZoneConfigDocument(in *Install, zone int) (*ZoneConfigDocument, error)
 
 	if z.Kind == ZoneHeating {
 		pid := in.Options.ZonePID(zone)
-		if z.Circuit != nil { // a zone with no circuit omits 6060 and the heat source: not verified on air
+		if z.Circuit != nil { // a zone with no circuit omits 6060 and the heat source
 			tls = append(tls, TLV{Tag: zoneConfigTagCircuit, Val: []byte{byte(*z.Circuit)}})
 		}
 		tls = append(tls,
