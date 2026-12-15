@@ -587,3 +587,14 @@ pre-release has its notes here.
 - Bridge firmware: no change since beta.16. A bridge on the image of beta.16 or later needs no
   flash.
 - Not run on a real plant yet: the changes of this release. This pre-release is the first run.
+
+## 0.12.1-beta.4
+
+- Dashboard: the row of a wall thermostat with no interface module id offers no id to choose until
+  the page has read the installation. Before, it offered the ids for a moment, also with "No boiler
+  connection" on.
+- Dashboard: the room report shows the year of a day against the date of the plant, not the date of
+  the browser.
+- Bridge firmware: no change since beta.16. A bridge on the image of beta.16 or later needs no
+  flash.
+- Not run on a real plant yet: the changes of this release. This pre-release is the first run.
