@@ -94,3 +94,14 @@ func TestSketchBadFrameContract(t *testing.T) {
 		}
 	}
 }
+
+// The SX1276 backend reads FSCTRL0 relative to the value an uncalibrated host starts from.
+func TestSketchSX1276TuneStart(t *testing.T) {
+	src, err := os.ReadFile("../firmware/cc1101_bridge/sx1276.h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "FSCTRL0_NOMINAL = 0x34;"; TuneDefault != 0x34 || !strings.Contains(string(src), want) {
+		t.Errorf("TuneDefault is %#02x and the backend has to say the same: %q", TuneDefault, want)
+	}
+}
