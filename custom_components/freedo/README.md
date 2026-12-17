@@ -748,6 +748,27 @@ Configure of the integration opens a menu of three branches.
   7 days. The rules are those of `freedo.set_overlay`, which keeps its own
   `end_rule`. Hot water is not affected. Saving reloads the integration.
 
+### Import from tado
+
+The options entry "Import from tado" copies the setup of a tado account to freedo:
+
+1. Open the link, log in on the tado website and confirm the code. Then submit the form.
+2. Select the home, if the account has more than one.
+3. Select the rooms. The table shows the temperature range of each schedule, and the freedo room that has
+   the same name. The import replaces the schedule and the settings of such a room, so it is not
+   selected at the start. New rooms are.
+
+The import takes the time zone, the room name, the active schedule, window detection, early start, the end
+rule of a change on a device, and the away temperature if the cloud does not adjust it by itself. It does
+not take devices, their offset, child lock or orientation, the circuits, the boiler settings and the
+schedules that are not active. Location based blocks become normal blocks.
+
+- freedo reads the cloud only, and changes nothing there. It sees no password. The login exists during the
+  dialog and is not stored. The daemon gets no login.
+- The read takes about five requests for each room. tado limits the requests of an account for each day.
+- Pair the devices afterwards, one by one. A device that joins a room receives its schedule. Until then,
+  the room does not heat through freedo.
+
 ### Rooms
 
 Each heating zone is a room. The branch Rooms holds everything that ties a room

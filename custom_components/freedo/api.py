@@ -158,6 +158,13 @@ class FreedoClient:
         of GET /api/install."""
         return await self._request("PATCH", "/api/install", fields)
 
+    async def preview_import(self, snapshot: dict[str, Any]) -> dict[str, Any]:
+        """What an import of the cloud snapshot would write."""
+        return await self._request("POST", "/api/install/import/preview", snapshot)
+
+    async def run_import(self, snapshot: dict[str, Any]) -> dict[str, Any]:
+        return await self._request("POST", "/api/install/import", snapshot)
+
     async def set_display(
         self,
         node: str,
