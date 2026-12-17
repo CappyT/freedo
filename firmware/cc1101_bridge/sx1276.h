@@ -41,9 +41,12 @@ static const uint8_t VERSION_SX1276 = 0x12;
 static const uint8_t MODE_SLEEP = 0x00;
 static const uint8_t MODE_STANDBY = 0x01;
 static const uint8_t MODE_TX = 0x03;
+static const uint8_t MODE_FSRX = 0x04;  // the synthesizer alone, on the receive frequency
 static const uint8_t MODE_RX = 0x05;
+static const uint8_t MODE_LORA = 0x80;  // sleep takes the change of this bit, no other mode does
 
 static const uint8_t IRQ1_SYNC = 0x01;
+static const uint8_t IRQ1_PLL_LOCK = 0x10;
 static const uint8_t IRQ2_FIFO_EMPTY = 0x40;
 static const uint8_t IRQ2_FIFO_LEVEL = 0x20;
 static const uint8_t IRQ2_FIFO_OVERRUN = 0x10;
@@ -60,7 +63,14 @@ static const double SX_STEP_HZ = SX_XTAL_HZ / 524288.0;
 // reads the register relative to that start value.
 static const int FSCTRL0_NOMINAL = 0x34;
 
-static const uint8_t RX_LEVEL = 3;   // FifoLevel above 3 bytes: the length byte and the RSSI are there
+// FifoLevel goes high above this many bytes: the length byte and the RSSI are there. It stays as
+// it is in RX. A write to it during a frame cost the frame.
+static const uint8_t RX_LEVEL = 3;
+// An SPI access during a frame can cost a weak one a bit (docs/PROTOCOL.md, "Weak frames and the
+// RX FIFO read"). So a frame gets one at its start, for the length and for the RSSI that the chip
+// does not keep, and then one each time that this many bytes arrived, by the clock.
+static const uint8_t RX_CHUNK = 20;
+static const uint8_t RX_HEAD = 3;  // with the length byte, so that the sketch sees a frame begin
 static const uint8_t TX_LEVEL = 31;  // FifoLevel low leaves room for 32 bytes
 static const uint8_t CHIP_FIFO = 64;
 static const uint16_t QUEUE_LEN = 512;
@@ -78,10 +88,16 @@ static bool loaded;  // the chip holds the packet settings, so a sync word of 0 
 static uint8_t state;
 
 // Bytes of received frames as the CC1101 RX FIFO holds them: length, payload, RSSI, LQI/CRC.
+// One more byte follows each frame, its FREQEST. rxPop takes it out with the last byte, so the
+// register belongs to the frame that was read and not to one that came in behind it.
 static uint8_t rxq[QUEUE_LEN];
-static uint16_t rxHead, rxCount;
+static uint16_t rxFirst, rxCount;
 static bool rxOverflow;
-static int16_t rxLeft;  // payload bytes of the current frame still in the chip, -1 between frames
+static uint32_t byteUs = 160;  // time on air of a byte
+static uint32_t rxDueUs;       // the next RX_CHUNK bytes are in the chip FIFO
+static int16_t rxLeft;  // payload bytes of the current frame still in the chip, -1 before its length
+static int16_t popLeft;  // bytes of the frame that rxPop is in, 0 between frames
+static uint32_t goodStampLo;  // gdo0StampLo of the last frame with a good CRC
 static uint8_t rxRssi;
 static uint8_t rxFreqest;
 
@@ -139,22 +155,31 @@ static void rxPush(uint8_t b) {
     rxOverflow = true;
     return;
   }
-  rxq[(rxHead + rxCount) % QUEUE_LEN] = b;
+  rxq[(rxFirst + rxCount) % QUEUE_LEN] = b;
   rxCount++;
 }
 
-static uint8_t rxPop() {
+static uint8_t rxTakeByte() {
   if (rxCount == 0) return 0;
-  uint8_t b = rxq[rxHead];
-  rxHead = (rxHead + 1) % QUEUE_LEN;
+  uint8_t b = rxq[rxFirst];
+  rxFirst = (rxFirst + 1) % QUEUE_LEN;
   rxCount--;
   return b;
 }
 
+static uint8_t rxPop() {
+  if (rxCount == 0) return 0;
+  uint8_t b = rxTakeByte();
+  if (popLeft == 0) popLeft = b + 2;  // a length byte: the payload, the RSSI and the LQI/CRC follow
+  else if (--popLeft == 0) rxFreqest = rxTakeByte();
+  return b;
+}
+
 static void rxClear() {
-  rxHead = rxCount = 0;
+  rxFirst = rxCount = 0;
   rxOverflow = false;
   rxLeft = -1;
+  popLeft = 0;
 }
 
 // RxBw is single sided, MDMCFG4 is double sided. Take the next setting above half of it.
@@ -179,6 +204,7 @@ static void apply() {
 
   double rate = (256.0 + shadow[0x11]) * (double)(1UL << (shadow[0x10] & 0x0F)) * CC_XTAL_HZ / 268435456.0;
   writeN(REG_BITRATE, (uint32_t)(SX_XTAL_HZ / rate + 0.5), 2);
+  byteUs = (uint32_t)(8e6 / rate + 1);
   double dev = CC_XTAL_HZ / 131072.0 * (8 + (shadow[0x15] & 0x07)) * (1 << ((shadow[0x15] >> 4) & 0x07));
   writeN(REG_FDEV, (uint32_t)(dev / SX_STEP_HZ + 0.5), 2);
   double bw = CC_XTAL_HZ / (8.0 * (4 + ((shadow[0x10] >> 4) & 0x03)) * (1 << (shadow[0x10] >> 6)));
@@ -195,7 +221,9 @@ static void apply() {
   for (uint8_t i = 0; i < 4; i++) write(REG_SYNC + i, shadow[0x04 + (i & 1)]);
   write(REG_PACKETCONFIG1, 0x99);      // variable length, CRC 0x8005, keep a frame with a bad CRC
   write(REG_PACKETCONFIG2, 0x40);      // packet mode
-  write(REG_PAYLOADLENGTH, shadow[0x06]);
+  // The datasheet does not agree with itself on a frame of exactly this length, so leave one byte
+  // of room. The sketch drops a longer frame.
+  write(REG_PAYLOADLENGTH, shadow[0x06] < 0xFF ? shadow[0x06] + 1 : 0xFF);
   write(REG_DIOMAP1, 0x00);            // DIO0 PayloadReady, DIO1 FifoLevel
   write(REG_PARAMP, 0x49);             // Gaussian shaping BT 0.5, 40 us ramp
   // PA_BOOST: 2 to 17 dBm in steps of 1 dB. 0xC0 is the only PATABLE value of the host, about
@@ -225,55 +253,71 @@ static uint8_t rssiRaw() {
   return (uint8_t)(int8_t)constrain(v, -128, 127);
 }
 
-static void rxHead1() {
-  rxRssi = rssiRaw();
+// The AFC of the current frame as a CC1101 FREQEST. The chip clears it at the next preamble,
+// which it looks for once its FIFO is empty.
+static uint8_t freqest() {
   int16_t afc = (int16_t)(((uint16_t)read(REG_AFC) << 8) | read(REG_AFC + 1));
   int units = (int)lround(afc * SX_STEP_HZ / CC_OFFSET_HZ);
-  rxFreqest = (uint8_t)(int8_t)constrain(units, -128, 127);
-  uint8_t len = 0;
-  fifoRead(&len, 1);
-  rxPush(len);
-  rxLeft = len;
+  return (uint8_t)(int8_t)constrain(units, -128, 127);
 }
 
 // Move received bytes from the chip to the queue. The CRC flag clears when the chip FIFO
 // runs empty, so the last byte stays in the chip until PayloadReady shows the end.
 static void rxPump() {
   if (state != STATE_RX) return;
-  for (;;) {
-    uint8_t irq = read(REG_IRQ2);
-    if (irq & IRQ2_FIFO_OVERRUN) {
+  // DIO0 is PayloadReady and DIO1 is FifoLevel. Look over SPI only when there is something to fetch.
+  if (!digitalRead(PIN_GDO0)) {
+    if (!digitalRead(PIN_GDO2)) return;
+    if (rxLeft >= 0 && (rxLeft <= RX_CHUNK || (int32_t)(micros() - rxDueUs) < 0)) return;
+  }
+  uint8_t irq = read(REG_IRQ2);
+  if (irq & IRQ2_FIFO_OVERRUN) {
+    rxOverflow = true;
+    return;
+  }
+  bool ready = (irq & IRQ2_PAYLOAD_READY) != 0;
+  if (rxLeft < 0) {
+    if (!ready && !(irq & IRQ2_FIFO_LEVEL)) return;
+    rxRssi = rssiRaw();
+    uint8_t head[RX_HEAD] = {0};
+    fifoRead(head, 1);
+    if (head[0] < RX_HEAD) {  // no frame is that short
+      standby();
+      startRx();
       rxOverflow = true;
       return;
     }
-    bool ready = (irq & IRQ2_PAYLOAD_READY) != 0;
-    if (!ready && !(irq & IRQ2_FIFO_LEVEL)) return;
-    if (rxLeft < 0) {
-      rxHead1();
-      if (rxLeft == 0) {
-        standby();
-        startRx();
-        rxOverflow = true;
-        return;
-      }
-      continue;
+    fifoRead(head + 1, RX_HEAD - 1);
+    for (uint8_t b : head) rxPush(b);
+    rxLeft = head[0] - (RX_HEAD - 1);
+    rxDueUs = micros() + (RX_CHUNK + 2) * byteUs;
+    if (!ready) return;
+  }
+  uint8_t chunk[CHIP_FIFO];
+  if (!ready) {
+    // A late look finds more than one chunk. Take them all, or the chip FIFO runs over.
+    while (rxLeft > RX_CHUNK && (int32_t)(micros() - rxDueUs) >= 0) {
+      fifoRead(chunk, RX_CHUNK);
+      for (uint8_t i = 0; i < RX_CHUNK; i++) rxPush(chunk[i]);
+      rxLeft -= RX_CHUNK;
+      rxDueUs += RX_CHUNK * byteUs;
     }
-    uint8_t chunk[CHIP_FIFO];
-    if (!ready) {
-      if (rxLeft <= RX_LEVEL) return;
-      fifoRead(chunk, RX_LEVEL);
-      for (uint8_t i = 0; i < RX_LEVEL; i++) rxPush(chunk[i]);
-      rxLeft -= RX_LEVEL;
-      continue;
-    }
-    uint8_t n = rxLeft > CHIP_FIFO ? CHIP_FIFO : (uint8_t)rxLeft;
-    fifoRead(chunk, n);
-    for (uint8_t i = 0; i < n; i++) rxPush(chunk[i]);
-    rxPush(rxRssi);
-    rxPush((irq & IRQ2_CRC_OK) ? CRC_OK_BIT : 0);
-    rxLeft = -1;
     return;
   }
+  // The frame is over. Take what the next one overwrites before the FIFO runs empty.
+  uint8_t offset = freqest();
+  bool crcOk = (irq & IRQ2_CRC_OK) != 0;
+  // IOCFG0 0x07 of a CC1101 stamps frames with a good CRC only. PayloadReady comes with every
+  // frame, so a bad one gives the stamp back.
+  if (crcOk) goodStampLo = gdo0StampLo.load(std::memory_order_relaxed);
+  else gdo0StampLo.store(goodStampLo, std::memory_order_relaxed);
+  uint8_t n = rxLeft > CHIP_FIFO ? CHIP_FIFO : (uint8_t)rxLeft;
+  fifoRead(chunk, n);
+  for (uint8_t i = 0; i < n; i++) rxPush(chunk[i]);
+  rxPush(rxRssi);
+  rxPush(crcOk ? CRC_OK_BIT : 0);
+  rxPush(offset);
+  rxLeft = -1;
 }
 
 static void txPump() {
@@ -332,6 +376,21 @@ static void reset() {
   state = STATE_IDLE;
 }
 
+// The host reads the result of SCAL from FSCAL1, where a CC1101 shows 0x3F without a lock.
+static const uint8_t CC_FSCAL1 = 0x25;
+static const uint8_t FSCAL1_NO_LOCK = 0x3F;
+
+static bool pllLocks() {
+  write(REG_OPMODE, MODE_FSRX);
+  bool locked = false;
+  for (uint8_t i = 0; i < 20 && !locked; i++) {
+    delayMicroseconds(100);
+    locked = (read(REG_IRQ1) & IRQ1_PLL_LOCK) != 0;
+  }
+  standby();
+  return locked;
+}
+
 static void strobe(uint8_t addr) {
   switch (addr) {
     case CC_SRES: reset(); break;
@@ -340,6 +399,7 @@ static void strobe(uint8_t addr) {
       if (dirty) apply();
       write(REG_IMAGECAL, (read(REG_IMAGECAL) & 0xBF) | 0x40);
       for (uint8_t i = 0; i < 20 && (read(REG_IMAGECAL) & 0x20); i++) delay(1);
+      shadow[CC_FSCAL1] = pllLocks() ? 0x00 : FSCAL1_NO_LOCK;
       break;
     case CC_SRX:
       if (state != STATE_RX) startRx();
@@ -422,8 +482,25 @@ static void xfer(uint8_t *p, size_t n) {
   }
 }
 
+// True when an SX1276 answers on the pins in force. Two reads and a register that takes a value
+// tell it from an open line. The reset line stays alone until then.
 static bool probe() {
-  return read(REG_VERSION) == VERSION_SX1276;
+  for (uint8_t i = 0; i < 2; i++) {
+    if (read(REG_VERSION) != VERSION_SX1276) return false;
+  }
+  // Firmware that ran before a reset of the ESP32 alone can leave the chip in LoRa mode, which
+  // has another register at REG_SYNC.
+  write(REG_OPMODE, MODE_LORA | MODE_SLEEP);
+  write(REG_OPMODE, MODE_SLEEP);
+  write(REG_SYNC, 0xA5);
+  return read(REG_SYNC) == 0xA5;
+}
+
+// Only the reset line that is wired clears the register that probe wrote.
+static bool resets(int pin) {
+  pinReset = pin;
+  reset();
+  return read(REG_VERSION) == VERSION_SX1276 && read(REG_SYNC) != 0xA5;
 }
 
 }  // namespace sx1276
