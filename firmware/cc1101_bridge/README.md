@@ -57,6 +57,10 @@ The contract with the host driver:
   the network, the uptime in seconds (uint32) and the lowest free memory in bytes (uint32). A payload `01 ssidLen ssid passLen password key:32` stores the network
   and the key of the link, and `01` alone clears them. The bridge takes settings over USB only. See
   Wi-Fi link.
+- `14` FLASH writes a new application image: `01 size:4 sha256:32` starts, `02 offset:4 bytes` writes
+  the next block, `03` checks the image and restarts on it. Numbers are big endian. Each one answers
+  `00` with the number of bytes written (uint32), or `E3`. A repeated block is written once. See
+  Update over the link.
 - Status bytes `00`, `10` to `1D` and `E0` to `E4`. `1B` BUSY, `1C` UNCONFIGURED and `1D`
   AIRTIME are new in v2.11, see Listen before talk, Configured flag and Airtime in Design. `1D`
   comes only when the host set a budget.
@@ -516,6 +520,24 @@ esptool --chip esp32 --port /dev/ttyUSB0 write-flash 0x0 \
 
 Use the application image only at offset `0x10000` of a board that already has the
 bootloader and the partition table of the same core.
+
+A bridge that took an [update over the link](#update-over-the-link) can run from its second
+application partition, and an image at `0x10000` then does not start. Write the merged image, or
+write `boot_app0.bin` of the core at `0xE000` too. The merged image erases the Wi-Fi settings.
+
+### Update over the link
+
+`freedo-dev flash -p <port> <application image>` writes a firmware over USB or Wi-Fi, and the page
+Settings of the dashboard does it with the image that `--bridge-firmware` names. The first firmware
+with this command needs a flash over USB.
+
+The image goes to the application partition that does not run, so a broken transfer changes
+nothing. The bridge checks the SHA-256 and the chip type and restarts. The new image is on trial: a
+host has to load the radio configuration within 3 minutes. Otherwise, and after a reset before
+that, the bridge runs the previous image again. This needs the bootloader of core 3.x.
+
+Who holds the key of the Wi-Fi link can write any firmware, and a firmware can read the Wi-Fi
+password.
 
 ### Check the bridge
 

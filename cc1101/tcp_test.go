@@ -21,6 +21,8 @@ type tcpFirmware struct {
 	corrupt atomic.Bool // damage the next reply
 	conns   atomic.Int32
 	last    atomic.Pointer[net.Conn]
+	build   atomic.Pointer[string]                           // of the banner, dev without one
+	flash   func(payload []byte) (status byte, reply []byte) // a nil reply is a lost one
 }
 
 func newTCPFirmware(t *testing.T, key []byte) *tcpFirmware {
@@ -73,9 +75,19 @@ func (f *tcpFirmware) serve(c net.Conn) {
 		var reply []byte
 		switch {
 		case len(req) > 1 && req[1] == cmdPing:
-			reply = autoAckResponse(0, []byte("CC1101BRIDGE v2.11 (dev)"))
+			build := "dev"
+			if v := f.build.Load(); v != nil {
+				build = *v
+			}
+			reply = autoAckResponse(0, []byte("CC1101BRIDGE v2.11 ("+build+")"))
 		case len(req) > 1 && req[1] == cmdXfer:
 			reply = autoAckResponse(0, []byte{0, iocfg0Tado})
+		case len(req) > 5 && req[1] == cmdFlash && f.flash != nil:
+			status, body := f.flash(req[4 : len(req)-1])
+			if body == nil {
+				continue
+			}
+			reply = autoAckResponse(status, body)
 		default:
 			continue
 		}
