@@ -38,6 +38,10 @@ const (
 	tcpRedialEvery = time.Second
 )
 
+// ErrUnreachable means that the Wi-Fi bridge did not take a connection. It can be off, still
+// starting, or busy with another host, so a later try can work.
+var ErrUnreachable = errors.New("the Wi-Fi bridge is not reachable")
+
 // ParseBridgeKey reads the key of the Wi-Fi link.
 func ParseBridgeKey(s string) ([]byte, error) {
 	key, err := hex.DecodeString(strings.TrimSpace(s))
@@ -74,7 +78,7 @@ func openTCP(name string) (*netPort, error) {
 	}
 	p := &netPort{addr: addr, key: key, timeout: 100 * time.Millisecond}
 	if err := p.dial(); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
 	return p, nil
 }

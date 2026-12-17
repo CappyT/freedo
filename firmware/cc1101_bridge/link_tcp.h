@@ -25,6 +25,7 @@ static const size_t TAG_LEN = 16;
 static const size_t RECORD_MAX = 5 + MAX_PAYLOAD;
 static const uint32_t HANDSHAKE_MS = 3000;
 static const uint32_t SEND_MS = 1000;
+static const uint32_t REJOIN_MS = 30000;  // the station gives up by itself after some failures
 
 struct Settings {
   char ssid[33];
@@ -35,6 +36,8 @@ struct Settings {
 
 static Settings cfg;
 static std::atomic<bool> reload(false);
+static std::atomic<bool> portalOpen(false);  // the access point of wifi_portal.h is on
+static std::atomic<bool> usbHost(false);     // a USB host spoke since the start
 static NetworkServer server(PORT, 1);
 static NetworkClient client;
 static bool serving;
@@ -42,6 +45,7 @@ static bool online;
 static bool keyed;   // the host random arrived
 static bool authed;  // the first record of the host was genuine
 static uint32_t openedMs;
+static uint32_t joinMs;  // the last start of the station
 static uint8_t bridgeRandom[16];
 static mbedtls_gcm_context rxGcm, txGcm;
 static uint64_t rxCounter, txCounter;
@@ -93,15 +97,24 @@ static void drop() {
   recGot = plainLen = plainPos = 0;
 }
 
+static void join() {
+  // Scan every channel and take the strongest access point. The default takes the first one.
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+  WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
+  WiFi.setAutoReconnect(true);
+  WiFi.begin(cfg.ssid, cfg.pass);
+  joinMs = millis();
+}
+
 static void begin() {
   load();
   mbedtls_gcm_init(&rxGcm);
   mbedtls_gcm_init(&txGcm);
   if (!cfg.valid) return;
   WiFi.persistent(false);
-  WiFi.mode(WIFI_STA);
-  WiFi.setAutoReconnect(true);
-  WiFi.begin(cfg.ssid, cfg.pass);
+  WiFi.setHostname("freedo-bridge");
+  WiFi.mode(portalOpen.load() ? WIFI_AP_STA : WIFI_STA);
+  join();
   server.begin();
   server.setNoDelay(true);
   serving = true;
@@ -111,7 +124,7 @@ static void restart() {
   drop();
   if (serving) server.end();
   serving = online = false;
-  WiFi.disconnect(true);
+  WiFi.disconnect(!portalOpen.load());  // the access point of the portal stays on
   begin();
 }
 
@@ -175,6 +188,12 @@ static void accept() {
   if (!next) return;
   client = next;
   client.setNoDelay(true);
+  // Find a host that vanished without a close in 25 s.
+  int on = 1, idleS = 10, everyS = 5, probes = 3;
+  setsockopt(client.fd(), SOL_SOCKET, SO_KEEPALIVE, &on, sizeof(on));
+  setsockopt(client.fd(), IPPROTO_TCP, TCP_KEEPIDLE, &idleS, sizeof(idleS));
+  setsockopt(client.fd(), IPPROTO_TCP, TCP_KEEPINTVL, &everyS, sizeof(everyS));
+  setsockopt(client.fd(), IPPROTO_TCP, TCP_KEEPCNT, &probes, sizeof(probes));
   keyed = authed = false;
   recGot = plainLen = plainPos = 0;
   rxCounter = txCounter = 0;
@@ -206,6 +225,12 @@ static void poll(bool mayAccept, bool idle) {
   // connected, the setting does not last.
   bool up = WiFi.isConnected();
   if (up && !online) WiFi.setSleep(false);
+  if (up) {
+    joinMs = millis();
+  } else if (millis() - joinMs > REJOIN_MS && !portalOpen.load()) {
+    WiFi.disconnect();
+    join();
+  }
   online = up;
   // One host at a time. A new connection replaces one whose host went silent, for example
   // after it lost the network and came back.

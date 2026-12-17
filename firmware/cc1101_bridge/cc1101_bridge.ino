@@ -2502,6 +2502,7 @@ static bool cmdNeedsConfigured(uint8_t cmd) {
 }
 
 #include "link_tcp.h"
+#include "wifi_portal.h"
 
 static void execCommand(CmdMsg *msg) {
   uint8_t *p = msg->payload;
@@ -2856,6 +2857,7 @@ static int linkRead() {
       linkTcp = false;
     }
     usbByteUs = nowUs();
+    if ((uint8_t)c == REQ_MAGIC) tcplink::usbHost.store(true);
     return c;
   }
   bool usbQuiet = usbByteUs == 0 || nowUs() - usbByteUs > (uint64_t)HOST_TIMEOUT_MS * 1000ULL;
@@ -3079,6 +3081,7 @@ void setup() {
   wdtInit();
   queuesInit();
   tcplink::begin();
+  portal::begin();
 
   xTaskCreatePinnedToCore(radioTask, "radio", RADIO_STACK, nullptr, RADIO_PRIO, &radioTaskHandle,
                           RADIO_CORE);

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -162,5 +163,23 @@ func TestSketchTCPContract(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("the sketch does not say %q", want)
 		}
+	}
+}
+
+// A bridge that is off can answer later, so the caller has to tell it from a bad key.
+func TestTCPBridgeOffIsUnreachable(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	ln.Close()
+	t.Setenv(BridgeKeyEnv, strings.Repeat("ab", BridgeKeyLen))
+	if _, err := Open(tcpScheme + addr); !errors.Is(err, ErrUnreachable) {
+		t.Errorf("bridge off: %v, want ErrUnreachable", err)
+	}
+	t.Setenv(BridgeKeyEnv, "ab")
+	if _, err := Open(tcpScheme + addr); err == nil || errors.Is(err, ErrUnreachable) {
+		t.Errorf("bad key: %v, want an error that is not ErrUnreachable", err)
 	}
 }

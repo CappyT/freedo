@@ -311,3 +311,16 @@ func TestSeedLinkFaultDoesNotStartTheLiveRadio(t *testing.T) {
 		t.Fatalf("the failed bridge was closed %d times, want 1", br.closed.Load())
 	}
 }
+
+// A Wi-Fi bridge that is off when the daemon starts does not stop the daemon.
+func TestOpenRadioRetriesAnUnreachableBridge(t *testing.T) {
+	old := openBridge
+	t.Cleanup(func() { openBridge = old })
+	openBridge = func(string) (bridgeLink, error) {
+		return nil, fmt.Errorf("%w: connection refused", cc1101.ErrUnreachable)
+	}
+	_, mode, fault, retry, err := openRadio(nil, "tcp://192.0.2.10", nil, 0, true, false, bridgeSettings{})
+	if err != nil || mode != "mock" || !retry || !strings.Contains(fault, "not reachable") {
+		t.Fatalf("mode=%q fault=%q retry=%v err=%v", mode, fault, retry, err)
+	}
+}
