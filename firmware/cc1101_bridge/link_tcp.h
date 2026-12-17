@@ -45,6 +45,7 @@ static bool online;
 static bool keyed;   // the host random arrived
 static bool authed;  // the first record of the host was genuine
 static uint32_t openedMs;
+static uint8_t rejoins;  // times the station came back, for CMD_WIFI
 static uint32_t joinMs;  // the last start of the station
 static uint8_t bridgeRandom[16];
 static mbedtls_gcm_context rxGcm, txGcm;
@@ -224,7 +225,12 @@ static void poll(bool mayAccept, bool idle) {
   // Modem sleep adds up to a beacon interval to each reply. Set before the station is
   // connected, the setting does not last.
   bool up = WiFi.isConnected();
-  if (up && !online) WiFi.setSleep(false);
+  if (up && !online) {
+    WiFi.setSleep(false);
+    static bool before = false;
+    if (before) rejoins++;
+    before = true;
+  }
   if (up) {
     joinMs = millis();
   } else if (millis() - joinMs > REJOIN_MS && !portalOpen.load()) {

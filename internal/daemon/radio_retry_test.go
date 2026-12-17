@@ -320,7 +320,7 @@ func TestOpenRadioRetriesAnUnreachableBridge(t *testing.T) {
 		return nil, fmt.Errorf("%w: connection refused", cc1101.ErrUnreachable)
 	}
 	_, mode, fault, retry, err := openRadio(nil, "tcp://192.0.2.10", nil, 0, true, false, bridgeSettings{})
-	if err != nil || mode != "mock" || !retry || !strings.Contains(fault, "not reachable") {
+	if err != nil || mode != "mock" || !retry || !strings.Contains(fault, "not reachable") || !strings.Contains(fault, "every 5s") {
 		t.Fatalf("mode=%q fault=%q retry=%v err=%v", mode, fault, retry, err)
 	}
 }

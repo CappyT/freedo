@@ -52,8 +52,9 @@ The contract with the host driver:
   host sends it before CONFIGURED. A bridge without the command answers `E0`, and the host runs
   without the records. A bridge from before level 2 answers `E3` to the byte 2, and the host asks
   again with 1. See Bad-CRC frame records in Design.
-- `13` WIFI with an empty payload answers `00` with 6 bytes: settings stored (0 or 1), connected (0
-  or 1) and the IPv4 address. A payload `01 ssidLen ssid passLen password key:32` stores the network
+- `13` WIFI with an empty payload answers `00` with 17 bytes: settings stored (0 or 1), connected (0
+  or 1), the IPv4 address, the signal in dBm (int8), `esp_reset_reason`, the count of returns to
+  the network, the uptime in seconds (uint32) and the lowest free memory in bytes (uint32). A payload `01 ssidLen ssid passLen password key:32` stores the network
   and the key of the link, and `01` alone clears them. The bridge takes settings over USB only. See
   Wi-Fi link.
 - Status bytes `00`, `10` to `1D` and `E0` to `E4`. `1B` BUSY, `1C` UNCONFIGURED and `1D`
