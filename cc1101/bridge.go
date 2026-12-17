@@ -229,6 +229,7 @@ type Bridge struct {
 	serialErrors atomic.Uint64
 	baud         int
 	banner       string
+	hardReset    bool
 }
 
 // SerialErrors is the number of requests whose reply did not arrive whole.
@@ -240,10 +241,15 @@ func (b *Bridge) Baud() int { return b.baud }
 // Banner is the PING banner the firmware answered with when the port opened.
 func (b *Bridge) Banner() string { return b.banner }
 
-// Open connects to the ESP32 bridge on the given serial port. The ESP32
-// auto-resets when the port opens, so this waits for it to boot. It asks the
-// firmware for its banner at DefaultBaud and then at LegacyBaud, and keeps the
-// rate that answered. A firmware below FirmwareLevel is closed again and
+// HardReset reports whether the firmware answered only after the hard reset of
+// the open.
+func (b *Bridge) HardReset() bool { return b.hardReset }
+
+// Open connects to the ESP32 bridge on the given serial port. The ESP32 may
+// reset when the port opens, so this waits for it to boot. It asks the firmware
+// for its banner at DefaultBaud and then at LegacyBaud, and keeps the rate that
+// answered. A firmware that answers at neither rate gets a hard reset through
+// RTS and one more try. A firmware below FirmwareLevel is closed again and
 // reported as a *FirmwareError.
 func Open(portName string) (*Bridge, error) {
 	p, err := serial.Open(portName, &serial.Mode{BaudRate: DefaultBaud})
@@ -286,12 +292,43 @@ func start(p serial.Port, boot time.Duration) (*Bridge, error) {
 	}
 	time.Sleep(boot) // ESP32 boot if DTR reset fired
 	b := &Bridge{port: p, timeout: requestWindow}
-	if err := b.probe(); err != nil {
+	err := b.probe()
+	// The open may not reset the ESP32: the kernel raises DTR and RTS in one
+	// request, and the auto-reset circuit pulls EN low only while RTS alone is
+	// asserted. A firmware that hangs, or sits in the ROM loader, stays silent
+	// until a reset.
+	if errors.Is(err, errSilent) && hardReset(p) == nil {
+		b.hardReset = true
+		time.Sleep(boot)
+		err = b.probe()
+	}
+	if err != nil {
 		p.Close()
 		return nil, err
 	}
 	return b, nil
 }
+
+// resetPulse is how long RTS holds EN low in a hard reset, as in esptool.
+const resetPulse = 100 * time.Millisecond
+
+// hardReset restarts the ESP32 into its application, as the hard reset of
+// esptool: RTS alone pulls EN low, and DTR released keeps IO0 high when EN
+// rises. Both lines stay released: DTR alone holds IO0 low, so a later
+// brown-out reset would boot the ROM loader.
+func hardReset(p serial.Port) error {
+	if err := p.SetDTR(false); err != nil {
+		return err
+	}
+	if err := p.SetRTS(true); err != nil {
+		return err
+	}
+	time.Sleep(resetPulse)
+	return p.SetRTS(false)
+}
+
+// errSilent marks a firmware that answers the PING at no rate.
+var errSilent = errors.New("the bridge does not answer")
 
 // probe finds the rate of the firmware. The DTR reset is unreliable on the
 // CH340, so a stream left running by a previous (killed) session may still be
@@ -320,7 +357,7 @@ func (b *Bridge) probe() error {
 			}
 		}
 	}
-	return fmt.Errorf("the bridge does not answer at %d or %d baud: check the port, then flash firmware %s or later from firmware/cc1101_bridge", DefaultBaud, LegacyBaud, FirmwareLevel)
+	return fmt.Errorf("%w at %d or %d baud: check the port, then flash firmware %s or later from firmware/cc1101_bridge", errSilent, DefaultBaud, LegacyBaud, FirmwareLevel)
 }
 
 // Close releases the serial port.

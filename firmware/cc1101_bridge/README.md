@@ -421,6 +421,13 @@ driver asks for the PING banner at 230400 and then at 921600, and keeps the rate
 answers, so a bridge with old firmware keeps working. The daemon logs the banner and
 the rate at start, and warns when the rate is 921600.
 
+A firmware that answers at neither rate gets a hard reset, as in esptool: the host releases
+DTR, asserts RTS for 100 ms and asks again. On the auto-reset circuit of the DevKit, RTS alone
+pulls EN low and a released DTR keeps IO0 high, so the ESP32 boots its application and not
+the ROM loader. The open itself does not always reset the ESP32: the kernel raises DTR and
+RTS in one request. The daemon adds `after a hard reset through RTS` to the banner line. The
+reset does not reach the USB adapter: an adapter that hangs needs a replug.
+
 The reason is a loss of bytes. A CH340 adapter on a USB 2.0 full-speed bus, shared with
 another full-speed device, lost bytes of replies of about 80 to 120 bytes at 921600
 baud. The board has no flow control line, and the CH340 datasheet advises flow control

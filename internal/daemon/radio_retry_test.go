@@ -26,8 +26,9 @@ type configBridge struct {
 	closed       atomic.Int32
 }
 
-func (b *configBridge) Banner() string { return "CC1101BRIDGE v2.11" }
-func (b *configBridge) Baud() int      { return 921600 }
+func (b *configBridge) Banner() string  { return "CC1101BRIDGE v2.11" }
+func (b *configBridge) HardReset() bool { return false }
+func (b *configBridge) Baud() int       { return 921600 }
 
 func (b *configBridge) Configure(...cc1101.ConfigureOption) error {
 	b.configured.Add(1)

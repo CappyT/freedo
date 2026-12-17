@@ -1915,6 +1915,7 @@ type bridgeLink interface {
 	radio.SeededBridge
 	Banner() string
 	Baud() int
+	HardReset() bool
 	Configure(...cc1101.ConfigureOption) error
 }
 
@@ -1966,7 +1967,11 @@ func openConfiguredBridge(store *stateStore, port string, set bridgeSettings) (b
 	if err != nil {
 		return nil, false, err
 	}
-	log.Printf("bridge: %s at %d baud", br.Banner(), br.Baud())
+	after := ""
+	if br.HardReset() {
+		after = ", after a hard reset through RTS"
+	}
+	log.Printf("bridge: %s at %d baud%s", br.Banner(), br.Baud(), after)
 	// The firmware counts the airtime from zero after a reset. The load gives it
 	// the count of the previous run, before it accepts any transmission.
 	if err := br.Configure(bridgeConfigureOptions(store, set)...); err != nil {
