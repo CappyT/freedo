@@ -28,9 +28,9 @@ before you use it.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `serial_port` | empty | The serial port of the radio bridge. Empty means no radio: the daemon only serves its API. |
-| `bridge_address` | empty | The address of a radio bridge on Wi-Fi. It replaces `serial_port`. See Wi-Fi link in the firmware README of the project. |
-| `bridge_key` | empty | The key of the Wi-Fi link, 64 hex digits. |
+| `serial_port` | empty | The serial port of the radio bridge. Empty means no radio: the daemon only serves its API. A board with no bridge firmware gets it in the web interface, under Settings. |
+| `bridge_address` | empty | The address of a radio bridge on Wi-Fi. It replaces `serial_port`. The setup of a board under Settings fills it in. Empty it to go back to USB. |
+| `bridge_key` | empty | The key of the Wi-Fi link, 64 hex digits. The setup of a board fills it in. |
 | `api_token` | empty | The bearer token of the API. Empty means the add-on creates one on the first start. |
 | `transmit` | off | Send frames on air. Off is dry-run: the daemon listens and decides, and sends nothing. |
 | `airtime_limit` | off | Alpha, not verified on a plant: [status and help wanted](https://github.com/CappyT/freedo/issues/42). Keep the hourly airtime under the ETSI budget: 36 s. The bridge refuses above it and the radio defers some traffic near it, so a busy plant (about 100 to 120 s an hour on 9 devices) is slower. Needs the current bridge firmware. See Airtime budget in docs/OPERATION.md of the project. |
@@ -120,8 +120,8 @@ heating circuits, add, move and remove devices, set the time zone, open the pair
 command. The page needs this for the first setup, because the add-on keeps a token that it creates in its
 data folder. The identity of the network, the network key, a pairing with another key,
 calibration of a valve, firmware, raw device reads and the debug routes need the token, also from the
-page. The [backup](#backup), the new measurement of the radio calibration and the import from the tado
-cloud are for Home Assistant administrators only.
+page. The [backup](#backup), the new measurement of the radio calibration, the setup of the radio bridge
+and the import from the tado cloud are for Home Assistant administrators only.
 Give the right to open the page with care.
 
 The port 18080 does not share this rule: a client of that port needs the token for every API route. The

@@ -268,8 +268,8 @@ func TestIngressAdminRoutesFailClosed(t *testing.T) {
 	}
 }
 
-// The class is exactly the export, the import, the receiver calibration, the bridge
-// firmware, the interface module id of a wall thermostat and the import from the tado cloud. A
+// The class is exactly the export, the import, the receiver calibration, the bridge firmware with its
+// image and its link, the interface module id of a wall thermostat and the import from the tado cloud. A
 // new pair is a decision about access: it must change this list too.
 func TestIngressAdminRoutesAreExactlyTheAdminRoutes(t *testing.T) {
 	var got []string
@@ -277,7 +277,7 @@ func TestIngressAdminRoutesAreExactlyTheAdminRoutes(t *testing.T) {
 		got = append(got, rt.method+" /"+strings.Join(rt.segments, "/"))
 	}
 	want := []string{"GET /api/state/export", "POST /api/state/import", "POST /api/radio/calibrate",
-		"POST /api/bridge/firmware",
+		"POST /api/bridge/firmware", "GET /api/bridge/firmware/image", "POST /api/bridge/link",
 		"PUT /api/install/devices/{ref}/interface_module",
 		"POST /api/install/import/login", "GET /api/install/import/login", "DELETE /api/install/import/login",
 		"POST /api/install/import/read", "POST /api/install/import"}

@@ -121,7 +121,8 @@ writes a field that ingress must not reach, the client calls a route that carrie
 The backup is a class of its own. `src/lib/backup.ts` calls `GET /api/state/export` and
 `POST /api/state/import`, which are not in that list and are not methods of the client in `api.ts`. They
 are in `../internal/daemon/ingress_admin_routes.json` with `POST /api/radio/calibrate` of
-`src/lib/api.ts` `recalibrate` and `PUT /api/install/devices/{ref}/interface_module` of `setInterfaceModule`:
+`src/lib/api.ts` `recalibrate`, `PUT /api/install/devices/{ref}/interface_module` of `setInterfaceModule`
+and the three routes of the radio bridge (`updateBridge`, `linkBridge` and `bridgeImage`):
 the backup holds the network key, the calibration moves the receiver and a wrong interface module id stops
 the boiler interface, so under the add-on the daemon serves them to a Home Assistant administrator only, and
 elsewhere they need the token. `src/lib/cloudimport.ts` holds the calls of the import from the tado cloud, which
@@ -129,3 +130,7 @@ are in the same class. `tests/backup.test.ts` pins the pairs and checks that the
 section Backup of Settings shows a `403` as "only a Home Assistant administrator" and a `401` as a
 missing token, and does not open the token form of the whole page.
 See [`docs/OPERATION.md`](../docs/OPERATION.md#dashboard).
+
+`src/lib/esp32.ts` writes the bridge firmware to a board on USB at the computer with the browser, with Web
+Serial. It holds the part of the ROM loader protocol that it needs, so the page loads no script from
+another site. `src/lib/BridgeSetup.svelte` is the dialog of it.

@@ -605,6 +605,14 @@ export interface BridgeFirmware {
 	update: boolean;
 	/** The available build is a later version than the installed one. */
 	newer: boolean;
+	/** The board on the serial port has no usable firmware, and freedo can write it over USB. */
+	install: boolean;
+	/** The serial port of the bridge, null on a network link and without a radio. */
+	port: string | null;
+	/** The browser can write the firmware to a board at its own USB port. */
+	web_flash: boolean;
+	/** freedo can move to the Wi-Fi link of a bridge by itself, because it runs as the add-on. */
+	link: boolean;
 	/** running during an update, done or failed after the last one. */
 	state: 'idle' | 'running' | 'done' | 'failed';
 	percent?: number;
