@@ -173,6 +173,8 @@ const TOKEN_ONLY = [
 	'GET /api/state/export',
 	'POST /api/state/import',
 	'POST /api/bridge/firmware',
+	'GET /api/bridge/firmware/image',
+	'POST /api/bridge/link',
 	'PUT /api/install/devices/0201/interface_module'
 ];
 

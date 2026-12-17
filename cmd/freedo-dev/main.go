@@ -39,6 +39,8 @@ func main() {
 		cmdWiFi(args)
 	case "flash":
 		cmdFlash(args)
+	case "install":
+		cmdInstall(args)
 	case "ping":
 		cmdPing(args)
 	case "config":
@@ -84,8 +86,9 @@ offline (no hardware):
 
 radio (ESP32<->CC1101 bridge, -p /dev/ttyUSB0):
   ping                   ping the bridge firmware
-  flash <image>          write a firmware image (the application, not the merged one)
-                         over USB or Wi-Fi
+  flash <image>          write a firmware image to a bridge over USB or Wi-Fi
+  install <merged image> write the whole firmware to any ESP32 over USB; the stored
+                         settings of a bridge stay
   wifi                   show the Wi-Fi link of the bridge; --ssid <name> stores a
                          network (password from FREEDO_WIFI_PASSWORD or stdin) and
                          prints a new key, --setup opens the access point with the
@@ -458,20 +461,45 @@ func cmdFlash(args []string) {
 	portFlag(fs)
 	fs.Parse(args)
 	if fs.NArg() != 1 {
-		die("usage: freedo-dev flash -p <port> <application image>")
+		die("usage: freedo-dev flash -p <port> <image>")
 	}
-	image, err := os.ReadFile(fs.Arg(0))
-	check(err)
-	want, err := cc1101.ImageBanner(image)
-	check(err)
+	fw := readFirmware(fs.Arg(0))
 	br := openBridge(fs)
 	defer br.Close()
-	fmt.Printf("%s, writing %s\n", br.Banner(), want)
+	fmt.Printf("%s, writing %s\n", br.Banner(), fw.Banner)
 	start := time.Now()
-	err = br.Flash(image, func(done int) { fmt.Printf("\r%3d %%", done*100/len(image)) })
+	err := br.Flash(fw.App, func(done int) { fmt.Printf("\r%3d %%", done*100/len(fw.App)) })
 	fmt.Println()
 	check(err)
 	check(br.Configure())
+	fmt.Printf("%s is installed, %s\n", br.Banner(), time.Since(start).Round(time.Second))
+}
+
+func readFirmware(path string) *cc1101.Firmware {
+	file, err := os.ReadFile(path)
+	check(err)
+	fw, err := cc1101.ReadFirmware(file)
+	check(err)
+	return fw
+}
+
+// cmdInstall writes the bootloader and the application through the ROM loader of the ESP32.
+func cmdInstall(args []string) {
+	fs := flag.NewFlagSet("install", flag.ExitOnError)
+	portFlag(fs)
+	fs.Parse(args)
+	if fs.NArg() != 1 {
+		die("usage: freedo-dev install -p <serial port> <merged image>")
+	}
+	fw := readFirmware(fs.Arg(0))
+	port := fs.Lookup("p").Value.String()
+	fmt.Printf("writing %s to the board on %s\n", fw.Banner, port)
+	start := time.Now()
+	err := fw.Install(port, func(percent int) { fmt.Printf("\r%3d %%", percent) })
+	fmt.Println()
+	check(err)
+	br := openBridge(fs)
+	defer br.Close()
 	fmt.Printf("%s is installed, %s\n", br.Banner(), time.Since(start).Round(time.Second))
 }
 

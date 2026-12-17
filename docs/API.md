@@ -24,7 +24,7 @@ the routes. For the radio facts behind a rule, see [PROTOCOL.md](PROTOCOL.md).
   `172.30.32.2`, the Home Assistant ingress gateway, without a token. It covers 66 method and path
   pairs only. Only the add-on start script sets it, and it has no effect unless `SUPERVISOR_TOKEN` is
   set. With the flag, the gateway also reaches the two routes of the
-  [state export and import](#state-export-and-import) and the
+  [state export and import](#state-export-and-import), the routes that change the radio bridge and the
   [interface module route](#interface-module-id) for a Home Assistant administrator. Every other
   request needs the token. See [Access](OPERATION.md#access).
 - With no token, the daemon accepts a loopback address only and warns at start. An address
@@ -152,8 +152,10 @@ banner.
 | `POST /api/zones/{n}/boost` | Start or stop the boost of a room. |
 | `POST /api/zones/{n}/offset` | Set the temperature correction. |
 | `POST /api/zones/{n}/window` | Open or close the window state from an outside source, or reset it. |
-| `GET /api/bridge/firmware` | The firmware of the radio bridge (`installed`), the one of `--bridge-firmware` (`available`), whether an `update` is possible, and the `state` of the last one: `idle`, `running` with `percent`, `done`, or `failed` with `error`. |
-| `POST /api/bridge/firmware` | Write the available firmware to the bridge. It answers `202`, and the daemon restarts without the radio until the update ends. `409` without an image, without a live radio, or when the bridge runs it already. Through ingress for a Home Assistant administrator only. |
+| `GET /api/bridge/firmware` | The firmware of the radio bridge (`installed`), the one of `--bridge-firmware` (`available`), the serial `port` or `null`, whether an `update` is possible, whether the board on the port needs an `install` over USB, whether the browser can write the firmware to a board of its own (`web_flash`), whether freedo can change its own `link`, and the `state` of the last one: `idle`, `running` with `percent`, `done`, or `failed` with `error`. |
+| `POST /api/bridge/firmware` | Write the available firmware to the bridge, or install it on the board when `install` is true. It answers `202`, and the daemon restarts without the radio until the update ends. `409` without an image, without a live radio when `install` is false, or when the bridge runs it already. `{"wifi": {"ssid", "password"}}` also moves a bridge on the serial port to that network and the add-on to its Wi-Fi link, and then the same firmware is no refusal. Through ingress for a Home Assistant administrator only. |
+| `GET /api/bridge/firmware/image` | The merged image of the bridge firmware, or `404`. Through ingress for a Home Assistant administrator only. |
+| `POST /api/bridge/link` | `{"address", "key"}`: move the add-on to the Wi-Fi link of this bridge. The daemon first opens the link, `502` when it fails, then stores both in the options of the add-on and restarts it. `409` outside the add-on. Through ingress for a Home Assistant administrator only. |
 | `POST /api/zones/{n}/temperature`, `DELETE ...` | Give or remove an external room temperature. |
 | `GET`, `PUT`, `DELETE /api/zones/{n}/schedule` | Read, write or remove the weekly program of one mode of one preset. |
 | `GET`, `POST /api/presets` | List the program presets, create one. |
