@@ -4,6 +4,14 @@ configuration:
     description: >-
       The USB serial port of the ESP32 radio bridge. Leave it empty to run the
       daemon without a radio.
+  bridge_address:
+    name: Bridge address
+    description: >-
+      The address of a radio bridge on Wi-Fi, for example 192.0.2.10. It replaces the serial port.
+  bridge_key:
+    name: Bridge key
+    description: >-
+      The key of the Wi-Fi link, 64 hex digits, as freedo-dev wifi prints it.
   api_token:
     name: API token
     description: >-

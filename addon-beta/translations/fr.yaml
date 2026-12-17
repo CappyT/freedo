@@ -4,6 +4,14 @@ configuration:
     description: >-
       Le port série USB du pont radio ESP32. Laissez-le vide pour exécuter le
       démon sans radio.
+  bridge_address:
+    name: Adresse du pont
+    description: >-
+      L'adresse d'un pont radio en Wi-Fi, par exemple 192.0.2.10. Elle remplace le port série.
+  bridge_key:
+    name: Clé du pont
+    description: >-
+      La clé de la liaison Wi-Fi, 64 chiffres hexadécimaux, telle que freedo-dev wifi l'affiche.
   api_token:
     name: Jeton d'API
     description: >-
