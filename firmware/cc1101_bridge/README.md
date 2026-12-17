@@ -52,6 +52,10 @@ The contract with the host driver:
   host sends it before CONFIGURED. A bridge without the command answers `E0`, and the host runs
   without the records. A bridge from before level 2 answers `E3` to the byte 2, and the host asks
   again with 1. See Bad-CRC frame records in Design.
+- `13` WIFI with an empty payload answers `00` with 6 bytes: settings stored (0 or 1), connected (0
+  or 1) and the IPv4 address. A payload `01 ssidLen ssid passLen password key:32` stores the network
+  and the key of the link, and `01` alone clears them. The bridge takes settings over USB only. See
+  Wi-Fi link.
 - Status bytes `00`, `10` to `1D` and `E0` to `E4`. `1B` BUSY, `1C` UNCONFIGURED and `1D`
   AIRTIME are new in v2.11, see Listen before talk, Configured flag and Airtime in Design. `1D`
   comes only when the host set a budget.
@@ -515,7 +519,44 @@ freedo-dev config -p /dev/ttyUSB0
 ```
 
 `freedo-dev ping` prints `CC1101BRIDGE v2.11 (<build>)`. `freedo-dev config` prints
-VERSION `0x04` or `0x14` for a live CC1101.
+VERSION `0x04` or `0x14` for a live CC1101 and `0x12` for an SX1276.
+
+## SX1276 boards
+
+The same image runs on a LILYGO LoRa32 with an SX1276 (868 MHz). At start the firmware looks for a
+CC1101 on the wiring below, and then for an SX1276 on the pins of that board. A CC1101 bridge runs
+the same code as before.
+
+`sx1276.h` answers the CC1101 SPI protocol: the host writes its CC1101 register set, and the
+backend derives the SX1276 settings from it. What differs:
+
+- The SX1276 has no clear channel assessment in hardware. The backend checks the RSSI and the sync
+  word before an STX from RX.
+- FREQEST is the AFC value of the preamble. FSCTRL0 counts from `0x34`, the value an uncalibrated
+  host starts from, because the crystal of these boards is close to nominal.
+- LQI is always 0. The SX1276 has none.
+
+Status: the receive path is tested on one board against a live plant, with frames of up to 114
+bytes and the automatic calibration. Below about -90 dBm many frames have a bad CRC. Transmission
+is not tested on air.
+
+## Wi-Fi link
+
+The bridge also serves the host over Wi-Fi, on TCP port 6638. It is off until the host stores a
+network over USB:
+
+```
+freedo-dev wifi -p /dev/ttyUSB0 --ssid <network>
+```
+
+The command prints a new key and the address. Give the key to the host in `FREEDO_BRIDGE_KEY` and
+use `tcp://<address>` as the port. The link is encrypted and authenticated with that key
+(AES-256-GCM, see `link_tcp.h`), because the serial protocol carries the network key of the plant
+when a pair window opens. The settings are in the flash of the ESP32 in clear text.
+
+One host at a time uses the bridge. A request over USB ends a Wi-Fi session. The timed operations
+run on the bridge, so the delay of the network does not move them. `freedo-dev wifi --clear` turns
+the link off. Status: the protocol is tested against a simulated bridge, not on a network.
 
 ## Wiring
 

@@ -44,12 +44,23 @@
 
 // ---------------------------------------------------------------- board wiring
 
-static const int PIN_SCK = 18;
-static const int PIN_MISO = 21;  // moved off GPIO19 (suspected dead input)
-static const int PIN_MOSI = 23;
-static const int PIN_CS = 5;
-static const int PIN_GDO0 = 25;
-static const int PIN_GDO2 = 26;
+// The CC1101 wiring. setup() replaces it when it finds an SX1276 board instead.
+static int PIN_SCK = 18;
+static int PIN_MISO = 21;  // moved off GPIO19 (suspected dead input)
+static int PIN_MOSI = 23;
+static int PIN_CS = 5;
+static int PIN_GDO0 = 25;
+static int PIN_GDO2 = 26;
+
+// LILYGO LoRa32 with an SX1276. DIO0 and DIO1 take the place of GDO0 and GDO2. The reset
+// line is GPIO23 on V2.1 and GPIO14 on V1.
+static const int SX_PIN_SCK = 5;
+static const int SX_PIN_MISO = 19;
+static const int SX_PIN_MOSI = 27;
+static const int SX_PIN_CS = 18;
+static const int SX_PIN_DIO0 = 26;
+static const int SX_PIN_DIO1 = 33;
+static const int SX_PIN_RESET[] = {23, 14};
 
 // --------------------------------------------------------------- serial layout
 
@@ -90,7 +101,8 @@ enum : uint8_t {
   CMD_CONFIGURED = 0x0F,
   CMD_AIRTIME = 0x10,
   CMD_LBT = 0x11,
-  CMD_BADFRAMES = 0x12
+  CMD_BADFRAMES = 0x12,
+  CMD_WIFI = 0x13
 };
 
 // Status bytes of the response header. The host maps every one of them.
@@ -311,7 +323,7 @@ static const uint32_t EB_GAP_US = 3968;
 // ------------------------------------------------------------- task parameters
 
 static const uint32_t RADIO_STACK = 8192;
-static const uint32_t SERIAL_STACK = 4096;
+static const uint32_t SERIAL_STACK = 8192;  // the GCM and the Wi-Fi start run on it
 static const UBaseType_t RADIO_PRIO = 3;
 static const UBaseType_t SERIAL_PRIO = 3;
 static const int RADIO_CORE = 1;
@@ -337,6 +349,7 @@ static const uint32_t HOST_SPI_HOLDOFF_MS = 500;  // host drives the radio itsel
 
 struct CmdMsg {
   uint8_t cmd;
+  bool usb;  // it came over USB
   uint16_t len;
   uint8_t payload[MAX_PAYLOAD];
 };
@@ -719,6 +732,8 @@ static void IRAM_ATTR gdo2Isr() {
   }
 }
 
+#include "sx1276.h"
+
 // --------------------------------------------------------------- SPI primitives
 
 static void spiUseFast(bool fast) {
@@ -729,6 +744,10 @@ static void spiUseFast(bool fast) {
 // Full-duplex transfer of n bytes in place, framed by CS. Do not read MISO to
 // poll the chip-ready line: the ESP32 SPI peripheral owns that matrix input.
 static bool spiXfer(uint8_t *p, size_t n) {
+  if (sx1276::active) {
+    sx1276::xfer(p, n);
+    return true;
+  }
   SPI.beginTransaction(*spiActive);
   csLow();
   delayMicroseconds(spiSettleUs);
@@ -777,6 +796,10 @@ static uint8_t ccReadReg(uint8_t addr) {
 // core takes the bytes to send as 32-bit words, so the buffer is a whole number of words.
 static void ccReadFifo(uint8_t *dst, uint8_t n) {
   if (n > FIFO_SIZE) n = FIFO_SIZE;
+  if (sx1276::active) {
+    for (uint8_t i = 0; i < n; i++) dst[i] = sx1276::rxPop();
+    return;
+  }
   uint32_t words[FIFO_SIZE / 4] = {0};
   SPI.beginTransaction(*spiActive);
   csLow();
@@ -820,19 +843,23 @@ static void ccEnsureRx() {
 static void manualReset() {
   configured = false;
   spiUseFast(false);
-  csHigh();
-  delayMicroseconds(5);
-  csLow();
-  delayMicroseconds(10);
-  csHigh();
-  delayMicroseconds(45);
-  SPI.beginTransaction(spiSlow);
-  csLow();
-  delayMicroseconds(SPI_SLOW_SETTLE_US);
-  SPI.transfer(CC_SRES);
-  delayMicroseconds(SPI_SLOW_SETTLE_US);
-  csHigh();
-  SPI.endTransaction();
+  if (sx1276::active) {
+    sx1276::reset();
+  } else {
+    csHigh();
+    delayMicroseconds(5);
+    csLow();
+    delayMicroseconds(10);
+    csHigh();
+    delayMicroseconds(45);
+    SPI.beginTransaction(spiSlow);
+    csLow();
+    delayMicroseconds(SPI_SLOW_SETTLE_US);
+    SPI.transfer(CC_SRES);
+    delayMicroseconds(SPI_SLOW_SETTLE_US);
+    csHigh();
+    SPI.endTransaction();
+  }
   // The reset ends when SO goes low, but the SPI peripheral owns MISO. A read
   // back of both registers confirms that the chip took the writes.
   for (uint8_t i = 0; i < GDO_QUIET_TRIES; i++) {
@@ -2423,7 +2450,7 @@ static void cmdQueue(const uint8_t *p, uint16_t len) {
 // else waits for the state machine, so no host strobe lands mid transaction.
 static bool cmdNeedsRadio(uint8_t cmd) {
   return cmd != CMD_PING && cmd != CMD_GDO && cmd != CMD_CSLQUEUE && cmd != CMD_CONFIGURED &&
-         cmd != CMD_AIRTIME && cmd != CMD_LBT && cmd != CMD_BADFRAMES;
+         cmd != CMD_AIRTIME && cmd != CMD_LBT && cmd != CMD_BADFRAMES && cmd != CMD_WIFI;
 }
 
 // PING, XFER, GDO, RESET, STROBE, CONFIGURED, AIRTIME, LBT and BADFRAMES run on a chip with
@@ -2442,6 +2469,8 @@ static bool cmdNeedsConfigured(uint8_t cmd) {
     default: return false;
   }
 }
+
+#include "link_tcp.h"
 
 static void execCommand(CmdMsg *msg) {
   uint8_t *p = msg->payload;
@@ -2639,6 +2668,21 @@ static void execCommand(CmdMsg *msg) {
       sendResp(ST_OK, p, 1);
       break;
     }
+    case CMD_WIFI: {
+      // Query: empty. Store: op 1 and the settings, or op 1 alone to clear them. USB only, so a
+      // network host cannot move the bridge to another network or key.
+      if (len != 0) {
+        if (!msg->usb || p[0] != 1 || !tcplink::store(p + 1, len - 1)) {
+          sendResp(ST_BAD_ARGS, nullptr, 0);
+          break;
+        }
+      }
+      uint32_t ip = (uint32_t)WiFi.localIP();
+      uint8_t out[6] = {(uint8_t)tcplink::cfg.valid, (uint8_t)WiFi.isConnected(), (uint8_t)ip,
+                        (uint8_t)(ip >> 8), (uint8_t)(ip >> 16), (uint8_t)(ip >> 24)};
+      sendResp(ST_OK, out, sizeof(out));
+      break;
+    }
     case CMD_AIRTIME: {
       // 122 bytes load the buckets. 126 bytes load them and set the budget in ms, uint32 big endian.
       if (len != 0 && len != 2 * AIR_BUCKETS && len != 2 * AIR_BUCKETS + 4) {
@@ -2727,9 +2771,16 @@ static void radioTask(void *) {
 
 // ------------------------------------------------------------------ serial task
 
+// The link the last host spoke on. Replies go back to it.
+static bool linkTcp = false;
+
 // A host that stops reading fills the 2048-byte TX buffer, and a blocking
 // Serial.write there would let the 2 s task watchdog reboot the bridge.
 static void serialWriteAll(const uint8_t *p, size_t n) {
+  if (linkTcp) {
+    tcplink::write(p, n);
+    return;
+  }
   size_t off = 0;
   while (off < n) {
     esp_task_wdt_reset();
@@ -2761,12 +2812,31 @@ static void serialReject(uint8_t status) {
   serialWriteAll(hdr, 4);
 }
 
+// One byte from the link in use, -1 without one. USB wins: the start of a request there ends
+// a TCP session, so a wrong network setting never locks the owner out.
+static int linkRead() {
+  bool idle = nowMs32() - hostRequestMs.load(std::memory_order_relaxed) > HOST_TIMEOUT_MS;
+  int c = Serial.read();
+  if (c >= 0 && (!linkTcp || (uint8_t)c == REQ_MAGIC)) {
+    if (linkTcp) {
+      tcplink::drop();
+      linkTcp = false;
+    }
+    return c;
+  }
+  tcplink::poll(linkTcp || idle, idle);
+  c = tcplink::read();
+  if (c >= 0) linkTcp = true;
+  else if (linkTcp && !tcplink::authed) linkTcp = false;
+  return c;
+}
+
 // Read one byte, servicing the outbound queue while the host is quiet. Returns
 // -1 once the deadline passes.
 static int serialReadByte(uint64_t deadlineUs) {
   static uint64_t lastNotifyUs = 0;
   for (;;) {
-    int c = Serial.read();
+    int c = linkRead();
     if (c >= 0) {
       hostByteSeq.fetch_add(1, std::memory_order_relaxed);
       // The radio task only needs to know the host spoke, so one wake per
@@ -2831,6 +2901,7 @@ static void serialTask(void *) {
     }
     CmdMsg *msg = cmdAcquire();
     msg->cmd = head[0];
+    msg->usb = !linkTcp;
     msg->len = (uint16_t)len;
     if (len && !serialReadN(msg->payload, len, (uint64_t)SERIAL_REQUEST_MS * 1000ULL)) {
       xQueueSend(qCmdFree, &msg, portMAX_DELAY);
@@ -2882,14 +2953,8 @@ static void wdtInit() {
   if (esp_task_wdt_reconfigure(&cfg) != ESP_OK) esp_task_wdt_init(&cfg);
 }
 
-void setup() {
-  Serial.setRxBufferSize(SERIAL_RX_BUF);
-  Serial.setTxBufferSize(SERIAL_TX_BUF);
-  // The core clocks a UART at 250000 baud or less from the 1 MHz reference tick. At 230400 the
-  // divisor is 4.3 and a CH340 adapter garbled 28 of 100 replies. The 80 MHz APB clock gave none.
-  Serial.setClockSource(UART_CLK_SRC_APB);
-  Serial.begin(SERIAL_BAUD);
-
+// Start SPI on the pins in force and reset the chip.
+static void spiStart() {
   pinMode(PIN_CS, OUTPUT);
   csHigh();
   pinMode(PIN_GDO0, INPUT);
@@ -2901,6 +2966,66 @@ void setup() {
   gpio_set_drive_capability((gpio_num_t)PIN_MOSI, GPIO_DRIVE_CAP_0);
   gpio_set_drive_capability((gpio_num_t)PIN_CS, GPIO_DRIVE_CAP_0);
   manualReset();
+}
+
+static void spiStop() {
+  SPI.end();
+  pinMode(PIN_CS, INPUT);
+}
+
+// The reset wrote both registers. An open MISO line cannot return what was written.
+static bool cc1101Present() {
+  return ccReadReg(CC_IOCFG0) == GDO_CFG_LOW && ccReadReg(CC_IOCFG2) == GDO_CFG_LOW;
+}
+
+static bool sx1276Present() {
+  const int cc[] = {PIN_SCK, PIN_MISO, PIN_MOSI, PIN_CS, PIN_GDO0, PIN_GDO2};
+  PIN_SCK = SX_PIN_SCK;
+  PIN_MISO = SX_PIN_MISO;
+  PIN_MOSI = SX_PIN_MOSI;
+  PIN_CS = SX_PIN_CS;
+  PIN_GDO0 = SX_PIN_DIO0;
+  PIN_GDO2 = SX_PIN_DIO1;
+  for (int pin : SX_PIN_RESET) {
+    sx1276::active = true;
+    sx1276::pinReset = pin;
+    spiStart();
+    // Only the reset line that is wired clears a register the probe wrote.
+    if (sx1276::probe()) {
+      sx1276::write(sx1276::REG_SYNC, 0xA5);
+      manualReset();
+      if (sx1276::read(sx1276::REG_SYNC) != 0xA5) return true;
+    }
+    spiStop();
+  }
+  sx1276::active = false;
+  PIN_SCK = cc[0];
+  PIN_MISO = cc[1];
+  PIN_MOSI = cc[2];
+  PIN_CS = cc[3];
+  PIN_GDO0 = cc[4];
+  PIN_GDO2 = cc[5];
+  return false;
+}
+
+// Find the radio. A board that answers as neither stays on the CC1101 wiring, and the host
+// reports the fault.
+static void radioStart() {
+  spiStart();
+  if (cc1101Present()) return;
+  spiStop();
+  if (!sx1276Present()) spiStart();
+}
+
+void setup() {
+  Serial.setRxBufferSize(SERIAL_RX_BUF);
+  Serial.setTxBufferSize(SERIAL_TX_BUF);
+  // The core clocks a UART at 250000 baud or less from the 1 MHz reference tick. At 230400 the
+  // divisor is 4.3 and a CH340 adapter garbled 28 of 100 replies. The 80 MHz APB clock gave none.
+  Serial.setClockSource(UART_CLK_SRC_APB);
+  Serial.begin(SERIAL_BAUD);
+
+  radioStart();
 
   cslPoolInit();
   cslQueueClear();
@@ -2908,6 +3033,7 @@ void setup() {
   mbedtls_aes_init(&pairWin.aes);
   wdtInit();
   queuesInit();
+  tcplink::begin();
 
   xTaskCreatePinnedToCore(radioTask, "radio", RADIO_STACK, nullptr, RADIO_PRIO, &radioTaskHandle,
                           RADIO_CORE);
