@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -151,6 +152,41 @@ func TestResolveIDFallsBackToInstall(t *testing.T) {
 		t.Errorf("multi-zone id error = %v, want ambiguity", err)
 	}
 
+}
+
+// A device that moves from another network still names its old zone in its first
+// uplinks. The zone of the installation counts, and the learned id only picks one of
+// several zones or stands in without an installation.
+func TestResolveIDPrefersInstallOverLearnedID(t *testing.T) {
+	in := defaultInstall
+	for _, tc := range []struct {
+		name, serial string
+		inst         *tado.Install
+		learned      int
+		want         int // 0 is an error
+	}{
+		{"stale id, one zone", "VA1000000005", in, 4, 10},
+		{"one of several zones", "RU1000000001", in, 1, 1},
+		{"stale id, several zones", "RU1000000001", in, 4, 0},
+		{"no installation", "VA1000000005", nil, 4, 4},
+	} {
+		dev, err := in.Resolve(tc.serial)
+		if err != nil {
+			t.Fatal(err)
+		}
+		emu := tado.NewEmu(in.EmuConfig(), tado.NewUnhandledLogger(io.Discard))
+		emu.OnFrame(deviceRequestUplink(t, dev, tado.CoAPReq{
+			Type: "CON", Code: "0.01", MID: 0x2b01, Token: []byte{1},
+			Path: []string{"z", "s"}, Query: []string{fmt.Sprintf("lid=%d", tc.learned)},
+		}, 0x40))
+		if nodes := emu.Nodes(); len(nodes) != 1 || nodes[0].LastID != tc.learned {
+			t.Fatalf("%s: the uplink did not teach id %d: %+v", tc.name, tc.learned, nodes)
+		}
+		id, err := resolveID(emu, tc.inst, dev.Short(), nil)
+		if id != tc.want || (err != nil) != (tc.want == 0) {
+			t.Errorf("%s: id = %d, %v, want %d", tc.name, id, err, tc.want)
+		}
+	}
 }
 
 // TestAPINodesListsInstall: /api/nodes reports the configured devices, not just

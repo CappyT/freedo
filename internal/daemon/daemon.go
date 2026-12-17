@@ -2281,22 +2281,31 @@ func overlayOf(mode string) (byte, bool) {
 	return 0, false
 }
 
-// resolveID picks the CoAP logical id from an explicit body value, learned
-// uplink state, the device declaration, or one unambiguous zone membership.
+// resolveID picks the CoAP logical id from an explicit body value, the device
+// declaration, or one unambiguous zone membership. The id of the last uplink picks
+// one of several zones, or stands in for a device with none. It never overrides the
+// installation: a device that moved from another network first names its old zone.
 func resolveID(e *tado.EmuState, inst *tado.Install, short string, want *int) (int, error) {
 	if want != nil {
 		return *want, nil
 	}
+	learned := 0
 	for _, n := range e.Nodes() {
-		if n.Short == short && n.LastID != 0 {
-			return n.LastID, nil
+		if n.Short == short {
+			learned = n.LastID
 		}
 	}
 	if inst == nil {
+		if learned != 0 {
+			return learned, nil
+		}
 		return 0, errors.New("id required")
 	}
 	dev, err := inst.Resolve(short)
 	if err != nil {
+		if learned != 0 {
+			return learned, nil
+		}
 		return 0, err
 	}
 	if dev.Zone != nil {
@@ -2316,10 +2325,12 @@ func resolveID(e *tado.EmuState, inst *tado.Install, short string, want *int) (i
 			}
 		}
 	}
-	switch len(zones) {
-	case 1:
+	switch {
+	case len(zones) == 1:
 		return zones[0], nil
-	case 0:
+	case learned != 0 && (len(zones) == 0 || slices.Contains(zones, learned)):
+		return learned, nil
+	case len(zones) == 0:
 		return 0, errors.New("id required")
 	}
 	ids := make([]string, len(zones))
