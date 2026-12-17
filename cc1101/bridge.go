@@ -202,7 +202,8 @@ const (
 	cmdLBT        = 0x11 // listen before talk: enable, threshold in dBm
 	cmdBadFrames  = 0x12 // records of bad-CRC frames in the CSL queue poll: enable
 
-	cmdWiFi = 0x13 // network link: state, settings
+	cmdWiFi  = 0x13 // network link: state, settings
+	cmdFlash = 0x14 // firmware update over the link
 
 	statusUnconfigured = 0x1c
 	statusAirtime      = 0x1d

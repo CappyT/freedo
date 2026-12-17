@@ -37,6 +37,8 @@ func main() {
 		cmdNodes(args)
 	case "wifi":
 		cmdWiFi(args)
+	case "flash":
+		cmdFlash(args)
 	case "ping":
 		cmdPing(args)
 	case "config":
@@ -82,6 +84,8 @@ offline (no hardware):
 
 radio (ESP32<->CC1101 bridge, -p /dev/ttyUSB0):
   ping                   ping the bridge firmware
+  flash <image>          write a firmware image (the application, not the merged one)
+                         over USB or Wi-Fi
   wifi                   show the Wi-Fi link of the bridge; --ssid <name> stores a
                          network (password from FREEDO_WIFI_PASSWORD or stdin) and
                          prints a new key, --clear turns the link off
@@ -440,6 +444,29 @@ func cmdWiFi(args []string) {
 	}
 	fmt.Printf("signal %d dBm, rejoined %d times, up %s, reset reason %d, lowest free memory %d bytes\n",
 		st.RSSI, st.Rejoins, st.Uptime, st.Reset, st.MinHeap)
+}
+
+// cmdFlash writes a firmware and configures the bridge on it, which ends its trial.
+func cmdFlash(args []string) {
+	fs := flag.NewFlagSet("flash", flag.ExitOnError)
+	portFlag(fs)
+	fs.Parse(args)
+	if fs.NArg() != 1 {
+		die("usage: freedo-dev flash -p <port> <application image>")
+	}
+	image, err := os.ReadFile(fs.Arg(0))
+	check(err)
+	want, err := cc1101.ImageBanner(image)
+	check(err)
+	br := openBridge(fs)
+	defer br.Close()
+	fmt.Printf("%s, writing %s\n", br.Banner(), want)
+	start := time.Now()
+	err = br.Flash(image, func(done int) { fmt.Printf("\r%3d %%", done*100/len(image)) })
+	fmt.Println()
+	check(err)
+	check(br.Configure())
+	fmt.Printf("%s is installed, %s\n", br.Banner(), time.Since(start).Round(time.Second))
 }
 
 func cmdConfig(args []string) {

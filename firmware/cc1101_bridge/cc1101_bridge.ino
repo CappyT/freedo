@@ -91,7 +91,8 @@ enum : uint8_t {
   CMD_AIRTIME = 0x10,
   CMD_LBT = 0x11,
   CMD_BADFRAMES = 0x12,
-  CMD_WIFI = 0x13
+  CMD_WIFI = 0x13,
+  CMD_FLASH = 0x14
 };
 
 // Status bytes of the response header. The host maps every one of them.
@@ -2447,6 +2448,7 @@ static bool cmdNeedsConfigured(uint8_t cmd) {
 
 #include "link_tcp.h"
 #include "wifi_portal.h"
+#include "ota.h"
 
 static void execCommand(CmdMsg *msg) {
   uint8_t *p = msg->payload;
@@ -2614,6 +2616,7 @@ static void execCommand(CmdMsg *msg) {
         break;
       }
       configured = true;
+      ota::accept();
       sendResp(ST_OK, nullptr, 0);
       break;
     }
@@ -2689,6 +2692,17 @@ static void execCommand(CmdMsg *msg) {
       sendResp(ST_OK, out, sizeof(out));
       break;
     }
+    case CMD_FLASH: {
+      // The radio keeps quiet during an update: no queued job starts between two blocks.
+      coordKnown = false;
+      pairClose();
+      cslQueueClear();
+      bool ok = ota::run(p, len);
+      uint8_t out[4] = {(uint8_t)(ota::got >> 24), (uint8_t)(ota::got >> 16), (uint8_t)(ota::got >> 8),
+                        (uint8_t)ota::got};
+      sendResp(ok ? ST_OK : ST_BAD_ARGS, out, sizeof(out));
+      break;
+    }
     default: sendResp(ST_BAD_CMD, nullptr, 0); break;
   }
 }
@@ -2730,8 +2744,10 @@ static uint32_t radioWaitMs() {
 static void radioTask(void *) {
   esp_task_wdt_add(nullptr);
   rxReset();  // the chip stays where the reset left it until the host sets it up
+  ota::begin();
   for (;;) {
     esp_task_wdt_reset();
+    ota::poll();
     CmdMsg *msg = nullptr;
     bool have = xQueuePeek(qCmd, &msg, 0) == pdTRUE;
     exclusiveWaiting = have && cmdNeedsRadio(msg->cmd);

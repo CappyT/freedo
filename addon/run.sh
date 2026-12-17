@@ -41,6 +41,11 @@ else
   echo "no serial port selected: the daemon runs without a radio"
 fi
 
+# The firmware of the radio bridge that comes with this add-on.
+if [ -s /usr/local/share/freedo/bridge.bin ]; then
+  set -- "$@" --bridge-firmware /usr/local/share/freedo/bridge.bin
+fi
+
 transmit=$(jq -r '.transmit' "$options")
 if [ "$transmit" = true ]; then
   set -- "$@" --tx

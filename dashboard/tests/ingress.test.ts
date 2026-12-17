@@ -16,6 +16,7 @@ const calls: Record<string, Call> = {
 	setRoomOrder: (c) => c.setRoomOrder([8, 3]),
 	nodes: (c) => c.nodes(),
 	home: (c) => c.home(),
+	bridgeFirmware: (c) => c.bridgeFirmware(),
 	boiler: (c) => c.boiler(),
 	circuits: (c) => c.circuits(),
 	schedule: (c) => c.schedule(3),
@@ -121,6 +122,7 @@ const ALLOWED = [
 	'GET /api/nodes/{id}/dbg/stats',
 	'POST /api/nodes/{id}/dbg/stats',
 	'PUT /api/install/devices/{ref}/label',
+	'GET /api/bridge/firmware',
 	'GET /api/install',
 	'PUT /api/install/timezone',
 	'PUT /api/install/boiler',
@@ -170,6 +172,7 @@ const TOKEN_ONLY = [
 	'POST /api/debug/decrypt',
 	'GET /api/state/export',
 	'POST /api/state/import',
+	'POST /api/bridge/firmware',
 	'PUT /api/install/devices/0201/interface_module'
 ];
 
