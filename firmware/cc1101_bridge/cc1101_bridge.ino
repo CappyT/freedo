@@ -2704,10 +2704,12 @@ static void execCommand(CmdMsg *msg) {
       break;
     }
     case CMD_WIFI: {
-      // Query: empty. Store: op 1 and the settings, or op 1 alone to clear them. USB only, so a
-      // network host cannot move the bridge to another network or key.
+      // Query: empty. Store: op 1 and the settings, or op 1 alone to clear them. Op 2 opens the
+      // setup page. USB only, so a network host cannot move the bridge to another network or key.
       if (len != 0) {
-        if (!msg->usb || p[0] != 1 || !tcplink::store(p + 1, len - 1)) {
+        bool done = msg->usb && ((p[0] == 1 && tcplink::store(p + 1, len - 1)) ||
+                                 (p[0] == 2 && len == 1 && portal::request()));
+        if (!done) {
           sendResp(ST_BAD_ARGS, nullptr, 0);
           break;
         }
@@ -2878,7 +2880,7 @@ static int linkRead() {
       linkTcp = false;
     }
     usbByteUs = nowUs();
-    if ((uint8_t)c == REQ_MAGIC) tcplink::usbHost.store(true);
+    if ((uint8_t)c == REQ_MAGIC) tcplink::usbMs.store(millis() | 1);
     return c;
   }
   bool usbQuiet = usbByteUs == 0 || nowUs() - usbByteUs > (uint64_t)HOST_TIMEOUT_MS * 1000ULL;
@@ -3114,5 +3116,6 @@ void setup() {
 }
 
 void loop() {
-  vTaskDelay(pdMS_TO_TICKS(1000));
+  portal::pollButton();
+  vTaskDelay(pdMS_TO_TICKS(100));
 }

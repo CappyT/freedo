@@ -1,8 +1,6 @@
-// A setup page for the Wi-Fi link. The bridge opens an access point for a few minutes after a
-// start, so a board far from the host needs no USB cable.
+// A setup page for the Wi-Fi link on an access point of the bridge, for a phone or a laptop.
 //
-// It opens only when no USB host spoke, and when the bridge has no network or cannot reach the
-// stored one. A bridge with a key asks for the start of that key as the password of the access
+// It opens only on request: CMD_WIFI over USB, or the BOOT button held for some seconds. A bridge with a key asks for the start of that key as the password of the access
 // point, so nobody else can move it to another network. A new bridge has the password of the
 // README. The page then shows the new key once.
 //
@@ -15,13 +13,14 @@
 
 namespace portal {
 
-static const uint32_t FIRST_MS = 15000;       // no network: the time a USB host has to speak
-static const uint32_t FALLBACK_MS = 180000;   // stored network not reached: a router needs its start
+static const int PIN_BUTTON = 0;              // BOOT on the boards of the README
+static const uint32_t HOLD_MS = 3000;         // the button opens the access point when it is
+static const uint32_t HOLD_MAX_MS = 10000;    // released after a time between these two
 static const uint32_t OPEN_MS = 600000;       // the access point closes after this
 static const uint32_t DONE_MS = 120000;       // and this long after the bridge is on the network
 static const uint32_t RETRY_MS = 30000;       // the stored network, while nobody uses the page
 static const uint32_t RETRY_STOP_MS = 15000;  // a station that searches disturbs the access point
-static const size_t FALLBACK_PASS_LEN = 16;   // hex digits of the key
+static const size_t KEY_PASS_LEN = 16;   // hex digits of the key
 static const char FIRST_PASS[] = "freedo-setup";
 
 static DNSServer dns;
@@ -85,9 +84,10 @@ static void handleSave() {
     web.send(400, "text/plain", "The name needs 1 to 32 characters, and the password 8 to 64 or none.");
     return;
   }
-  bool keep = tcplink::cfg.valid;
+  tcplink::Settings now = tcplink::current();
+  bool keep = now.valid;
   uint8_t key[tcplink::KEY_LEN];
-  if (keep) memcpy(key, tcplink::cfg.key, sizeof(key));
+  if (keep) memcpy(key, now.key, sizeof(key));
   else esp_fill_random(key, sizeof(key));
   uint8_t p[2 + 32 + 64 + tcplink::KEY_LEN];
   size_t n = 0;
@@ -116,21 +116,7 @@ static void handleSave() {
   web.send(200, "text/plain", shown);
 }
 
-static void openAccessPoint() {
-  char name[24], pass[FALLBACK_PASS_LEN + 1];
-  snprintf(name, sizeof(name), "freedo-bridge-%04x", (unsigned)((ESP.getEfuseMac() >> 32) & 0xFFFF));
-  if (tcplink::cfg.valid) {
-    for (size_t i = 0; i < FALLBACK_PASS_LEN / 2; i++) snprintf(pass + 2 * i, 3, "%02x", tcplink::cfg.key[i]);
-  } else {
-    strlcpy(pass, FIRST_PASS, sizeof(pass));
-  }
-  tcplink::portalOpen.store(true);
-  WiFi.persistent(false);
-  WiFi.mode(WIFI_AP_STA);
-  WiFi.disconnect();  // a station that joins blocks the scan
-  scan();
-  WiFi.softAP(name, pass, apChannel, 0, 1);  // one client: the page shows the key
-  dns.start(53, "*", WiFi.softAPIP());
+static void addRoutes() {
   web.on("/", HTTP_GET, [] { web.send_P(200, "text/html", PAGE); });
   web.on("/scan", HTTP_GET, [] { web.send(200, "application/json", scanList); });
   web.on("/status", HTTP_GET, [] {
@@ -143,6 +129,27 @@ static void openAccessPoint() {
     web.sendHeader("Location", "http://" + WiFi.softAPIP().toString() + "/");
     web.send(302, "text/plain", "");
   });
+}
+
+static void openAccessPoint() {
+  char name[24], pass[KEY_PASS_LEN + 1];
+  snprintf(name, sizeof(name), "freedo-bridge-%04x", (unsigned)((ESP.getEfuseMac() >> 32) & 0xFFFF));
+  tcplink::Settings now = tcplink::current();
+  if (now.valid) {
+    for (size_t i = 0; i < KEY_PASS_LEN / 2; i++) snprintf(pass + 2 * i, 3, "%02x", now.key[i]);
+  } else {
+    strlcpy(pass, FIRST_PASS, sizeof(pass));
+  }
+  saved = false;
+  WiFi.persistent(false);
+  WiFi.mode(WIFI_AP_STA);
+  WiFi.disconnect();  // a station that joins blocks the scan
+  scan();
+  WiFi.softAP(name, pass, apChannel, 0, 1);  // one client: the page shows the key
+  dns.start(53, "*", WiFi.softAPIP());
+  static bool routed = false;
+  if (!routed) addRoutes();
+  routed = true;
   web.begin();
 }
 
@@ -150,29 +157,24 @@ static void closeAccessPoint() {
   web.stop();
   dns.stop();
   WiFi.softAPdisconnect(false);
-  WiFi.mode(tcplink::cfg.valid ? WIFI_STA : WIFI_OFF);
+  WiFi.mode(tcplink::current().valid ? WIFI_STA : WIFI_OFF);
   tcplink::portalOpen.store(false);
 }
 
 static void task(void *) {
-  uint32_t start = millis();
-  uint32_t wait = tcplink::cfg.valid ? FALLBACK_MS : FIRST_MS;
-  while (millis() - start < wait) {
-    if (tcplink::usbHost.load() || WiFi.isConnected()) vTaskDelete(nullptr);
-    vTaskDelay(pdMS_TO_TICKS(200));
-  }
   openAccessPoint();
   uint32_t opened = millis(), upSince = 0, tried = opened;
   bool trying = false;
-  while (millis() - opened < OPEN_MS && !tcplink::usbHost.load()) {
+  while (millis() - opened < OPEN_MS) {
     dns.processNextRequest();
     web.handleClient();
     bool up = WiFi.isConnected();
     if (!up) upSince = 0;
     else if (upSince == 0) upSince = millis() | 1;
-    if (up && millis() - upSince > DONE_MS) break;
-    if (!up && !saved && tcplink::cfg.valid) {
-      if (!trying && millis() - tried > RETRY_MS && WiFi.softAPgetStationNum() == 0) {
+    bool used = WiFi.softAPgetStationNum() != 0;
+    if (up && (saved || !used) && millis() - upSince > DONE_MS) break;
+    if (!up && !saved && tcplink::current().valid) {
+      if (!trying && millis() - tried > RETRY_MS && !used) {
         tcplink::join();
         tried = millis();
         trying = true;
@@ -187,8 +189,34 @@ static void task(void *) {
   vTaskDelete(nullptr);
 }
 
+// Open the access point. False when the bridge has no memory for it.
+static bool request() {
+  if (tcplink::portalOpen.exchange(true)) return true;
+  if (xTaskCreatePinnedToCore(task, "portal", 8192, nullptr, 1, nullptr, SERIAL_CORE) == pdPASS) return true;
+  tcplink::portalOpen.store(false);
+  return false;
+}
+
 static void begin() {
-  xTaskCreatePinnedToCore(task, "portal", 8192, nullptr, 1, nullptr, SERIAL_CORE);
+  pinMode(PIN_BUTTON, INPUT_PULLUP);
+}
+
+// Watch the button. The reset circuit of a board holds its line low while a USB host asserts DTR
+// alone, so a line that is low from the start, or for long, or while a USB host talks, is no
+// button.
+static void pollButton() {
+  static bool released = false;
+  static uint32_t downMs = 0;
+  uint32_t now = millis();
+  if (digitalRead(PIN_BUTTON) == LOW) {
+    if (released && downMs == 0) downMs = now | 1;
+    return;
+  }
+  uint32_t held = downMs != 0 ? now - downMs : 0;
+  uint32_t usb = tcplink::usbMs.load();
+  if (held >= HOLD_MS && held <= HOLD_MAX_MS && (usb == 0 || now - usb > HOST_TIMEOUT_MS)) request();
+  released = true;
+  downMs = 0;
 }
 
 }  // namespace portal

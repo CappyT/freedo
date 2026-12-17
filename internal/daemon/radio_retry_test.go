@@ -324,3 +324,24 @@ func TestOpenRadioRetriesAnUnreachableBridge(t *testing.T) {
 		t.Fatalf("mode=%q fault=%q retry=%v err=%v", mode, fault, retry, err)
 	}
 }
+
+// No fault of the Wi-Fi link stops the daemon. Only a bridge that takes no connection gets the
+// short wait.
+func TestWiFiLinkFaultsAreTriedAgain(t *testing.T) {
+	old := openBridge
+	t.Cleanup(func() { openBridge = old })
+	for _, link := range []error{cc1101.ErrUnreachable, cc1101.ErrBridgeKey, cc1101.ErrSessionLost} {
+		openBridge = func(string) (bridgeLink, error) { return nil, link }
+		_, mode, fault, retry, err := openRadio(nil, "tcp://bridge", make([]byte, 8), 0, true, false, bridgeSettings{})
+		if err != nil || mode != "mock" || !retry || !strings.Contains(fault, link.Error()) {
+			t.Errorf("%v: mode=%q retry=%t fault=%q err=%v, want a mock radio and a retry", link, mode, retry, fault, err)
+		}
+		want := radioRetryEvery
+		if link == cc1101.ErrUnreachable {
+			want = unreachableRetryEvery
+		}
+		if got := retryWait(link); got != want {
+			t.Errorf("%v: wait %s, want %s", link, got, want)
+		}
+	}
+}

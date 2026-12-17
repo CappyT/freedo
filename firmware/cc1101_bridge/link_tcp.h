@@ -7,12 +7,15 @@
 // A record is [len:2 big endian][ciphertext][tag:16], AES-256-GCM with a 96-bit big endian
 // record counter as nonce and the length as additional data. There is no forward secrecy.
 //
-// The serial task owns all of it but the settings, which are written by the radio task.
+// The serial task owns all of it but the stored settings. The radio task and the setup page write
+// those under settingsLock, and the serial task loads them.
 #pragma once
 
 #include <Preferences.h>
 #include <WiFi.h>
 #include <lwip/sockets.h>
+
+#include <mutex>
 
 #include "mbedtls/gcm.h"
 #include "mbedtls/md.h"
@@ -35,9 +38,10 @@ struct Settings {
 };
 
 static Settings cfg;
+static std::mutex settingsLock;
 static std::atomic<bool> reload(false);
 static std::atomic<bool> portalOpen(false);  // the access point of wifi_portal.h is on
-static std::atomic<bool> usbHost(false);     // a USB host spoke since the start
+static std::atomic<uint32_t> usbMs(0);       // the last request over USB, 0 without one
 static NetworkServer server(PORT, 1);
 static NetworkClient client;
 static bool serving;
@@ -56,7 +60,14 @@ static size_t recGot;
 static uint8_t plain[RECORD_MAX];
 static size_t plainLen, plainPos;
 
+// The settings for a task other than the serial task.
+static Settings current() {
+  std::lock_guard<std::mutex> hold(settingsLock);
+  return cfg;
+}
+
 static void load() {
+  std::lock_guard<std::mutex> hold(settingsLock);
   Preferences p;
   memset(&cfg, 0, sizeof(cfg));
   if (!p.begin("freedo", true)) return;
@@ -68,6 +79,7 @@ static void load() {
 
 // Payload [ssidLen][ssid][passLen][pass][key:32]. Empty clears the settings.
 static bool store(const uint8_t *p, size_t len) {
+  std::lock_guard<std::mutex> hold(settingsLock);
   Preferences prefs;
   if (len == 0) {
     if (!prefs.begin("freedo", false)) return false;
@@ -79,7 +91,8 @@ static bool store(const uint8_t *p, size_t len) {
   size_t ssidLen = p[0];
   if (ssidLen == 0 || ssidLen > 32 || len < 2 + ssidLen) return false;
   size_t passLen = p[1 + ssidLen];
-  if (passLen > 64 || len != 2 + ssidLen + passLen + KEY_LEN) return false;
+  // WPA2 takes no password of 1 to 7 characters.
+  if (passLen > 64 || (passLen > 0 && passLen < 8) || len != 2 + ssidLen + passLen + KEY_LEN) return false;
   char ssid[33] = {0}, pass[65] = {0};
   memcpy(ssid, p + 1, ssidLen);
   memcpy(pass, p + 2 + ssidLen, passLen);
@@ -103,7 +116,8 @@ static void join() {
   WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
   WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
   WiFi.setAutoReconnect(true);
-  WiFi.begin(cfg.ssid, cfg.pass);
+  Settings s = current();
+  WiFi.begin(s.ssid, s.pass);
   joinMs = millis();
 }
 
