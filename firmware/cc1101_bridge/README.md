@@ -525,11 +525,22 @@ A bridge that took an [update over the link](#update-over-the-link) can run from
 application partition, and an image at `0x10000` then does not start. Write the merged image, or
 write `boot_app0.bin` of the core at `0xE000` too. The merged image erases the Wi-Fi settings.
 
+### Install from the dashboard
+
+freedo can write the first firmware itself when the board is on USB at the host of the daemon. Set the
+serial port, then open Settings in the dashboard and select "Install firmware". This needs the merged
+image in `--bridge-firmware`, which the add-on brings. `freedo-dev install -p <port> <merged image>`
+does the same. It uses the ROM loader of the ESP32, so the software on the board does not matter, and it
+does not touch the Wi-Fi settings at `0x9000`.
+
+"Set up a board at this computer" in the same place does it from the browser, for a board that is not at
+the host of the daemon. Both ways offer USB or Wi-Fi: it is one firmware, and Wi-Fi is a setting of it.
+
 ### Update over the link
 
 `freedo-dev flash -p <port> <application image>` writes a firmware over USB or Wi-Fi, and the page
 Settings of the dashboard does it with the image that `--bridge-firmware` names. The first firmware
-with this command needs a flash over USB.
+with this command needs an installation over USB.
 
 The image goes to the application partition that does not run, so a broken transfer changes
 nothing. The bridge checks the SHA-256 and the chip type and restarts. The new image is on trial: a
