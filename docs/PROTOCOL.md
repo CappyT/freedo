@@ -2775,6 +2775,14 @@ Enhanced ACK phase.
   job still ends with `0x17`. A train with no anchor timing (a bootstrap job over an anchor that
   has missed, or a new neighbour) covers a whole period and shows nothing about the anchor: the
   miss counts.
+- Periodic broadcasts of other devices. A device that lost its coordinator broadcasts a Router
+  Solicitation every 3.000 s (52 bytes, about 10 ms on air, sent 0 to 4 ms after its tick by its own
+  listen). The period is a multiple of the CSL period, so the phase against a device that samples once
+  a second moves only with the clock drift. The solicitation then falls into the gap between the wake-up
+  train and the Data frame of the same sample, every third second for hours. Measured on an SX1276
+  board on 2026-12-17 with six such devices of a switched off commercial bridge (-49 to -63 dBm) and one
+  valve at -47 dBm. The bridge learns the period of each sender from its frames and takes the next
+  sample when a broadcast is due, at most two samples later.
 - Drift. The bridge measures none and follows the nominal period of 1 s. The commercial rule
   (two samples at least 60 periods apart, error above 480 us per period discarded) divides
   the error of samples that are stamped to 32 us. The bridge stamps a sample on the GDO0 edge
