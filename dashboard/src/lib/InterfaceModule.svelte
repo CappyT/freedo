@@ -23,10 +23,13 @@
 	let choice = $state('');
 	let busy = $state(false);
 	let confirmSet: ConfirmDialog | undefined = $state();
+	let confirmClear: ConfirmDialog | undefined = $state();
 
 	// A thermostat that drives no boiler needs no id. Until the page has read the installation, it
 	// does not know which case applies, so it offers no id.
 	const offerIds = $derived(install.info !== null && !install.info.no_boiler);
+	// Without a boiler connection a held id only drives a boiler output, a relay for example.
+	const offerClear = $derived(install.info !== null && install.info.no_boiler && view !== null && view.module !== null);
 	const groups = $derived(groupByFamily(view?.known ?? []));
 	const chosen = $derived(view?.known.find((k) => String(k.module) === choice));
 
@@ -39,16 +42,16 @@
 		}
 	}
 
-	async function set() {
-		if (!chosen) return;
+	/** Writes the id, or clears it with null, and reads the view again. */
+	async function write(module: number | null, saved: string) {
 		busy = true;
 		try {
-			const done = await setAndRead(short, chosen.module, view?.module ?? undefined, {
+			const done = await setAndRead(short, module, view?.module ?? undefined, {
 				put: setModule,
 				get: api.interfaceModule
 			});
 			choice = '';
-			toasts.push('ok', t('devices.module.saved'));
+			toasts.push('ok', saved);
 			if (done.view) {
 				view = done.view;
 				problem = null;
@@ -67,6 +70,14 @@
 		busy = false;
 	}
 
+	function set() {
+		if (chosen) void write(chosen.module, t('devices.module.saved'));
+	}
+
+	function clear() {
+		void write(null, t('devices.module.cleared'));
+	}
+
 	onMount(load);
 </script>
 
@@ -76,7 +87,9 @@
 		<dl class="data">
 			<div>
 				<dt>{t('devices.module.title')}</dt>
-				<dd class="num">{view.module === null ? '-' : `${view.module} · ${view.family}`}</dd>
+				<dd class="num">
+					{view.module !== null ? `${view.module} · ${view.family}` : view.cleared ? t('devices.module.none') : '-'}
+				</dd>
 			</div>
 		</dl>
 		{#if view.module === null && offerIds}
@@ -104,6 +117,16 @@
 				</div>
 			</form>
 		{/if}
+		{#if offerClear}
+			<div class="set">
+				<p class="note">{t('devices.module.noBoiler')}</p>
+				<div>
+					<button class="btn" type="button" disabled={busy} data-testid="module-clear" onclick={() => confirmClear?.show()}
+						>{t('devices.module.clear')}</button
+					>
+				</div>
+			</div>
+		{/if}
 	{/if}
 </div>
 
@@ -114,6 +137,15 @@
 	items={chosen ? [`${chosen.module} · ${chosen.family}`] : []}
 	confirm={t('devices.module.set')}
 	onconfirm={set}
+/>
+
+<ConfirmDialog
+	bind:this={confirmClear}
+	title={t('devices.module.clearConfirm.title')}
+	body={t('devices.module.clearConfirm.body')}
+	items={view?.module != null ? [`${view.module} · ${view.family}`] : []}
+	confirm={t('devices.module.clear')}
+	onconfirm={clear}
 />
 
 <style>

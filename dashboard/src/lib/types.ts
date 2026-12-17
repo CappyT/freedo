@@ -9,6 +9,8 @@ export interface InterfaceModuleState {
 	module: number | null;
 	family: string;
 	source: string | null;
+	/** An operator cleared the id: module is null on purpose. */
+	cleared?: boolean;
 }
 
 /** The GET adds the ids the daemon accepts, by id. */

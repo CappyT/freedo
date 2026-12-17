@@ -109,3 +109,16 @@ describe('the alert of a thermostat with no interface module id', () => {
 		expect(rows[1]?.alerts).toEqual([]);
 	});
 });
+
+describe('the clear of the interface module id', () => {
+	it('sends a module of null with the held id as current', async () => {
+		const bodies: unknown[] = [];
+		const fetchStub = (async (_url: string | URL | Request, init?: RequestInit) => {
+			bodies.push(init?.body);
+			return Response.json({ module: null, family: 'none', source: 'operator', cleared: true });
+		}) as unknown as typeof fetch;
+		const state = await setInterfaceModule('0201', null, { base: 'http://daemon/', fetch: fetchStub }, 1);
+		expect(bodies).toEqual(['{"module":null,"current":1}']);
+		expect(state.cleared).toBe(true);
+	});
+});

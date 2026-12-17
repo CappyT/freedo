@@ -1345,6 +1345,21 @@ try {
 	await sleep(500);
 	check(await tab.evaluate(`!document.querySelector('#circuits-title')`), 'without a boiler connection the devices page has no circuits section');
 	check(!(await thermostatModule()), 'without a boiler connection the thermostat with no interface module id offers no choice of one');
+	// A relay id held without a boiler connection offers its clear, which asks first.
+	await fetch(`${daemon.base}/api/install/devices/a205/interface_module`, {
+		method: 'PUT',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ module: 1 })
+	});
+	await open('#/devices', `document.querySelector('[data-testid=circuits-hidden]') || document.querySelector('[data-room="none"]')`);
+	await thermostatModule();
+	await tab.waitFor(`document.querySelector('#device-a205 [data-testid=module-clear]')`, 4000).catch(() => {});
+	check(await tab.evaluate(`!!document.querySelector('#device-a205 [data-testid=module-clear]')`), 'without a boiler connection a thermostat that holds an id offers its clear');
+	await click('#device-a205 [data-testid=module-clear]');
+	await tab.waitFor(`document.querySelector('dialog[open] button.primary')`, 4000);
+	await tab.evaluate(`document.querySelector('dialog[open] button.primary').click()`);
+	check(await toast('Interface module id cleared'), 'the clear of the interface module id ends with its toast');
+	check((await api(daemon.base, 'install/devices/a205/interface_module')).cleared === true, 'the daemon holds the cleared id');
 	await open('#/boiler/energy', `document.querySelector('details.table-twin')`);
 	check(
 		await tab.evaluate(`document.querySelector('main .section-link').getAttribute('href') === '#/settings'`),

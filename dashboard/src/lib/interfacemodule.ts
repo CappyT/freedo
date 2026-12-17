@@ -15,7 +15,7 @@ export function groupByFamily(known: InterfaceModule['known']): FamilyGroup[] {
 }
 
 export interface ModuleCalls {
-	put: (ref: string, module: number, current?: number) => Promise<InterfaceModuleState>;
+	put: (ref: string, module: number | null, current?: number) => Promise<InterfaceModuleState>;
 	get: (ref: string) => Promise<InterfaceModule>;
 }
 
@@ -31,7 +31,7 @@ export interface Written {
  * from the GET, and the select needs it. A failed PUT throws. A failed GET does not: the id is stored, and
  * the caller shows it.
  */
-export async function setAndRead(ref: string, module: number, current: number | undefined, calls: ModuleCalls): Promise<Written> {
+export async function setAndRead(ref: string, module: number | null, current: number | undefined, calls: ModuleCalls): Promise<Written> {
 	const written = await calls.put(ref, module, current);
 	try {
 		return { written, view: await calls.get(ref) };

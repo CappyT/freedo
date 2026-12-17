@@ -292,7 +292,7 @@ export function recalibrate(options: ClientOptions = {}): Promise<Calibration> {
  */
 export function setInterfaceModule(
 	ref: string,
-	module: number,
+	module: number | null,
 	options: ClientOptions = {},
 	current?: number
 ): Promise<InterfaceModuleState> {
