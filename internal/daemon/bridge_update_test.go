@@ -124,3 +124,30 @@ func TestBridgeFirmwareIgnoresAnotherFile(t *testing.T) {
 		t.Fatalf("banner = %q", f.banner)
 	}
 }
+
+func TestNewerBuild(t *testing.T) {
+	// Each build comes after the one before it.
+	order := []string{"0.9.0", "0.12.0-beta.2", "0.12.0-beta.10", "0.12.0-wifi", "0.12.0-wifi.1", "0.12.0", "0.12.1-beta.4", "1.0.0"}
+	for i, a := range order {
+		for j, b := range order {
+			if got := newerBuild(a, b); got != (i > j) {
+				t.Errorf("newerBuild(%s, %s) = %v", a, b, got)
+			}
+		}
+	}
+	for _, pair := range [][2]string{{"dev", "0.12.0"}, {"0.12.0", "dev"}, {"0.12", "0.11.0"}} {
+		if newerBuild(pair[0], pair[1]) {
+			t.Errorf("newerBuild(%s, %s) = true", pair[0], pair[1])
+		}
+	}
+}
+
+// A bridge with a newer build than the image still takes the image, but not as an update.
+func TestBridgeFirmwareOlderImage(t *testing.T) {
+	for live, newer := range map[string]bool{"9.9.8": true, "10.0.0": false, "dev": false} {
+		v := updateDaemon(t, "CC1101BRIDGE v2.11 ("+live+")", nil).bridgeFirmwareView()
+		if v["update"] != true || v["newer"] != newer {
+			t.Errorf("%s: view = %v", live, v)
+		}
+	}
+}

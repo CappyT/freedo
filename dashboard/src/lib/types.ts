@@ -603,6 +603,8 @@ export interface BridgeFirmware {
 	available: string | null;
 	/** The two differ and the bridge can take the update now. */
 	update: boolean;
+	/** The available build is a later version than the installed one. */
+	newer: boolean;
 	/** running during an update, done or failed after the last one. */
 	state: 'idle' | 'running' | 'done' | 'failed';
 	percent?: number;

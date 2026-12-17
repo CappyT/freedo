@@ -152,7 +152,7 @@ banner.
 | `POST /api/zones/{n}/boost` | Start or stop the boost of a room. |
 | `POST /api/zones/{n}/offset` | Set the temperature correction. |
 | `POST /api/zones/{n}/window` | Open or close the window state from an outside source, or reset it. |
-| `GET /api/bridge/firmware` | The firmware of the radio bridge (`installed`), the one of `--bridge-firmware` (`available`), whether an `update` is possible, and the `state` of the last one: `idle`, `running` with `percent`, `done`, or `failed` with `error`. |
+| `GET /api/bridge/firmware` | The firmware of the radio bridge (`installed`), the one of `--bridge-firmware` (`available`), whether an `update` is possible, whether the available build is `newer` by its version, and the `state` of the last one: `idle`, `running` with `percent`, `done`, or `failed` with `error`. |
 | `POST /api/bridge/firmware` | Write the available firmware to the bridge. It answers `202`, and the daemon restarts without the radio until the update ends. `409` without an image, without a live radio, or when the bridge runs it already. Through ingress for a Home Assistant administrator only. |
 | `POST /api/zones/{n}/temperature`, `DELETE ...` | Give or remove an external room temperature. |
 | `GET`, `PUT`, `DELETE /api/zones/{n}/schedule` | Read, write or remove the weekly program of one mode of one preset. |
