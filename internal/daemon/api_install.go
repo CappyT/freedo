@@ -1097,6 +1097,8 @@ func (d *daemon) installRoutes(m *http.ServeMux) {
 	m.HandleFunc("PUT /api/install/network_key", d.putInstallNetworkKey)
 	m.HandleFunc("PUT /api/install/timezone", d.putInstallTimezone)
 	m.HandleFunc("PUT /api/install/boiler", d.putInstallBoiler)
+	m.HandleFunc("POST /api/install/import/preview", d.postCloudImportPreview)
+	m.HandleFunc("POST /api/install/import", d.postCloudImport)
 	m.HandleFunc("GET /api/install/devices", d.getInstallDevices)
 	m.HandleFunc("POST /api/install/devices", d.postInstallDevice)
 	m.HandleFunc("GET /api/install/devices/{ref}", d.getInstallDevice)
