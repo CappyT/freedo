@@ -256,11 +256,7 @@ func (b *Bridge) HardReset() bool { return b.hardReset }
 // reported as a *FirmwareError. A name "tcp://host[:port]" opens the Wi-Fi link.
 func Open(portName string) (*Bridge, error) {
 	if strings.HasPrefix(portName, tcpScheme) {
-		p, err := openTCP(portName)
-		if err != nil {
-			return nil, err
-		}
-		return attach(p, 0)
+		return openWiFi(portName)
 	}
 	p, err := serial.Open(portName, &serial.Mode{BaudRate: DefaultBaud})
 	if err != nil {
@@ -438,6 +434,9 @@ func (b *Bridge) reqUntil(cmd byte, payload []byte, deadline time.Time, valid re
 	defer func() {
 		if errors.Is(err, ErrLinkFault) {
 			b.serialErrors.Add(1)
+		}
+		if p, ok := b.port.(*netPort); ok && errors.Is(err, errSerialDeadline) {
+			p.replyMissed()
 		}
 	}()
 	if err := b.resync(deadline); err != nil {

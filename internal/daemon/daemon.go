@@ -1963,10 +1963,10 @@ func retryFault(err error) string {
 // openConfiguredBridge opens the bridge, loads its register set and writes the
 // calibration seed, which is the start check that the retry probe repeats. stored
 // says the register holds a stored calibration. A failure after the open closes
-// the bridge and wraps errRadioConfigure. So does a Wi-Fi bridge that is not reachable.
+// the bridge and wraps errRadioConfigure. So does every fault of the Wi-Fi link.
 func openConfiguredBridge(store *stateStore, port string, set bridgeSettings) (br bridgeLink, stored bool, err error) {
 	br, err = openBridge(port)
-	if errors.Is(err, cc1101.ErrUnreachable) {
+	if errors.Is(err, cc1101.ErrUnreachable) || errors.Is(err, cc1101.ErrBridgeKey) || errors.Is(err, cc1101.ErrSessionLost) {
 		return nil, false, fmt.Errorf("%w: %w", errRadioConfigure, err)
 	}
 	if err != nil {

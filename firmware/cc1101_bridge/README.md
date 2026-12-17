@@ -595,16 +595,19 @@ when a pair window opens. The settings are in the flash of the ESP32 in clear te
 
 ### Setup page
 
-A bridge with no network opens an access point 15 seconds after its start, when no USB host spoke.
+The bridge can also take the network from a phone. Its access point is off until you ask for it:
+run `freedo-dev wifi -p /dev/ttyUSB0 --setup`, or hold the BOOT button (GPIO0) of the running bridge
+for 3 to 10 seconds and release it. The button does nothing while a USB host uses the bridge, and
+BOOT held during a reset starts the ROM loader instead.
+
 Join `freedo-bridge-xxxx` with the password `freedo-setup` and open `http://192.168.4.1`. The page
 stores the network and shows the new key once. The access point then moves to the channel of the
 network, and a phone can lose it before the page shows the address. The router lists the bridge as
 `freedo-bridge`. The password is public, so do the setup with nobody else in range, or over USB.
 
-A bridge that does not reach its stored network for 3 minutes after a start opens the access point
-too. Its password is then the first 16 digits of the key, and the key stays the same. The access
-point closes after 10 minutes, 2 minutes after the bridge is on the network, or at the first
-request over USB. A power cycle opens it again.
+On a bridge that has a key, the password is the first 16 digits of that key, and the key stays the
+same. The access point closes after 10 minutes, or 2 minutes after the bridge is on the network. A
+power cycle closes it too.
 
 ### Operation
 

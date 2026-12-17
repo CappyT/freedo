@@ -19,6 +19,7 @@ type tcpFirmware struct {
 	net.Listener
 	key     []byte
 	corrupt atomic.Bool // damage the next reply
+	mute    atomic.Bool // read requests and answer none, as a bridge that lost its power
 	conns   atomic.Int32
 	last    atomic.Pointer[net.Conn]
 	build   atomic.Pointer[string]                           // of the banner, dev without one
@@ -72,6 +73,9 @@ func (f *tcpFirmware) serve(c net.Conn) {
 			return
 		}
 		n++
+		if f.mute.Load() {
+			continue
+		}
 		var reply []byte
 		switch {
 		case len(req) > 1 && req[1] == cmdPing:
@@ -147,9 +151,8 @@ func TestTCPLinkNeedsTheKey(t *testing.T) {
 		t.Fatalf("open without a key: %v", err)
 	}
 	t.Setenv(BridgeKeyEnv, strings.Repeat("11", BridgeKeyLen))
-	if b, err := Open(tcpScheme + f.Addr().String()); err == nil {
-		b.Close()
-		t.Fatal("a wrong key opened the link")
+	if _, err := Open(tcpScheme + f.Addr().String()); !errors.Is(err, ErrBridgeKey) {
+		t.Fatalf("open with a wrong key: %v, want ErrBridgeKey", err)
 	}
 }
 
@@ -170,7 +173,7 @@ func TestSketchTCPContract(t *testing.T) {
 		`"freedo host to bridge"`,
 		`"freedo bridge to host"`,
 		"RECORD_MAX = 5 + MAX_PAYLOAD;",
-		"if (!msg->usb || p[0] != 1",
+		"bool done = msg->usb && (",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the sketch does not say %q", want)
@@ -193,5 +196,89 @@ func TestTCPBridgeOffIsUnreachable(t *testing.T) {
 	t.Setenv(BridgeKeyEnv, "ab")
 	if _, err := Open(tcpScheme + addr); err == nil || errors.Is(err, ErrUnreachable) {
 		t.Errorf("bad key: %v, want an error that is not ErrUnreachable", err)
+	}
+}
+
+// A bridge that lost its power closes nothing. The host ends the connection by itself.
+func TestTCPLinkDropsASilentConnection(t *testing.T) {
+	old := tcpSilentWait
+	tcpSilentWait = 100 * time.Millisecond
+	t.Cleanup(func() { tcpSilentWait = old })
+	f := newTCPFirmware(t, testBridgeKey())
+	t.Setenv(BridgeKeyEnv, hex.EncodeToString(testBridgeKey()))
+	b, err := Open(tcpScheme + f.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	b.timeout = 100*time.Millisecond - time.Second
+	f.mute.Store(true)
+	p := b.port.(*netPort)
+	for i := range tcpSilentMax {
+		if p.conn == nil {
+			t.Fatalf("the connection ended after %d missed replies, want %d", i, tcpSilentMax)
+		}
+		if _, err := b.Ping(); !errors.Is(err, ErrLinkFault) {
+			t.Fatalf("ping of a silent bridge: %v", err)
+		}
+	}
+	if p.conn != nil {
+		t.Fatal("a silent connection stayed open")
+	}
+	f.mute.Store(false)
+	time.Sleep(tcpRedialEvery)
+	if _, err := b.Ping(); err != nil {
+		t.Fatalf("ping after the bridge is back: %v", err)
+	}
+	if n := f.conns.Load(); n != 2 {
+		t.Fatalf("%d connections, want 2", n)
+	}
+}
+
+// A session that breaks before the banner is worth another try, unlike a bad setting.
+func TestTCPSessionLostInTheStart(t *testing.T) {
+	f := newTCPFirmware(t, testBridgeKey())
+	f.mute.Store(true)
+	t.Setenv(BridgeKeyEnv, hex.EncodeToString(testBridgeKey()))
+	if _, err := Open(tcpScheme + f.Addr().String()); !errors.Is(err, ErrSessionLost) || strings.Contains(err.Error(), "flash") {
+		t.Fatalf("open of a silent bridge: %v, want ErrSessionLost without advice to flash", err)
+	}
+}
+
+// A USB host holds the bridge: the connection opens and no hello comes. Only some requests may
+// pay for that.
+func TestTCPRedialBacksOff(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	p := &netPort{addr: ln.Addr().String(), key: testBridgeKey(), timeout: time.Millisecond}
+	if p.dial() == nil {
+		t.Fatal("a dial without a hello worked")
+	}
+	start := time.Now()
+	for range 100 {
+		p.Write([]byte{0})
+	}
+	if d := time.Since(start); d > tcpHelloWait/2 {
+		t.Fatalf("100 requests right after a failed dial took %s", d)
+	}
+	for _, want := range []time.Duration{2, 4, 8, 8} {
+		p.lastDial = time.Time{}
+		addr := p.addr
+		p.addr = "127.0.0.1:0"
+		p.Write([]byte{0})
+		p.addr = addr
+		if p.redial != want*tcpRedialEvery {
+			t.Fatalf("pause %s, want %s", p.redial, want*tcpRedialEvery)
+		}
+	}
+}
+
+func TestStoreWiFiRefusesAShortPassword(t *testing.T) {
+	b := &Bridge{}
+	if err := b.StoreWiFi("net", "1234567", testBridgeKey()); err == nil || !strings.Contains(err.Error(), "8 to 64") {
+		t.Fatalf("a password of 7 characters: %v", err)
 	}
 }
