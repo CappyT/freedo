@@ -595,6 +595,22 @@ export interface PairWindow {
 }
 
 /** GET /api/history: the switch of the statistics, what they hold and the fuel price. */
+/** The firmware of the radio bridge (GET /api/bridge/firmware). */
+export interface BridgeFirmware {
+	/** The build that runs on the bridge, null while no radio runs. */
+	installed: string | null;
+	/** The build that comes with freedo, null without one. */
+	available: string | null;
+	/** The two differ and the bridge can take the update now. */
+	update: boolean;
+	/** The available build is a later version than the installed one. */
+	newer: boolean;
+	/** running during an update, done or failed after the last one. */
+	state: 'idle' | 'running' | 'done' | 'failed';
+	percent?: number;
+	error?: string;
+}
+
 export interface HistoryInfo {
 	/** False without a state database: the statistics need one. */
 	available: boolean;

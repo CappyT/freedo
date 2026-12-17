@@ -21,7 +21,7 @@ the routes. For the radio facts behind a rule, see [PROTOCOL.md](PROTOCOL.md).
 - `--health-public` makes `GET /api/health` readable without a token, for a container
   health check. The default is off.
 - `--ingress` makes the daemon accept the calls of the dashboard from the connection address
-  `172.30.32.2`, the Home Assistant ingress gateway, without a token. It covers 65 method and path
+  `172.30.32.2`, the Home Assistant ingress gateway, without a token. It covers 66 method and path
   pairs only. Only the add-on start script sets it, and it has no effect unless `SUPERVISOR_TOKEN` is
   set. With the flag, the gateway also reaches the two routes of the
   [state export and import](#state-export-and-import) and the
@@ -152,6 +152,8 @@ banner.
 | `POST /api/zones/{n}/boost` | Start or stop the boost of a room. |
 | `POST /api/zones/{n}/offset` | Set the temperature correction. |
 | `POST /api/zones/{n}/window` | Open or close the window state from an outside source, or reset it. |
+| `GET /api/bridge/firmware` | The firmware of the radio bridge (`installed`), the one of `--bridge-firmware` (`available`), whether an `update` is possible, whether the available build is `newer` by its version, and the `state` of the last one: `idle`, `running` with `percent`, `done`, or `failed` with `error`. |
+| `POST /api/bridge/firmware` | Write the available firmware to the bridge. It answers `202`, and the daemon restarts without the radio until the update ends. `409` without an image, without a live radio, or when the bridge runs it already. Through ingress for a Home Assistant administrator only. |
 | `POST /api/zones/{n}/temperature`, `DELETE ...` | Give or remove an external room temperature. |
 | `GET`, `PUT`, `DELETE /api/zones/{n}/schedule` | Read, write or remove the weekly program of one mode of one preset. |
 | `GET`, `POST /api/presets` | List the program presets, create one. |

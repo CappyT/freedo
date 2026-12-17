@@ -55,7 +55,7 @@ The file declares `version: 2` and these keys:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `serial_port` | empty | Serial port of the bridge. Empty means no radio. |
+| `serial_port` | empty | Serial port of the bridge, or `tcp://<host>` for its Wi-Fi link, with the key in the environment variable `FREEDO_BRIDGE_KEY`. Empty means no radio. |
 | `http_listen` | `127.0.0.1:8080` | Listen address of the API. |
 | `api_token_file` | empty | File with the bearer token. |
 | `database` | `freedo-state.db` beside the file | Database of the installation and the desired state. |
@@ -347,7 +347,7 @@ fixed address `172.30.32.2`. The developer documentation for apps tells an app t
 connections from that address only and to treat the user as authenticated. The daemon follows it:
 
 - The flag `--ingress` makes the daemon accept the calls of the dashboard from the connection address
-  `172.30.32.2` without a token. Only the 65 method and path pairs of
+  `172.30.32.2` without a token. Only the 66 method and path pairs of
   [`internal/daemon/ingress_routes.json`](../internal/daemon/ingress_routes.json) qualify. They include
   the installation and pairing calls of the pages Rooms and devices and First setup, so those pages need no token
   under the add-on. Every other request from that address needs the token. [SECURITY.md](../SECURITY.md#home-assistant-ingress) lists
@@ -368,7 +368,7 @@ connections from that address only and to treat the user as authenticated. The d
   header such as `X-Forwarded-For` or `X-Ingress-Path` has no effect. `X-Remote-User-Id` counts for the
   4 administrator pairs only, and only on a connection from the gateway address.
 
-For the 65 pairs the daemon does not tell the Home Assistant users apart. Every user who can
+For the 66 pairs the daemon does not tell the Home Assistant users apart. Every user who can
 open the panel can use those calls, and the project accepts this. Home Assistant lets every user open an ingress session, so the
 add-on option `panel_admin` (default `true`) hides only the sidebar entry. The Supervisor adds the
 headers `X-Remote-User-Id`, `X-Remote-User-Name` and `X-Remote-User-Display-Name`, and none of them
@@ -572,6 +572,12 @@ daemon keeps running as with no bridge, in dry-run, and `GET /api/health` answer
 ```text
 bridge firmware v2.10 found, v2.11 or later required: flash firmware/cc1101_bridge, see docs/OPERATION.md (Bridge firmware level)
 ```
+
+A bridge with the command `FLASH` takes a new firmware from the daemon: see
+[Update over the link](../firmware/cc1101_bridge/README.md#update-over-the-link).
+`--bridge-firmware <application image>` names the image. The dashboard then shows the installed and
+the available build under Settings. An update restarts the daemon twice, and the radio is off
+between the two restarts. The API answers in that time.
 
 Fix: flash firmware v2.11 or later, see the
 [firmware README](../firmware/cc1101_bridge/README.md#flash-a-released-image), and restart the

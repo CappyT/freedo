@@ -38,6 +38,7 @@
 	"GET /api/nodes/{id}/dbg/stats",
 	"POST /api/nodes/{id}/dbg/stats",
 	"PUT /api/install/devices/{ref}/label",
+	"GET /api/bridge/firmware",
 	"GET /api/install",
 	"PUT /api/install/timezone",
 	"PUT /api/install/boiler",

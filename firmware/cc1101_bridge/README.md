@@ -52,6 +52,15 @@ The contract with the host driver:
   host sends it before CONFIGURED. A bridge without the command answers `E0`, and the host runs
   without the records. A bridge from before level 2 answers `E3` to the byte 2, and the host asks
   again with 1. See Bad-CRC frame records in Design.
+- `13` WIFI with an empty payload answers `00` with 17 bytes: settings stored (0 or 1), connected (0
+  or 1), the IPv4 address, the signal in dBm (int8), `esp_reset_reason`, the count of returns to
+  the network, the uptime in seconds (uint32) and the lowest free memory in bytes (uint32). A payload `01 ssidLen ssid passLen password key:32` stores the network
+  and the key of the link, and `01` alone clears them. The bridge takes settings over USB only. See
+  Wi-Fi link.
+- `14` FLASH writes a new application image: `01 size:4 sha256:32` starts, `02 offset:4 bytes` writes
+  the next block, `03` checks the image and restarts on it. Numbers are big endian. Each one answers
+  `00` with the number of bytes written (uint32), or `E3`. A repeated block is written once. See
+  Update over the link.
 - Status bytes `00`, `10` to `1D` and `E0` to `E4`. `1B` BUSY, `1C` UNCONFIGURED and `1D`
   AIRTIME are new in v2.11, see Listen before talk, Configured flag and Airtime in Design. `1D`
   comes only when the host set a budget.
@@ -512,6 +521,24 @@ esptool --chip esp32 --port /dev/ttyUSB0 write-flash 0x0 \
 Use the application image only at offset `0x10000` of a board that already has the
 bootloader and the partition table of the same core.
 
+A bridge that took an [update over the link](#update-over-the-link) can run from its second
+application partition, and an image at `0x10000` then does not start. Write the merged image, or
+write `boot_app0.bin` of the core at `0xE000` too. The merged image erases the Wi-Fi settings.
+
+### Update over the link
+
+`freedo-dev flash -p <port> <application image>` writes a firmware over USB or Wi-Fi, and the page
+Settings of the dashboard does it with the image that `--bridge-firmware` names. The first firmware
+with this command needs a flash over USB.
+
+The image goes to the application partition that does not run, so a broken transfer changes
+nothing. The bridge checks the SHA-256 and the chip type and restarts. The new image is on trial: a
+host has to load the radio configuration within 3 minutes. Otherwise, and after a reset before
+that, the bridge runs the previous image again. This needs the bootloader of core 3.x.
+
+Who holds the key of the Wi-Fi link can write any firmware, and a firmware can read the Wi-Fi
+password.
+
 ### Check the bridge
 
 Check the bridge after the flash:
@@ -523,6 +550,49 @@ freedo-dev config -p /dev/ttyUSB0
 
 `freedo-dev ping` prints `CC1101BRIDGE v2.11 (<build>)`. `freedo-dev config` prints
 VERSION `0x04` or `0x14` for a live CC1101.
+
+## Wi-Fi link
+
+The bridge also serves the host over Wi-Fi, on TCP port 6638. It is off until the host stores a
+network over USB:
+
+```
+freedo-dev wifi -p /dev/ttyUSB0 --ssid <network>
+```
+
+The command prints a new key and the address. Give the key to the host in `FREEDO_BRIDGE_KEY` and
+use `tcp://<address>` as the port. The link is encrypted and authenticated with that key
+(AES-256-GCM, see `link_tcp.h`), because the serial protocol carries the network key of the plant
+when a pair window opens. The settings are in the flash of the ESP32 in clear text.
+
+### Setup page
+
+The bridge can also take the network from a phone. Its access point is off until you ask for it:
+run `freedo-dev wifi -p /dev/ttyUSB0 --setup`, or hold the BOOT button (GPIO0) of the running bridge
+for 3 to 10 seconds and release it. The button does nothing while a USB host uses the bridge, and
+BOOT held during a reset starts the ROM loader instead.
+
+Join `freedo-bridge-xxxx` with the password `freedo-setup` and open `http://192.168.4.1`. The page
+stores the network and shows the new key once. The access point then moves to the channel of the
+network, and a phone can lose it before the page shows the address. The router lists the bridge as
+`freedo-bridge`. The password is public, so do the setup with nobody else in range, or over USB.
+
+On a bridge that has a key, the password is the first 16 digits of that key, and the key stays the
+same. The access point closes after 10 minutes, or 2 minutes after the bridge is on the network. A
+power cycle closes it too.
+
+### Operation
+
+One host at a time uses the bridge. A request over USB ends a Wi-Fi session. The timed operations
+run on the bridge, so the delay of the network does not move them. `freedo-dev wifi --clear` turns
+the link off. A flash of the merged image erases the settings, and the application image at `0x10000`
+keeps them.
+
+Status: tested with one board on one home network, over an SX1276 radio. A PING took 5 to 7 ms
+(median) and at most 130 ms, against 3 ms over USB. Wi-Fi traffic costs weak frames on that board:
+below -80 dBm about a quarter of the frames had a bad CRC, against 4 % with Wi-Fi idle, and a lower
+Wi-Fi transmit power changed nothing. Strong frames showed no difference. Put the bridge near the
+devices, or use USB when a device is hard to hear.
 
 ## Wiring
 
