@@ -98,6 +98,8 @@
 	let bridgeError = $state<string | null>(null);
 	let bridgeBusy = $state(false);
 	let bridgeDialog: ConfirmDialog | undefined = $state();
+	// An older or an unknown build is no update, but it can be wanted: the bridge then matches this freedo.
+	const bridgeAction = $derived(t(bridge?.newer ? 'settings.bridgeFw.update' : 'settings.bridgeFw.replace'));
 	const bridgeRunning = $derived(bridgeBusy || bridge?.state === 'running');
 
 	async function loadBridge() {
@@ -412,7 +414,7 @@
 							<button class="list-row" type="button" data-testid="bridge-update" onclick={() => bridgeDialog?.show()}>
 								<span class="disc"><Icon name="download" size={18} /></span>
 								<span class="list-main">
-									<span class="list-label">{t('settings.bridgeFw.update')}</span>
+									<span class="list-label">{bridgeAction}</span>
 									<span class="list-sub">{t('settings.bridgeFw.available', { version: bridge.available })}</span>
 								</span>
 								{@render chevron()}
@@ -588,9 +590,12 @@
 
 <ConfirmDialog
 	bind:this={bridgeDialog}
-	title={t('settings.bridgeFw.confirm.title')}
-	body={t('settings.bridgeFw.confirm.body', { version: bridge?.available ?? '' })}
-	confirm={t('settings.bridgeFw.update')}
+	title={t(bridge?.newer ? 'settings.bridgeFw.confirm.title' : 'settings.bridgeFw.replace.title', { version: bridge?.available ?? '' })}
+	body={t(bridge?.newer ? 'settings.bridgeFw.confirm.body' : 'settings.bridgeFw.replace.body', {
+		version: bridge?.available ?? '',
+		installed: bridge?.installed ?? ''
+	})}
+	confirm={bridgeAction}
 	onconfirm={() => void startBridgeUpdate()}
 />
 

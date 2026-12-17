@@ -7,12 +7,15 @@ package daemon
 // two restarts, so neither survives the end of the process.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -100,14 +103,56 @@ func bannerBuild(banner string) string {
 	return strings.TrimSuffix(rest, ")")
 }
 
+var buildVersion = regexp.MustCompile(`^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$`)
+
+// newerBuild reports whether build a is a later release than build b, by the order of semantic
+// versioning. A build with no version, such as dev, is neither newer nor older.
+func newerBuild(a, b string) bool {
+	x, y := buildVersion.FindStringSubmatch(a), buildVersion.FindStringSubmatch(b)
+	if x == nil || y == nil {
+		return false
+	}
+	for i := 1; i <= 3; i++ {
+		if c := compareNumbers(x[i], y[i]); c != 0 {
+			return c > 0
+		}
+	}
+	if x[4] == "" || y[4] == "" {
+		return x[4] == "" && y[4] != "" // a release comes after its pre-releases
+	}
+	return slices.CompareFunc(strings.Split(x[4], "."), strings.Split(y[4], "."), comparePreRelease) > 0
+}
+
+func isNumber(s string) bool { return strings.Trim(s, "0123456789") == "" }
+
+// compareNumbers compares two numbers of any length.
+func compareNumbers(a, b string) int {
+	a, b = strings.TrimLeft(a, "0"), strings.TrimLeft(b, "0")
+	return cmp.Or(cmp.Compare(len(a), len(b)), strings.Compare(a, b))
+}
+
+// comparePreRelease compares one part of a pre-release: a number comes before a word.
+func comparePreRelease(a, b string) int {
+	switch na, nb := isNumber(a), isNumber(b); {
+	case na && nb:
+		return compareNumbers(a, b)
+	case na:
+		return -1
+	case nb:
+		return 1
+	}
+	return strings.Compare(a, b)
+}
+
 func (d *daemon) bridgeFirmwareView() map[string]any {
 	f := &d.bridgeFW
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	view := map[string]any{"installed": nil, "available": nil, "update": false, "state": "idle"}
+	view := map[string]any{"installed": nil, "available": nil, "update": false, "newer": false, "state": "idle"}
 	if live := liveBanner.Load(); live != nil {
 		view["installed"] = bannerBuild(*live)
 		view["update"] = f.banner != "" && f.banner != *live && d.mode == "live"
+		view["newer"] = newerBuild(bannerBuild(f.banner), bannerBuild(*live))
 	}
 	if f.banner != "" {
 		view["available"] = bannerBuild(f.banner)
