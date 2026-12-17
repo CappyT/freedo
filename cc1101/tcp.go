@@ -244,6 +244,11 @@ type WiFiStatus struct {
 	Stored    bool
 	Connected bool
 	IP        net.IP
+	RSSI      int           // dBm of the access point
+	Reset     byte          // esp_reset_reason of the last start
+	Rejoins   int           // times the bridge came back to the network, modulo 256
+	Uptime    time.Duration // modulo 49 days
+	MinHeap   int           // lowest free memory since the start, in bytes
 }
 
 // WiFi reads the state of the network link.
@@ -274,12 +279,17 @@ func (b *Bridge) ClearWiFi() error {
 }
 
 func (b *Bridge) wifi(payload []byte) (WiFiStatus, error) {
-	status, d, err := b.req(cmdWiFi, payload, okLen(6))
+	status, d, err := b.req(cmdWiFi, payload, okLen(17))
 	if err != nil {
 		return WiFiStatus{}, err
 	}
 	if status != 0 {
 		return WiFiStatus{}, fmt.Errorf("the bridge refused the WIFI command: status 0x%02x", status)
 	}
-	return WiFiStatus{Stored: d[0] != 0, Connected: d[1] != 0, IP: net.IP(d[2:6])}, nil
+	return WiFiStatus{
+		Stored: d[0] != 0, Connected: d[1] != 0, IP: net.IP(d[2:6]),
+		RSSI: int(int8(d[6])), Reset: d[7], Rejoins: int(d[8]),
+		Uptime:  time.Duration(binary.BigEndian.Uint32(d[9:])) * time.Second,
+		MinHeap: int(binary.BigEndian.Uint32(d[13:])),
+	}, nil
 }

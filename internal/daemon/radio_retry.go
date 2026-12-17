@@ -13,6 +13,17 @@ import (
 // that did not start. Tests shorten it.
 var radioRetryEvery = time.Minute
 
+// unreachableRetryEvery is the same wait for a Wi-Fi bridge that takes no connection.
+// A try is cheap there, and the bridge is back seconds after a power cut.
+var unreachableRetryEvery = 5 * time.Second
+
+func retryWait(err error) time.Duration {
+	if err == nil || errors.Is(err, cc1101.ErrUnreachable) {
+		return min(radioRetryEvery, unreachableRetryEvery)
+	}
+	return radioRetryEvery
+}
+
 // fault is why the radio did not start, or "".
 func (d *daemon) fault() string {
 	d.faultMu.Lock()
@@ -44,13 +55,13 @@ func probeBridge(store *stateStore, port string, set bridgeSettings) error {
 // radio swaps under the engine loop. A bridge with old firmware stops the retry:
 // it needs a flash. It ends with ctx.
 func (d *daemon) retryRadio(ctx context.Context, probe func() error) {
-	tick := time.NewTicker(radioRetryEvery)
-	defer tick.Stop()
+	wait := retryWait(nil)
+	var logged time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-tick.C:
+		case <-time.After(wait):
 		}
 		err := probe()
 		var fw *cc1101.FirmwareError
@@ -68,6 +79,10 @@ func (d *daemon) retryRadio(ctx context.Context, probe func() error) {
 			return
 		}
 		d.setFault(retryFault(err))
-		log.Printf("radio: the bridge does not start: %v", err)
+		wait = retryWait(err)
+		if time.Since(logged) >= time.Minute {
+			log.Printf("radio: the bridge does not start: %v", err)
+			logged = time.Now()
+		}
 	}
 }
