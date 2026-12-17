@@ -118,14 +118,20 @@ heating circuits, add, move and remove devices, set the time zone, open the pair
 command. The page needs this for the first setup, because the add-on keeps a token that it creates in its
 data folder. The identity of the network, the network key, a pairing with another key,
 calibration of a valve, firmware, raw device reads and the debug routes need the token, also from the
-page. The [backup](#backup) and the new measurement of the radio calibration are for Home Assistant
-administrators only.
+page. The [backup](#backup), the new measurement of the radio calibration and the import from the tado
+cloud are for Home Assistant administrators only.
 Give the right to open the page with care.
 
 The port 18080 does not share this rule: a client of that port needs the token for every API route. The
 page is also at `http://<host>:18080/` when the Network tab publishes the port. It then asks for the
 token once. See [Dashboard](https://github.com/CappyT/freedo/blob/main/docs/OPERATION.md#dashboard) and
 [Security](https://github.com/CappyT/freedo/blob/main/SECURITY.md#home-assistant-ingress).
+
+### Import from tado
+
+Settings and First setup can take over the rooms, the weekly schedules and the room settings of a tado
+account. You log in on the website of tado, choose a home and select where each room goes. freedo contacts
+the tado cloud only during this import and forgets the login after it. The devices still pair one by one.
 
 ## API and token
 

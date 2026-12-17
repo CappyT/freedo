@@ -51,6 +51,7 @@ from pytest_homeassistant_custom_component.common import (  # noqa: E402
 
 import custom_components.freedo  # noqa: E402,F401  # the target of the client patch
 from custom_components.freedo.api import FreedoApiError, FreedoConnectionError  # noqa: E402
+from custom_components.freedo.cloud import CloudLoginPending  # noqa: E402
 from custom_components.freedo.const import CONF_ROOM_TEMP_PAUSED  # noqa: E402
 from custom_components.freedo.model import OFFSET_MODES, ZONE_OVERLAY_RULES  # noqa: E402
 from custom_components.freedo.rooms import async_set_source  # noqa: E402
@@ -1431,7 +1432,7 @@ async def open_branch(hass, entry, branch):
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] is FlowResultType.MENU
     assert result["step_id"] == "init"
-    assert result["menu_options"] == ["rooms", "outdoor", "changes"]
+    assert result["menu_options"] == ["rooms", "outdoor", "changes", "cloud"]
     return await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": branch}
     )
@@ -4585,3 +4586,89 @@ async def test_a_daemon_that_waits_after_an_import_logs_one_error(hass, client, 
     client.health_json = health
     await poll(hass)
     assert hass.states.get(LIVING).state != "unavailable"
+
+
+# --- import from the tado cloud ---
+
+
+class FakeCloud:
+    """The cloud client of the options flow. The first confirmation is early."""
+
+    homes_json = {"5": "Home"}
+    pending = 1
+
+    def __init__(self, session) -> None:
+        self.left = self.pending
+
+    async def start_login(self):
+        return "https://login.example/device", "ABC123"
+
+    async def finish_login(self):
+        if self.left:
+            self.left -= 1
+            raise CloudLoginPending("authorization_pending")
+
+    async def homes(self):
+        return self.homes_json
+
+    async def snapshot(self, home):
+        return {
+            "timezone": "Europe/Rome",
+            "zones": [{"id": 8, "name": "Attic"}, {"id": 9, "name": "Living"}],
+        }
+
+
+IMPORT_PREVIEW = {
+    "zones": [
+        {
+            "id": 8, "number": 7, "name": "Attic", "create": True,
+            "programs": [{"entries": [{"setpoint_c": 18.0, "enabled": True}, {"setpoint_c": 21.5, "enabled": True}]}],
+        },
+        {"id": 9, "number": 1, "name": "Living", "create": False, "programs": None},
+    ]
+}
+
+
+async def test_cloud_import_previews_and_writes_the_chosen_rooms(hass, client):
+    client.imported = []
+
+    async def preview(snapshot):
+        return IMPORT_PREVIEW
+
+    async def run(snapshot):
+        client.imported.append(snapshot)
+        return IMPORT_PREVIEW
+
+    client.preview_import, client.run_import = preview, run
+    entry = await setup_entry(hass, client)
+    configure = hass.config_entries.options.async_configure
+    with patch("custom_components.freedo.config_flow.CloudClient", FakeCloud):
+        result = await open_branch(hass, entry, "cloud")
+        assert result["step_id"] == "cloud"
+        assert result["description_placeholders"]["code"] == "ABC123"
+        result = await configure(result["flow_id"], {})
+        assert result["errors"] == {"base": "cloud_pending"}
+        result = await configure(result["flow_id"], {})
+        assert result["step_id"] == "cloud_rooms"
+        assert "| Attic | - | 18 - 21.5 °C |" in result["description_placeholders"]["rooms"]
+        assert "| Living | Living | - |" in result["description_placeholders"]["rooms"]
+        assert result["data_schema"]({}) == {"room": ["8"]}
+        result = await configure(result["flow_id"], {"room": []})
+        assert result["errors"] == {"room": "cloud_choose"}
+        result = await configure(result["flow_id"], {"room": ["8"]})
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "cloud_done"
+    assert client.imported == [{"timezone": "Europe/Rome", "zones": [{"id": 8, "name": "Attic"}]}]
+
+
+async def test_cloud_import_shows_the_refusal_of_the_daemon(hass, client):
+    async def preview(snapshot):
+        raise FreedoApiError(400, "zones[0].blocks: no")
+
+    client.preview_import = preview
+    entry = await setup_entry(hass, client)
+    with patch("custom_components.freedo.config_flow.CloudClient", FakeCloud), patch.object(FakeCloud, "pending", 0):
+        result = await open_branch(hass, entry, "cloud")
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {})
+    assert result["reason"] == "cloud_refused"
+    assert "zones[0].blocks: no" in result["description_placeholders"]["error"]

@@ -5,6 +5,7 @@
 	import { act } from '#lib/actions.ts';
 	import { auth } from '#lib/auth.svelte.ts';
 	import { exportState, importState, refusal, uptimeOf, waitForRestart } from '#lib/backup.ts';
+	import CloudImport from '#lib/CloudImport.svelte';
 	import ConfirmDialog from '#lib/ConfirmDialog.svelte';
 	import { data } from '#lib/data.svelte.ts';
 	import { downlinkCounts, serialLink } from '#lib/health.ts';
@@ -19,6 +20,7 @@
 
 	const health = $derived(data.health);
 	const link = $derived(serialLink(health));
+	let cloudImport: CloudImport | undefined = $state();
 	let token = $state('');
 	let tokenOpen = $state(false);
 
@@ -199,6 +201,16 @@
 						</span>
 						{@render chevron()}
 					</a>
+				</li>
+				<li>
+					<button class="list-row" type="button" data-testid="cloud-open" onclick={() => cloudImport?.show()}>
+						<span class="disc"><Icon name="download" size={18} /></span>
+						<span class="list-main">
+							<span class="list-label">{t('cloud.title')}</span>
+							<span class="list-sub">{t('cloud.sub')}</span>
+						</span>
+						{@render chevron()}
+					</button>
 				</li>
 				<li>
 					<a class="list-row" href={resolve('/setup')}>
@@ -500,6 +512,8 @@
 		<footer class="version"><img src={icon} alt="" width="28" height="28" />freedo <span class="num">{health.version}</span></footer>
 	{/if}
 </section>
+
+<CloudImport bind:this={cloudImport} />
 
 <ConfirmDialog
 	bind:this={historyOff}

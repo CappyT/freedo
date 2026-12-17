@@ -42,7 +42,8 @@
         "menu_options": {
           "rooms": "Pièces",
           "outdoor": "Température extérieure",
-          "changes": "Changements depuis Home Assistant"
+          "changes": "Changements depuis Home Assistant",
+          "cloud": "Importer depuis tado"
         }
       },
       "rooms": {
@@ -86,15 +87,44 @@
           "setpoint_end_rule": "Jusqu'à ce que je le termine garde le changement jusqu'au retour de la pièce à son programme.",
           "setpoint_end_sec": "Utilisée seulement par Pour une durée fixe : de 1 minute à 7 jours."
         }
+      },
+      "cloud": {
+        "title": "Importer depuis tado",
+        "description": "Ouvrez le lien, connectez-vous à votre compte tado et confirmez le code **{code}**. Validez ensuite ce formulaire.\n\n[{url}]({url})\n\nfreedo lit une fois vos pièces, vos programmes et les réglages des pièces. Il ne change rien dans votre compte tado et ne conserve aucune connexion. La lecture prend environ cinq requêtes par pièce sur la limite quotidienne de votre compte.\n\nVos appareils ne sont pas importés. Vous les appairez toujours un par un avec freedo."
+      },
+      "cloud_home": {
+        "title": "Domicile",
+        "data": {
+          "home": "Domicile à importer"
+        }
+      },
+      "cloud_rooms": {
+        "title": "Pièces à importer",
+        "description": "Une pièce avec un nom dans la deuxième colonne existe dans freedo. Si vous la sélectionnez, son programme et ses réglages sont remplacés. Les autres pièces sont nouvelles.\n\n| tado | freedo | Programme |\n|---|---|---|\n{rooms}",
+        "data": {
+          "room": "Pièces"
+        },
+        "data_description": {
+          "room": "Une nouvelle pièce ne chauffe qu'après l'appairage de ses appareils avec freedo. Un appareil qui rejoint la pièce prend son programme."
+        }
       }
     },
     "error": {
       "write_failed": "freedo a refusé la modification. Le journal de Home Assistant indique la raison.",
-      "timer_length": "Choisissez une durée de minuteur de 1 minute à 7 jours."
+      "timer_length": "Choisissez une durée de minuteur de 1 minute à 7 jours.",
+      "cloud_pending": "tado n'indique pas encore la connexion comme confirmée. Confirmez-la sur la page de tado, attendez quelques secondes et validez à nouveau.",
+      "cloud_expired": "La connexion a expiré ou a été refusée. Utilisez le nouveau lien.",
+      "cloud_failed": "Le cloud tado n'a pas répondu comme prévu. Le journal de Home Assistant indique la raison. Validez à nouveau.",
+      "cloud_choose": "Sélectionnez au moins une pièce."
     },
     "abort": {
       "not_loaded": "L'intégration n'est pas chargée. Chargez-la, puis rouvrez les options.",
-      "no_heating_zone": "L'installation ne déclare aucune pièce."
+      "no_heating_zone": "L'installation ne déclare aucune pièce.",
+      "cloud_done": "Importé : {rooms}. Appairez les appareils de ces pièces pour que freedo les chauffe.",
+      "cloud_refused": "freedo a refusé l'importation : {error}",
+      "cloud_no_room": "Le compte tado n'a aucune pièce à importer.",
+      "cloud_rate_limit": "Votre compte tado n'a plus de requête pour aujourd'hui. Réessayez demain.",
+      "cloud_unreachable": "Le cloud tado n'est pas joignable."
     }
   },
   "device": {
@@ -142,8 +172,12 @@
       "valve_warning": {
         "name": "Alerte de la vanne"
       },
-      "boiler_fault": { "name": "Défaut chaudière" },
-      "boiler_data_stale": { "name": "Données chaudière figées" }
+      "boiler_fault": {
+        "name": "Défaut chaudière"
+      },
+      "boiler_data_stale": {
+        "name": "Données chaudière figées"
+      }
     },
     "sensor": {
       "flow_temperature": {
@@ -499,7 +533,9 @@
     }
   },
   "exceptions": {
-    "pair_needs_one_device": { "message": "La fenêtre d'appairage contient {count} appareils en attente. Le champ appareil est nécessaire, sauf si un seul appareil attend." },
+    "pair_needs_one_device": {
+      "message": "La fenêtre d'appairage contient {count} appareils en attente. Le champ appareil est nécessaire, sauf si un seul appareil attend."
+    },
     "overlay_temperature_required": {
       "message": "Définissez une température avec le mode Chauffage."
     },

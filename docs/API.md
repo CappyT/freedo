@@ -232,6 +232,10 @@ See [Statistics](#statistics).
 | `PUT /api/install/network_key` | Write the network key (only while no device is declared). |
 | `PUT /api/install/timezone` | Write the time zone alone: `{"timezone": "Europe/Rome"}`, `null` to follow the host. |
 | `PUT /api/install/boiler` | Write the boiler and flow limit options alone: see [Installation writes](#installation-writes). |
+| `POST /api/install/import/preview` | Show what a [cloud import](#cloud-import) would write. |
+| `POST /api/install/import` | Write rooms, schedules and room settings of a tado cloud home. Through ingress for a Home Assistant administrator only, like the next two rows. |
+| `POST`, `GET`, `DELETE /api/install/import/login` | Start a login to the tado cloud, ask for its state, drop it. |
+| `POST /api/install/import/read` | Read the rooms of a home of that login. |
 | `GET`, `POST /api/install/devices` | List or declare devices. |
 | `GET`, `PATCH`, `DELETE /api/install/devices/{ref}` | Read, change or delete a device. |
 | `PUT /api/install/devices/{ref}/label` | Rename a device: write the label alone. |
@@ -366,6 +370,55 @@ valve rereads the document after its hourly check, applies the gains and resets 
 integrator. A change of `away_temperature_c` during away rewrites that zone at once when it
 has no away program. A
 change at home writes nothing and applies from the next away.
+
+### Cloud import
+
+`POST /api/install/import` writes the rooms of a tado cloud home. The client sends a
+snapshot. The Home Assistant integration reads the cloud itself, and the daemon gets no login from it. The
+dashboard lets the daemon read the cloud: see [Cloud login](#cloud-login).
+`POST /api/install/import/preview` takes the same body and writes nothing.
+
+```json
+{"timezone": "Europe/Rome", "zones": [{
+  "id": 3, "name": "Lounge", "type": "HEATING",
+  "open_window": {"enabled": true, "duration_sec": 900},
+  "early_start": true,
+  "device_overlay_end": {"type": "TIMER", "duration_sec": 3600},
+  "away_temperature_c": 15.0,
+  "blocks": [
+    {"day_type": "MONDAY_TO_SUNDAY", "start": "00:00", "temperature_c": 18.0},
+    {"day_type": "MONDAY_TO_SUNDAY", "start": "22:00", "temperature_c": null}
+  ]}]}
+```
+
+- `type` is `HEATING` or `HOT_WATER`. `day_type` takes the names of the cloud: `MONDAY_TO_SUNDAY`,
+  `MONDAY_TO_FRIDAY` or one day. A `temperature_c` of `null` is an off block.
+- `device_overlay_end.type` is `MANUAL`, `TIMER` or `TADO_MODE`, which becomes `until_next`.
+- A room with the name and kind of a declared zone updates that zone, and the name ignores case. The hot
+  water always updates the hot water zone. Any other room becomes a new zone with the next free number.
+- A setting that the snapshot leaves out keeps its value. A room without `blocks` keeps its program and
+  lists `schedule` in `skipped`. The blocks become the home program of the active preset.
+- The limits of the [zone options](#zone-options) and of the [weekly schedule](#weekly-schedule) apply.
+  One bad value refuses the whole snapshot with `400` before the first write.
+- The answer lists for each room `number`, `create`, `settings`, `programs` and `skipped`.
+
+A new zone has no member. It keeps its program, and a device that joins the zone receives it.
+
+#### Cloud login
+
+The daemon contacts the tado cloud only for these calls. It only reads there.
+
+1. `POST /api/install/import/login` starts a device login and answers `201` with `url`, `code`,
+   `interval_sec` and `expires_sec`. The user opens `url` and confirms the login on the website of tado, so
+   freedo gets no password. A new login replaces the one before it.
+2. `GET /api/install/import/login` answers `state`: `none`, `pending`, `expired` or `ready`, and then the
+   `homes` with `id` and `name`. The daemon asks tado not more often than tado allows.
+3. `POST /api/install/import/read` with `{"home": 5}` answers the snapshot for the two import routes. It
+   holds no personal data and no serial number. tado counts about five requests for each room.
+
+The access token stays in memory. The daemon drops it after a complete read, with `DELETE
+/api/install/import/login`, and after 10 minutes at the latest. It does not keep the refresh token. A failed
+read answers `502` and keeps the login for another try. `409` means that no login is open.
 
 ## Zones
 

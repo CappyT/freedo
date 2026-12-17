@@ -75,7 +75,7 @@ export interface Command extends Queued {
  * API calls are relative to the document, so the same build works at the root of
  * the daemon and under a prefix such as the Home Assistant ingress path.
  */
-function transport(options: ClientOptions) {
+export function transport(options: ClientOptions) {
 	const doFetch = options.fetch ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
 	const timeoutMs = options.timeoutMs ?? 15_000;
 
