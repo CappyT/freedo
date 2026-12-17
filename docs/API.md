@@ -236,7 +236,9 @@ See [Statistics](#statistics).
 | `PUT /api/install/timezone` | Write the time zone alone: `{"timezone": "Europe/Rome"}`, `null` to follow the host. |
 | `PUT /api/install/boiler` | Write the boiler and flow limit options alone: see [Installation writes](#installation-writes). |
 | `POST /api/install/import/preview` | Show what a [cloud import](#cloud-import) would write. |
-| `POST /api/install/import` | Write rooms, schedules and room settings of a tado cloud home. |
+| `POST /api/install/import` | Write rooms, schedules and room settings of a tado cloud home. Through ingress for a Home Assistant administrator only, like the next two rows. |
+| `POST`, `GET`, `DELETE /api/install/import/login` | Start a login to the tado cloud, ask for its state, drop it. |
+| `POST /api/install/import/read` | Read the rooms of a home of that login. |
 | `GET`, `POST /api/install/devices` | List or declare devices. |
 | `GET`, `PATCH`, `DELETE /api/install/devices/{ref}` | Read, change or delete a device. |
 | `PUT /api/install/devices/{ref}/label` | Rename a device: write the label alone. |
@@ -374,9 +376,10 @@ change at home writes nothing and applies from the next away.
 
 ### Cloud import
 
-`POST /api/install/import` writes the rooms of a tado cloud home. The client reads the cloud and sends a
-snapshot. The daemon never connects to the cloud and gets no login. The Home Assistant integration is
-such a client. `POST /api/install/import/preview` takes the same body and writes nothing.
+`POST /api/install/import` writes the rooms of a tado cloud home. The client sends a
+snapshot. The Home Assistant integration reads the cloud itself, and the daemon gets no login from it. The
+dashboard lets the daemon read the cloud: see [Cloud login](#cloud-login).
+`POST /api/install/import/preview` takes the same body and writes nothing.
 
 ```json
 {"timezone": "Europe/Rome", "zones": [{
@@ -403,6 +406,22 @@ such a client. `POST /api/install/import/preview` takes the same body and writes
 - The answer lists for each room `number`, `create`, `settings`, `programs` and `skipped`.
 
 A new zone has no member. It keeps its program, and a device that joins the zone receives it.
+
+#### Cloud login
+
+The daemon contacts the tado cloud only for these calls. It only reads there.
+
+1. `POST /api/install/import/login` starts a device login and answers `201` with `url`, `code`,
+   `interval_sec` and `expires_sec`. The user opens `url` and confirms the login on the website of tado, so
+   freedo gets no password. A new login replaces the one before it.
+2. `GET /api/install/import/login` answers `state`: `none`, `pending`, `expired` or `ready`, and then the
+   `homes` with `id` and `name`. The daemon asks tado not more often than tado allows.
+3. `POST /api/install/import/read` with `{"home": 5}` answers the snapshot for the two import routes. It
+   holds no personal data and no serial number. tado counts about five requests for each room.
+
+The access token stays in memory. The daemon drops it after a complete read, with `DELETE
+/api/install/import/login`, and after 10 minutes at the latest. It does not keep the refresh token. A failed
+read answers `502` and keeps the login for another try. `409` means that no login is open.
 
 ## Zones
 

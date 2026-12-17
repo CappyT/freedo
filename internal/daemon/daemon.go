@@ -317,6 +317,8 @@ type daemon struct {
 	// installMu serialises the management mutations: one transaction and one
 	// engine reload at a time, so two HTTP writers cannot interleave them.
 	installMu sync.Mutex
+	// cloudLogin is the login of the import from the tado cloud.
+	cloudLogin cloudLogin
 	// fw holds the firmware transfer of each device, running or last
 	// finished, keyed by wire EUI hex; see fw.go.
 	fwMu        sync.Mutex
