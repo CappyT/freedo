@@ -416,7 +416,9 @@ func validateScheduleRange(programs []tado.ScheduleProgram, lo, hi float64, what
 	return nil
 }
 
-// pathZoneMembers resolves the zone number of the path to its members.
+// pathZoneMembers resolves the zone number of the path to its members. The
+// list may be empty: a zone is declared before it is filled, and a device that
+// joins it takes the program the zone holds.
 func (d *daemon) pathZoneMembers(w http.ResponseWriter, r *http.Request) (int, []*tado.Device, bool) {
 	inst := d.inst.Load()
 	if inst == nil {
@@ -431,10 +433,6 @@ func (d *daemon) pathZoneMembers(w http.ResponseWriter, r *http.Request) (int, [
 	members, err := inst.ZoneMembers(number)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err.Error())
-		return 0, nil, false
-	}
-	if len(members) == 0 {
-		writeErr(w, http.StatusBadRequest, "zone "+strconv.Itoa(number)+" declares no member")
 		return 0, nil, false
 	}
 	return number, members, true

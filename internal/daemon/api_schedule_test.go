@@ -88,6 +88,39 @@ func TestAPIZoneScheduleRoundTrip(t *testing.T) {
 	}
 }
 
+// TestAPIZoneScheduleWithoutMember: a zone declared ahead of its devices takes
+// a program and an external temperature, and the first valve that joins is
+// served the program the zone holds.
+func TestAPIZoneScheduleWithoutMember(t *testing.T) {
+	a := newInstallAPI(t)
+	a.mutate(http.MethodPost, "/api/install/zones", map[string]any{"number": 1, "name": "lounge", "kind": "heating"})
+	code, stored := a.call(http.MethodPut, "/api/zones/1/schedule", weekPlan())
+	if code != http.StatusOK {
+		t.Fatalf("put schedule: got %d, want 200 (%v)", code, stored)
+	}
+	if members, ok := stored["members"].([]any); !ok || len(members) != 0 {
+		t.Fatalf("members = %v, want an empty list", stored["members"])
+	}
+	if code, read := a.call(http.MethodGet, "/api/zones/1/schedule", nil); code != http.StatusOK || !reflect.DeepEqual(read, stored) {
+		t.Fatalf("get schedule: got %d %v, want %v", code, read, stored)
+	}
+
+	a.mutate(http.MethodPatch, "/api/install/zones/1", map[string]any{"owner": tado.ZoneOwnerCoordinator})
+	if code, v := a.call(http.MethodPost, "/api/zones/1/temperature", map[string]any{"tempC": 20.5}); code != http.StatusOK {
+		t.Fatalf("post temperature: got %d, want 200 (%v)", code, v)
+	}
+
+	a.mutate(http.MethodPost, "/api/install/devices", map[string]any{"serial": "VA9000000001", "eui": apiValveEUI, "kind": "valve"})
+	a.mutate(http.MethodPost, "/api/install/zones/1/members", map[string]any{"ref": "VA9000000001"})
+	v, err := a.d.do(func(e *tado.EmuState) (any, error) {
+		_, ok := e.ExportDesiredState().Schedule[apiValveEUI]
+		return ok, nil
+	})
+	if err != nil || v != true {
+		t.Fatalf("schedule served to the joined valve = %v, %v, want true", v, err)
+	}
+}
+
 // TestAPIZoneScheduleRejectsBrokenWeek: every rejected plan answers 400 and
 // names the rule it broke.
 func TestAPIZoneScheduleRejectsBrokenWeek(t *testing.T) {
