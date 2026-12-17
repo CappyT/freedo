@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError, recalibrate, setInterfaceModule } from '../src/lib/api.ts';
+import { cloudLogin, endCloudLogin, importCloudRooms, readCloudHome, startCloudLogin } from '../src/lib/cloudimport.ts';
 import { exportState, fileName, importState, refusal, waitForRestart } from '../src/lib/backup.ts';
 import adminRoutes from '../../internal/daemon/ingress_admin_routes.json';
 import routes from '../../internal/daemon/ingress_routes.json';
@@ -83,12 +84,23 @@ describe('the backup calls', () => {
 		await importState(new Blob(['x']), { base: 'http://daemon/', fetch: fetchStub });
 		await recalibrate({ base: 'http://daemon/', fetch: fetchStub });
 		await setInterfaceModule('entry', 80, { base: 'http://daemon/', fetch: fetchStub });
+		const options = { base: 'http://daemon/', fetch: fetchStub };
+		await startCloudLogin(options);
+		await cloudLogin(options);
+		await endCloudLogin(options);
+		await readCloudHome(5, options);
+		await importCloudRooms({ timezone: '', zones: [] }, options);
 		expect(seen.map((pair) => pair.replace('/devices/entry/', '/devices/{ref}/')).sort()).toEqual([...adminRoutes].sort());
 		expect(adminRoutes).toEqual([
 			'GET /api/state/export',
 			'POST /api/state/import',
 			'POST /api/radio/calibrate',
-			'PUT /api/install/devices/{ref}/interface_module'
+			'PUT /api/install/devices/{ref}/interface_module',
+			'POST /api/install/import/login',
+			'GET /api/install/import/login',
+			'DELETE /api/install/import/login',
+			'POST /api/install/import/read',
+			'POST /api/install/import'
 		]);
 		expect(routes.filter((r) => adminRoutes.includes(r) || r.includes('/api/state'))).toEqual([]);
 	});

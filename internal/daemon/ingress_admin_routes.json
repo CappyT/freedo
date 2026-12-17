@@ -2,5 +2,10 @@
 	"GET /api/state/export",
 	"POST /api/state/import",
 	"POST /api/radio/calibrate",
-	"PUT /api/install/devices/{ref}/interface_module"
+	"PUT /api/install/devices/{ref}/interface_module",
+	"POST /api/install/import/login",
+	"GET /api/install/import/login",
+	"DELETE /api/install/import/login",
+	"POST /api/install/import/read",
+	"POST /api/install/import"
 ]

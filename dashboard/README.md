@@ -124,7 +124,8 @@ are in `../internal/daemon/ingress_admin_routes.json` with `POST /api/radio/cali
 `src/lib/api.ts` `recalibrate` and `PUT /api/install/devices/{ref}/interface_module` of `setInterfaceModule`:
 the backup holds the network key, the calibration moves the receiver and a wrong interface module id stops
 the boiler interface, so under the add-on the daemon serves them to a Home Assistant administrator only, and
-elsewhere they need the token. `tests/backup.test.ts` pins the four pairs and checks that they are in no other list. The
+elsewhere they need the token. `src/lib/cloudimport.ts` holds the calls of the import from the tado cloud, which
+are in the same class. `tests/backup.test.ts` pins the pairs and checks that they are in no other list. The
 section Backup of Settings shows a `403` as "only a Home Assistant administrator" and a `401` as a
 missing token, and does not open the token form of the whole page.
 See [`docs/OPERATION.md`](../docs/OPERATION.md#dashboard).
