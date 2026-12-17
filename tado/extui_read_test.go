@@ -85,6 +85,7 @@ func TestExtuiReadAnswerDecidesTheWrite(t *testing.T) {
 		{"one endpoint of another coordinator", "2.05", BuildExtuiBody(state, "[aaaa::21b:c507:1:2]/z/p"), true},
 		{"empty store", "2.05", make([]byte, 12), true},
 		{"no body", "2.05", nil, true},
+		{"no endpoints set", "4.06", nil, true},
 		{"refused read", "4.04", nil, false},
 		{"busy device", "5.03", nil, false},
 	}
@@ -320,5 +321,50 @@ func TestPaddedFragmentedAnswerIsNoUnhandledEvent(t *testing.T) {
 		if _, ok := n.Telemetry["0000"]; ok {
 			t.Errorf("the zero bytes reached the telemetry of %s: %v", n.Short, n.Telemetry)
 		}
+	}
+}
+
+// TestExtuiReadWithoutAnswerIsSentAgain: a read that ends with no answer is
+// sent again after extuiReadRetry, up to extuiReadTries reads, and an answer
+// ends the reads of the run.
+func TestExtuiReadWithoutAnswerIsSentAgain(t *testing.T) {
+	now := time.Unix(1000, 0)
+	e, _ := extuiTestEmu(t, now)
+	key := e.ReadExtui(now)
+	if key == "" {
+		t.Fatal("no read")
+	}
+	reads := func(at time.Time) (n int) {
+		for {
+			e.extuiReadAt = time.Time{} // no spacing: every read that is due goes out at once
+			got := e.ReadExtui(at)
+			if got == "" {
+				return n
+			}
+			if got == key {
+				n++
+			}
+		}
+	}
+	if n := reads(now.Add(extuiReadRetry - time.Second)); n != 0 {
+		t.Fatalf("%d reads inside the retry wait, want 0", n)
+	}
+	at := now
+	for try := 2; try <= extuiReadTries; try++ {
+		at = at.Add(extuiReadRetry + time.Hour)
+		if n := reads(at); n != 1 {
+			t.Fatalf("read %d: %d reads after the retry wait, want 1", try, n)
+		}
+	}
+	if n := reads(at.Add(24 * time.Hour)); n != 0 {
+		t.Fatalf("%d reads after %d tries, want 0", n, extuiReadTries)
+	}
+
+	e, _ = extuiTestEmu(t, now)
+	key = e.ReadExtui(now)
+	mk := extuiPendingRead(t, e, key)
+	e.recordGetResult(mustHex(key), &CoAPMessage{Type: "ACK", Code: "4.04", MID: mk.mid, Token: e.pendGet[mk].token})
+	if n := reads(now.Add(24 * time.Hour)); n != 0 {
+		t.Fatalf("%d reads after an answer, want 0", n)
 	}
 }

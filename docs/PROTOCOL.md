@@ -1566,8 +1566,10 @@ After a start it reads `z/extui?lid=pzh` once from each declared valve and wall 
 each 30 s, and once more after each session request of the device (`auth/token`, `auth/key`). The
 device holds the endpoints in its RAM backend (tags `01d6` to `01d9`, static analysis). That a
 restart loses them is an inference. A `2.05` answer that holds other endpoints than
-`[aaaa::<coordinator IID>]/z/s` and `/z/p`, or none, gets the write of these two. Any other answer
-gets no write, and the next start reads again. The write is daemon traffic: it does not take the
+`[aaaa::<coordinator IID>]/z/s` and `/z/p`, or none, gets the write of these two. So does `4.06`:
+a valve paired again answers it until its first write, and pushes `z/s` to its old owner meanwhile.
+Any other answer gets no write, and the next start reads again. A read with no answer goes out again
+after 10 minutes, up to 4 reads in a run. The write is daemon traffic: it does not take the
 pace of a user command. A read of `z/extui` through the API queues no write. freedo answers `2.04`
 to a push that names its own address.
 
