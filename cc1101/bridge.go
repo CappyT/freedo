@@ -348,7 +348,8 @@ func (b *Bridge) probe() error {
 		}
 		b.port.Write([]byte{0x00})
 		if err := b.drain(400*time.Millisecond, serialDrainLimit); err != nil {
-			return err
+			// An ESP32 with no firmware prints the boot error of its ROM without an end.
+			return fmt.Errorf("%w: %w", errSilent, err)
 		}
 		for range probeAttempts {
 			_, banner, err := b.reqUntil(cmdPing, nil, time.Now().Add(probeWait), isBanner, nil)

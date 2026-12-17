@@ -90,6 +90,7 @@
 				<header><h2>{t('setup.radio')}</h2><div class="row">{@render badge(steps.radio, true)}</div></header>
 				{#if steps.radioProblem === 'noRadio'}
 					<p>{t('setup.radio.none')}</p>
+					<p class="small muted">{t('setup.radio.firmware')} <a href={resolve('/settings')}>{t('nav.settings')}</a></p>
 				{:else}
 					{#if steps.calibration === 'measuring'}
 						<p>{t('setup.radio.measuring', { readings: health?.calibration?.readings ?? 0, want: health?.calibration?.want ?? 0 })}</p>

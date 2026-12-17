@@ -1,0 +1,381 @@
+package cc1101
+
+import (
+	"bytes"
+	"crypto/md5"
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"go.bug.st/serial"
+)
+
+// The first firmware of a board goes over USB through the ROM loader of the ESP32, with the
+// serial protocol of esptool. The loader is in the chip, so this works on an empty board, on a
+// board with other software and after a broken update.
+const (
+	romFlashBegin = 0x02
+	romFlashData  = 0x03
+	romSync       = 0x08
+	romReadReg    = 0x0A
+	romSPIParams  = 0x0B
+	romSPIAttach  = 0x0D
+	romBaud       = 0x0F
+	romFlashMD5   = 0x13
+
+	romStartBaud = 115200
+	romFastBaud  = 460800
+	romBlock     = 0x400
+
+	// The ROM holds this word at this address on an ESP32. Another chip of the family has its own.
+	romChipReg  = 0x40001000
+	romChipWord = 0x00F01D83
+
+	slipEnd, slipEsc, slipEscEnd, slipEscEsc = 0xC0, 0xDB, 0xDC, 0xDD
+)
+
+// The layout of the flash that the Arduino core writes. The settings of the bridge lie between
+// the partition table and the boot selection, at 0x9000, and an installation leaves them alone.
+const (
+	flashSize      = 4 << 20
+	bootloaderAt   = 0x1000
+	partitionsAt   = 0x8000
+	partitionsEnd  = 0x9000
+	bootSelectAt   = 0xE000
+	applicationAt  = 0x10000
+	imageHeaderLen = 24
+)
+
+// The waits of the ROM loader. Tests shorten them.
+var (
+	romReplyWait = 3 * time.Second
+	romEraseWait = 30 * time.Second // FLASH_BEGIN erases the whole region before it answers
+	romLinePause = 50 * time.Millisecond
+	romBootWait  = 2 * time.Second
+)
+
+// ErrSilent means that the board on the port does not speak the bridge protocol.
+var ErrSilent = errSilent
+
+// ErrNoBootloader means that an image holds the application only.
+var ErrNoBootloader = errors.New("the image has no bootloader: the first installation needs the merged image of the bridge firmware")
+
+// Firmware is the bridge firmware of a file: the application image, or the merged image that
+// also holds the bootloader and the partition table.
+type Firmware struct {
+	Banner string
+	// App is the application, for the update over the link.
+	App []byte
+
+	boot  []romPart
+	image []byte
+}
+
+// Image is the merged image up to the end of the application.
+func (f *Firmware) Image() []byte { return f.image }
+
+type romPart struct {
+	at   uint32
+	data []byte
+}
+
+// CanInstall reports whether the file holds all that an empty board needs.
+func (f *Firmware) CanInstall() bool { return f.boot != nil }
+
+// ReadFirmware takes an application image or a merged image apart.
+func ReadFirmware(file []byte) (*Firmware, error) {
+	f := &Firmware{App: file}
+	if len(file) > applicationAt && file[0] != flashMagic && file[bootloaderAt] == flashMagic {
+		n, err := imageLen(file[applicationAt:])
+		if err != nil {
+			return nil, err
+		}
+		f.App = file[applicationAt : applicationAt+n]
+		f.image = file[:applicationAt+n]
+		f.boot = []romPart{
+			{bootloaderAt, file[bootloaderAt:partitionsAt]},
+			{partitionsAt, file[partitionsAt:partitionsEnd]},
+			{bootSelectAt, file[bootSelectAt:applicationAt]},
+		}
+	}
+	var err error
+	f.Banner, err = ImageBanner(f.App)
+	return f, err
+}
+
+// imageLen is the length of the application image at the start of b. The merged image fills
+// the rest of the flash.
+func imageLen(b []byte) (int, error) {
+	bad := errors.New("the bridge firmware image is damaged")
+	if len(b) < imageHeaderLen || b[0] != flashMagic {
+		return 0, bad
+	}
+	n := imageHeaderLen
+	for range b[1] {
+		if n+8 > len(b) {
+			return 0, bad
+		}
+		size := binary.LittleEndian.Uint32(b[n+4:])
+		if size > flashSize {
+			return 0, bad
+		}
+		n += 8 + int(size)
+	}
+	n = n/16*16 + 16 // the checksum is the last byte of a block of 16
+	if b[23] == 1 {
+		n += 32 // SHA-256
+	}
+	if n > len(b) {
+		return 0, bad
+	}
+	return n, nil
+}
+
+// SerialPort reports whether the name is a serial port and not a network link.
+func SerialPort(portName string) bool {
+	return portName != "" && !strings.HasPrefix(portName, tcpScheme)
+}
+
+// Install writes the whole firmware to the ESP32 on a serial port, whatever runs on it, and
+// starts it. It keeps the stored settings of the bridge. progress gets the percent written.
+func (f *Firmware) Install(portName string, progress func(percent int)) error {
+	if !SerialPort(portName) {
+		return errors.New("an installation needs the board on a serial port")
+	}
+	if !f.CanInstall() {
+		return ErrNoBootloader
+	}
+	p, err := serial.Open(portName, &serial.Mode{BaudRate: romStartBaud})
+	if err != nil {
+		return err
+	}
+	defer p.Close()
+	return f.install(p, progress)
+}
+
+func (f *Firmware) install(p serial.Port, progress func(percent int)) error {
+	l := &romLoader{port: p}
+	if err := l.enter(); err != nil {
+		return err
+	}
+	// The board starts what it holds, also after a failure.
+	defer func() {
+		_ = hardReset(p)
+		time.Sleep(romBootWait)
+	}()
+	word, err := l.readReg(romChipReg)
+	if err != nil {
+		return fmt.Errorf("read the chip type: %w", err)
+	}
+	if word != romChipWord {
+		return errors.New("the chip on this port is not an ESP32: the bridge firmware does not run on it")
+	}
+	if err := l.setup(); err != nil {
+		return err
+	}
+	// The application goes last, and the boot parts before it are small.
+	parts := append(append([]romPart{}, f.boot...), romPart{applicationAt, f.App})
+	total, done := 0, 0
+	for _, part := range parts {
+		total += len(part.data)
+	}
+	for _, part := range parts {
+		err := l.write(part, func(n int) {
+			if progress != nil {
+				progress((done + n) * 100 / total)
+			}
+		})
+		if err != nil {
+			return fmt.Errorf("write the flash at 0x%x: %w", part.at, err)
+		}
+		done += len(part.data)
+	}
+	return nil
+}
+
+// romLoader speaks the protocol of the ROM loader: SLIP frames with a command and its reply.
+type romLoader struct {
+	port serial.Port
+	in   []byte
+}
+
+// enter starts the ROM loader: the chip reads IO0 low when EN rises. The auto-reset circuit
+// drives EN from RTS and IO0 from DTR.
+func (l *romLoader) enter() error {
+	if err := l.port.SetReadTimeout(50 * time.Millisecond); err != nil {
+		return err
+	}
+	for try := range 4 {
+		l.port.SetDTR(false)
+		if err := l.port.SetRTS(true); err != nil {
+			return err
+		}
+		time.Sleep(2 * romLinePause)
+		l.port.SetDTR(true)
+		l.port.SetRTS(false)
+		// A large capacitor on EN needs the longer wait of every second try.
+		time.Sleep(romLinePause * time.Duration(1+10*(try%2)))
+		l.port.SetDTR(false)
+		l.port.ResetInputBuffer()
+		l.in = nil
+		for range 5 {
+			if l.sync() == nil {
+				return nil
+			}
+		}
+	}
+	return errors.New("no ESP32 answers on this port: check the port, or hold the BOOT button of the board during the start of the installation")
+}
+
+func (l *romLoader) sync() error {
+	_, _, err := l.command(romSync, append([]byte{7, 7, 0x12, 0x20}, bytes.Repeat([]byte{0x55}, 32)...), 0, romReplyWait/20)
+	if err != nil {
+		return err
+	}
+	// The loader answers a SYNC eight times.
+	for l.reply(romSync, romReplyWait/30) == nil {
+	}
+	return nil
+}
+
+func (l *romLoader) setup() error {
+	if _, _, err := l.command(romBaud, words(romFastBaud, 0), 0, romReplyWait); err != nil {
+		return fmt.Errorf("change the baud rate: %w", err)
+	}
+	if err := l.port.SetMode(&serial.Mode{BaudRate: romFastBaud}); err != nil {
+		return err
+	}
+	time.Sleep(romLinePause)
+	l.port.ResetInputBuffer()
+	l.in = nil
+	if _, _, err := l.command(romSPIAttach, words(0, 0), 0, romReplyWait); err != nil {
+		return fmt.Errorf("attach the flash: %w", err)
+	}
+	if _, _, err := l.command(romSPIParams, words(0, flashSize, 0x10000, 0x1000, 0x100, 0xFFFF), 0, romReplyWait); err != nil {
+		return fmt.Errorf("set the flash size: %w", err)
+	}
+	return nil
+}
+
+func (l *romLoader) readReg(addr uint32) (uint32, error) {
+	value, _, err := l.command(romReadReg, words(addr), 0, romReplyWait)
+	return value, err
+}
+
+// write erases and writes one part and compares its MD5 in the flash.
+func (l *romLoader) write(part romPart, progress func(done int)) error {
+	size := uint32(len(part.data))
+	blocks := (size + romBlock - 1) / romBlock
+	if _, _, err := l.command(romFlashBegin, words(size, blocks, romBlock, part.at), 0, romEraseWait); err != nil {
+		return fmt.Errorf("erase: %w", err)
+	}
+	for seq := range blocks {
+		block := bytes.Repeat([]byte{0xFF}, romBlock)
+		n := copy(block, part.data[seq*romBlock:])
+		sum := uint32(0xEF)
+		for _, b := range block {
+			sum ^= uint32(b)
+		}
+		if _, _, err := l.command(romFlashData, append(words(romBlock, seq, 0, 0), block...), sum, romReplyWait); err != nil {
+			return err
+		}
+		progress(int(seq*romBlock) + n)
+	}
+	_, got, err := l.command(romFlashMD5, words(part.at, size, 0, 0), 0, romEraseWait)
+	if err != nil {
+		return fmt.Errorf("read the checksum: %w", err)
+	}
+	want := md5.Sum(part.data)
+	if !strings.EqualFold(string(got), hex.EncodeToString(want[:])) {
+		return errors.New("the flash does not hold what was written")
+	}
+	return nil
+}
+
+func words(v ...uint32) []byte {
+	var b []byte
+	for _, w := range v {
+		b = binary.LittleEndian.AppendUint32(b, w)
+	}
+	return b
+}
+
+// command sends one request and returns the value and the data of its reply.
+func (l *romLoader) command(op byte, data []byte, sum uint32, wait time.Duration) (uint32, []byte, error) {
+	req := []byte{0, op}
+	req = binary.LittleEndian.AppendUint16(req, uint16(len(data)))
+	req = binary.LittleEndian.AppendUint32(req, sum)
+	req = append(req, data...)
+	out := []byte{slipEnd}
+	for _, b := range req {
+		switch b {
+		case slipEnd:
+			out = append(out, slipEsc, slipEscEnd)
+		case slipEsc:
+			out = append(out, slipEsc, slipEscEsc)
+		default:
+			out = append(out, b)
+		}
+	}
+	for out = append(out, slipEnd); len(out) > 0; {
+		n, err := l.port.Write(out)
+		if err != nil {
+			return 0, nil, err
+		}
+		out = out[n:]
+	}
+	return l.answer(op, wait)
+}
+
+func (l *romLoader) reply(op byte, wait time.Duration) error {
+	_, _, err := l.answer(op, wait)
+	return err
+}
+
+// answer reads frames until the reply to op. The last 4 bytes of a reply are the status.
+func (l *romLoader) answer(op byte, wait time.Duration) (uint32, []byte, error) {
+	for deadline := time.Now().Add(wait); ; {
+		f, err := l.frame(deadline)
+		if err != nil {
+			return 0, nil, err
+		}
+		if len(f) < 12 || f[0] != 1 || f[1] != op {
+			continue // the boot log, or a reply that came late
+		}
+		status := f[len(f)-4:]
+		if status[0] != 0 {
+			return 0, nil, fmt.Errorf("the loader refused command 0x%02x: error 0x%02x", op, status[1])
+		}
+		return binary.LittleEndian.Uint32(f[4:]), f[8 : len(f)-4], nil
+	}
+}
+
+// frame reads the bytes between two SLIP ends.
+func (l *romLoader) frame(deadline time.Time) ([]byte, error) {
+	buf := make([]byte, 512)
+	for {
+		if start := bytes.IndexByte(l.in, slipEnd); start >= 0 {
+			if n := bytes.IndexByte(l.in[start+1:], slipEnd); n >= 0 {
+				raw := l.in[start+1 : start+1+n]
+				if n == 0 { // the end of one frame and the start of the next
+					l.in = l.in[start+1:]
+					continue
+				}
+				l.in = l.in[start+n+2:]
+				raw = bytes.ReplaceAll(raw, []byte{slipEsc, slipEscEnd}, []byte{slipEnd})
+				return bytes.ReplaceAll(raw, []byte{slipEsc, slipEscEsc}, []byte{slipEsc}), nil
+			}
+		}
+		if !time.Now().Before(deadline) {
+			return nil, errors.New("the loader does not answer")
+		}
+		n, err := l.port.Read(buf)
+		if err != nil {
+			return nil, err
+		}
+		l.in = append(l.in, buf[:n]...)
+	}
+}

@@ -3,6 +3,8 @@
 	"POST /api/state/import",
 	"POST /api/radio/calibrate",
 	"POST /api/bridge/firmware",
+	"GET /api/bridge/firmware/image",
+	"POST /api/bridge/link",
 	"PUT /api/install/devices/{ref}/interface_module",
 	"POST /api/install/import/login",
 	"GET /api/install/import/login",

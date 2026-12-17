@@ -93,7 +93,23 @@ func openTCP(name string) (*netPort, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", BridgeKeyEnv, err)
 	}
-	addr := strings.TrimPrefix(name, tcpScheme)
+	return dialTCP(strings.TrimPrefix(name, tcpScheme), key)
+}
+
+// CheckWiFi opens the Wi-Fi link of a bridge with this key once and asks for its banner.
+func CheckWiFi(addr string, key []byte) error {
+	p, err := dialTCP(addr, key)
+	if err != nil {
+		return err
+	}
+	b, err := attachWiFi(p)
+	if err != nil {
+		return err
+	}
+	return b.Close()
+}
+
+func dialTCP(addr string, key []byte) (*netPort, error) {
 	if _, _, err := net.SplitHostPort(addr); err != nil {
 		addr = net.JoinHostPort(addr, tcpPort)
 	}
@@ -111,6 +127,10 @@ func openWiFi(name string) (*Bridge, error) {
 	if err != nil {
 		return nil, err
 	}
+	return attachWiFi(p)
+}
+
+func attachWiFi(p *netPort) (*Bridge, error) {
 	b, err := attach(p, 0)
 	var fw *FirmwareError
 	switch {
