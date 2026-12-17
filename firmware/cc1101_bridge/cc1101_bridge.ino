@@ -247,6 +247,23 @@ static const uint8_t CSL_ANCHORS = 16;
 static const uint64_t CSL_GUARD_PPM = 30;
 static const uint32_t CSL_GUARD_MAX_US = CSL_PERIOD_US / 2;
 
+// A device that lost its coordinator sends a Router Solicitation every 3.000 s. That period is
+// a multiple of the CSL period, so another device that samples at its phase loses a third of
+// its Data frames for hours. The bridge learns the period of each sender and takes another sample.
+static const uint8_t BEACONS = 16;
+static const uint8_t BEACON_TRUST = 2;           // periods in a row before a beacon counts
+static const uint8_t BEACON_HITS_MAX = 8;
+static const uint32_t BEACON_MIN_US = 900000;
+static const uint32_t BEACON_MAX_US = 20000000;
+static const uint32_t BEACON_TOL_US = 12000;     // the sender listens first, 0 to 4 ms, and the clocks drift
+static const uint8_t BEACON_MAX_MISSED = 20;     // periods with no frame before it is forgotten
+// The sample that a job takes instead is at most this many periods later.
+static const uint8_t BEACON_MAX_SKIP = 2;
+// From the sample, the device listens through the rest of the train and the gap, and then come
+// a Data frame and its Enhanced ACK.
+static const uint32_t BEACON_BEFORE_US = 10000;
+static const uint32_t BEACON_AFTER_US = 12000 + 23000 + 14000;
+
 static const uint8_t CSL_NEIGHBORS = 16;
 static const uint8_t CSL_NEIGHBOR_DEPTH = 32;  // one fragmented datagram batch
 static const uint8_t CSL_JOB_POOL = 128;
@@ -1158,6 +1175,8 @@ static void rxReset() {
   rx.freqest = 0;
 }
 
+static void beaconNote(const uint8_t *raw, size_t rawLen, uint64_t endUs);
+
 static bool rxAssembling() {
   return rx.pktLen >= 0;
 }
@@ -1227,6 +1246,7 @@ static void rxTake(uint8_t *dst, size_t *len, uint64_t *stampUs, uint8_t *freqes
   memcpy(dst, rx.buf, rx.got);
   if (stampUs != nullptr) *stampUs = stampFromLo(gdo0StampLo.load(std::memory_order_relaxed));
   if (freqest != nullptr) *freqest = rx.freqest;
+  beaconNote(rx.buf, rx.got, stampFromLo(gdo0StampLo.load(std::memory_order_relaxed)));
   rxReset();
 }
 
@@ -1445,6 +1465,77 @@ static void sendStreamFrame(const uint8_t *p, uint8_t n, uint8_t freqest) {
 
 // ------------------------------------------------------------------- CSL anchors
 
+struct Beacon {
+  uint8_t src[8];
+  uint64_t endUs;     // end of the last frame
+  uint32_t periodUs;  // 0 before a second frame
+  uint32_t airUs;
+  uint8_t hits;       // frames that came a whole number of periods after the last, less the others
+  bool valid;
+};
+static Beacon beacons[BEACONS];
+
+// The distance of v to the nearest multiple of period, which is not 0 itself.
+static uint32_t offMultiple(uint64_t v, uint32_t period) {
+  uint64_t k = (v + period / 2) / period;
+  if (k == 0) return UINT32_MAX;
+  uint64_t at = k * period;
+  return (uint32_t)(v > at ? v - at : at - v);
+}
+
+// Learn the period of a broadcast Data frame (dst ffff, extended src) of another node.
+static void beaconNote(const uint8_t *raw, size_t rawLen, uint64_t endUs) {
+  if (!rxCrcOk(raw, rawLen) || rawLen < 18) return;
+  const uint8_t *mac = raw + 1;
+  if ((mac[0] & 0x07) != 0x01 || mac[1] != 0xE8 || mac[3] != 0xFF || mac[4] != 0xFF) return;
+  Beacon *b = &beacons[0];
+  for (uint8_t i = 0; i < BEACONS; i++) {
+    if (beacons[i].valid && memcmp(beacons[i].src, mac + 5, 8) == 0) {
+      b = &beacons[i];
+      break;
+    }
+    if (!beacons[i].valid || (b->valid && beacons[i].endUs < b->endUs)) b = &beacons[i];
+  }
+  uint32_t airUs = airFrameUs(raw[0]);
+  if (!b->valid || memcmp(b->src, mac + 5, 8) != 0) {
+    memset(b, 0, sizeof(*b));
+    memcpy(b->src, mac + 5, 8);
+    b->valid = true;
+  } else {
+    uint64_t gap = endUs > b->endUs ? endUs - b->endUs : 0;
+    if (gap < BEACON_MIN_US) return;  // a repeat of the same broadcast
+    if (b->periodUs > gap + BEACON_MIN_US / 2 && offMultiple(b->periodUs, (uint32_t)gap) <= BEACON_TOL_US) {
+      // The period was learned over a missed frame.
+      b->periodUs = (uint32_t)gap;
+      b->hits = 1;
+    } else if (b->periodUs != 0 && offMultiple(gap, b->periodUs) <= BEACON_TOL_US) {
+      if (b->hits < BEACON_HITS_MAX) b->hits++;
+    } else if (b->hits > 0) {
+      b->hits--;  // another broadcast of the same sender, such as a Router Advertisement
+      return;
+    } else {
+      b->periodUs = gap <= BEACON_MAX_US ? (uint32_t)gap : 0;
+      b->hits = 0;
+    }
+  }
+  b->endUs = endUs;
+  b->airUs = airUs;
+}
+
+// True when a learned beacon is expected on air between fromUs and toUs.
+static bool beaconDue(uint64_t fromUs, uint64_t toUs) {
+  for (uint8_t i = 0; i < BEACONS; i++) {
+    const Beacon *b = &beacons[i];
+    if (!b->valid || b->periodUs == 0 || b->hits < BEACON_TRUST) continue;
+    if (toUs <= b->endUs || fromUs - b->endUs > (uint64_t)b->periodUs * BEACON_MAX_MISSED) continue;
+    // The first beacon that ends after fromUs.
+    uint64_t k = fromUs > b->endUs + BEACON_TOL_US ? (fromUs - BEACON_TOL_US - b->endUs) / b->periodUs : 0;
+    uint64_t end = b->endUs + (k + 1) * b->periodUs;
+    if (end - b->airUs - BEACON_TOL_US < toUs) return true;
+  }
+  return false;
+}
+
 // An anchor has no age limit: only CSL_ANCHOR_MISS_LIMIT misses in a row drop
 // it, as in the commercial bridge. The guard grows with its age instead.
 static int8_t anchorIndex(const uint8_t *shortAddr) {
@@ -1526,16 +1617,23 @@ static uint32_t anchorGuardUs(const CslAnchor *a, uint64_t sampleUs) {
 
 // The first sample that leaves the whole guard before it. A sample closer than
 // the guard would get a train that starts late, and a peer whose clock drifted
-// early would sample before it: the job waits one more period instead.
+// early would sample before it: the job waits one more period instead. It also waits when a
+// periodic broadcast of another device is due while the device listens.
 static uint64_t anchorNextSample(int8_t idx, uint64_t now, uint32_t *guardUs) {
   const CslAnchor *a = &cslAnchors[idx];
   uint64_t sample = a->sampleUs;
   uint64_t earliest = now + CSL_SAMPLE_GUARD_US;
   if (sample < earliest) sample += ((earliest - sample + CSL_PERIOD_US - 1) / CSL_PERIOD_US) * CSL_PERIOD_US;
   // The guard is below half a period, so this takes at most one more period.
+  uint8_t skips = 0;
   for (;;) {
     uint32_t guard = anchorGuardUs(a, sample);
     if (sample >= now + guard) {
+      if (skips < BEACON_MAX_SKIP && beaconDue(sample - BEACON_BEFORE_US, sample + guard + BEACON_AFTER_US)) {
+        skips++;
+        sample += CSL_PERIOD_US;
+        continue;
+      }
       *guardUs = guard;
       return sample;
     }
