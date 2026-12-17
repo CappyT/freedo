@@ -769,8 +769,10 @@ type EmuState struct {
 	fwReads   map[string]bool
 	fwReadAt  time.Time
 	// extuiReads marks the devices that the z/extui read of this run already
-	// asked, extuiReadAt spaces two reads. See extui_read.go.
+	// asked, extuiAsks those of them that have no answer yet, extuiReadAt spaces
+	// two reads. See extui_read.go.
 	extuiReads  map[string]bool
+	extuiAsks   map[string]extuiAsk
 	extuiReadAt time.Time
 	// serialSeen holds the serial noted for each device in this run, and
 	// serialLearned the ones the owner has not taken yet. See serial_learn.go.
@@ -907,6 +909,7 @@ func NewEmu(cfg EmuConfig, log *UnhandledLogger) *EmuState {
 		fwGet:          map[string]FwStateReport{},
 		fwReads:        map[string]bool{},
 		extuiReads:     map[string]bool{},
+		extuiAsks:      map[string]extuiAsk{},
 		serialSeen:     map[string]string{},
 		serialLearned:  map[string]string{},
 		schedC:         map[int]float64{},
@@ -1483,6 +1486,7 @@ func (e *EmuState) queueAuthReply(m *CoAPMessage, dst []byte, class FrameClass, 
 	// A device asks for a session when it joins again, as after a restart, and
 	// it holds its z/extui endpoints in RAM. So its next read is due again.
 	delete(e.extuiReads, key)
+	delete(e.extuiAsks, key)
 	sid := sessionID(dst)
 	body, err := BuildAuthTokenBody(sid)
 	if err != nil {
