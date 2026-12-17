@@ -12,10 +12,10 @@
 	import Icon from '#lib/Icon.svelte';
 	import { install } from '#lib/install.svelte.ts';
 	import { setupState } from '#lib/install.ts';
-	import { api } from '#lib/session.ts';
+	import { api, updateBridgeFirmware } from '#lib/session.ts';
 	import { LOCALES, prefs, type LocalePref, type Theme } from '#lib/prefs.svelte.ts';
 	import { toasts } from '#lib/toast.svelte.ts';
-	import type { HistoryInfo } from '#lib/types.ts';
+	import type { BridgeFirmware, HistoryInfo } from '#lib/types.ts';
 
 	const health = $derived(data.health);
 	const link = $derived(serialLink(health));
@@ -92,6 +92,47 @@
 		}
 		box.checked = true;
 		historyOff?.show();
+	}
+
+	let bridge = $state<BridgeFirmware | null>(null);
+	let bridgeError = $state<string | null>(null);
+	let bridgeBusy = $state(false);
+	let bridgeDialog: ConfirmDialog | undefined = $state();
+	const bridgeRunning = $derived(bridgeBusy || bridge?.state === 'running');
+
+	async function loadBridge() {
+		try {
+			bridge = await api.bridgeFirmware();
+			// The last step is the restart that starts the radio: the installed build is back then.
+			if (bridge.state !== 'running' && bridge.installed !== null) bridgeBusy = false;
+		} catch {
+			// The daemon restarts twice during an update: keep the last view.
+		}
+	}
+
+	$effect(() => {
+		void loadBridge();
+		if (!bridgeRunning) return;
+		const timer = setInterval(() => void loadBridge(), 2000);
+		return () => clearInterval(timer);
+	});
+
+	async function startBridgeUpdate() {
+		bridgeError = null;
+		try {
+			bridge = await updateBridgeFirmware();
+			bridgeBusy = true;
+		} catch (error) {
+			const why = refusal(error);
+			bridgeError =
+				why === 'admin'
+					? t('settings.bridgeFw.adminOnly')
+					: why === 'token'
+						? t('settings.bridgeFw.needsToken')
+						: error instanceof Error
+							? error.message
+							: String(error);
+		}
 	}
 
 	const backupOptions = { token: () => auth.token };
@@ -343,6 +384,50 @@
 			{/if}
 		</section>
 
+		{#if bridge?.available}
+			<section class="section" aria-labelledby="bridge-title" data-testid="bridge-firmware">
+				<div class="section-head"><h2 id="bridge-title">{t('settings.bridgeFw')}</h2></div>
+				{#if bridgeError}
+					<p class="notice tone-fault" role="alert"><Icon name="fault" /><span>{bridgeError}</span></p>
+				{/if}
+				{#if bridgeRunning}
+					<p class="notice tone-warning" role="status">
+						<Icon name="refresh" /><span>{t('settings.bridgeFw.running', { percent: bridge.percent ?? 0 })}</span>
+					</p>
+				{:else if bridge.state === 'failed'}
+					<p class="notice tone-fault" role="alert">
+						<Icon name="fault" /><span>{t('settings.bridgeFw.failed', { error: bridge.error ?? '' })}</span>
+					</p>
+				{:else if bridge.state === 'done' && !bridge.update}
+					<p class="notice tone-idle" role="status"><Icon name="check" /><span>{t('settings.bridgeFw.done')}</span></p>
+				{/if}
+				<ul class="list">
+					<li class="list-row">
+						<span class="disc"><Icon name="radio" size={18} /></span>
+						<span class="list-main"><span class="list-label">{t('settings.bridgeFw.installed')}</span></span>
+						<span class="list-value value num">{bridge.installed ?? '-'}</span>
+					</li>
+					{#if bridge.update && !bridgeRunning}
+						<li>
+							<button class="list-row" type="button" data-testid="bridge-update" onclick={() => bridgeDialog?.show()}>
+								<span class="disc"><Icon name="download" size={18} /></span>
+								<span class="list-main">
+									<span class="list-label">{t('settings.bridgeFw.update')}</span>
+									<span class="list-sub">{t('settings.bridgeFw.available', { version: bridge.available })}</span>
+								</span>
+								{@render chevron()}
+							</button>
+						</li>
+					{:else if !bridgeRunning && bridge.installed === bridge.available}
+						<li class="list-row">
+							<span class="disc"><Icon name="check" size={18} /></span>
+							<span class="list-main"><span class="list-label">{t('settings.bridgeFw.current')}</span></span>
+						</li>
+					{/if}
+				</ul>
+			</section>
+		{/if}
+
 		<section class="section" aria-labelledby="history-title" data-testid="history">
 			<div class="section-head"><h2 id="history-title">{t('history.title')}</h2></div>
 			{#if !history}
@@ -500,6 +585,14 @@
 		<footer class="version"><img src={icon} alt="" width="28" height="28" />freedo <span class="num">{health.version}</span></footer>
 	{/if}
 </section>
+
+<ConfirmDialog
+	bind:this={bridgeDialog}
+	title={t('settings.bridgeFw.confirm.title')}
+	body={t('settings.bridgeFw.confirm.body', { version: bridge?.available ?? '' })}
+	confirm={t('settings.bridgeFw.update')}
+	onconfirm={() => void startBridgeUpdate()}
+/>
 
 <ConfirmDialog
 	bind:this={historyOff}
