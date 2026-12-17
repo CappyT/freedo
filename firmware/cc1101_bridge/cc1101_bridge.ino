@@ -2654,8 +2654,13 @@ static void execCommand(CmdMsg *msg) {
         }
       }
       uint32_t ip = (uint32_t)WiFi.localIP();
-      uint8_t out[6] = {(uint8_t)tcplink::cfg.valid, (uint8_t)WiFi.isConnected(), (uint8_t)ip,
-                        (uint8_t)(ip >> 8), (uint8_t)(ip >> 16), (uint8_t)(ip >> 24)};
+      uint32_t up = nowMs32() / 1000, heap = esp_get_minimum_free_heap_size();
+      uint8_t out[17] = {(uint8_t)tcplink::cfg.valid, (uint8_t)WiFi.isConnected(), (uint8_t)ip,
+                         (uint8_t)(ip >> 8), (uint8_t)(ip >> 16), (uint8_t)(ip >> 24),
+                         (uint8_t)WiFi.RSSI(), (uint8_t)esp_reset_reason(),
+                         (uint8_t)tcplink::rejoins,
+                         (uint8_t)(up >> 24), (uint8_t)(up >> 16), (uint8_t)(up >> 8), (uint8_t)up,
+                         (uint8_t)(heap >> 24), (uint8_t)(heap >> 16), (uint8_t)(heap >> 8), (uint8_t)heap};
       sendResp(ST_OK, out, sizeof(out));
       break;
     }

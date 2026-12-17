@@ -438,6 +438,8 @@ func cmdWiFi(args []string) {
 	default:
 		fmt.Println("wifi: stored, not connected")
 	}
+	fmt.Printf("signal %d dBm, rejoined %d times, up %s, reset reason %d, lowest free memory %d bytes\n",
+		st.RSSI, st.Rejoins, st.Uptime, st.Reset, st.MinHeap)
 }
 
 func cmdConfig(args []string) {

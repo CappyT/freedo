@@ -1955,7 +1955,7 @@ func openRadio(store *stateStore, port string, coordinator []byte, phase uint16,
 
 // retryFault is the health text of a bridge that the daemon tries to start again.
 func retryFault(err error) string {
-	return fmt.Sprintf("%v: the daemon tries again every %s", err, radioRetryEvery)
+	return fmt.Sprintf("%v: the daemon tries again every %s", err, retryWait(err))
 }
 
 // openConfiguredBridge opens the bridge, loads its register set and writes the
