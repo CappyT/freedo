@@ -68,8 +68,8 @@ static const int FSCTRL0_NOMINAL = 0x34;
 static const uint8_t RX_LEVEL = 3;
 // An SPI access during a frame can cost a weak one a bit (docs/PROTOCOL.md, "Weak frames and the
 // RX FIFO read"). So a frame gets one at its start, for the length and for the RSSI that the chip
-// does not keep, and then one each time that this many bytes arrived, by the clock.
-static const uint8_t RX_CHUNK = 20;
+// does not keep, and then one for all bytes that arrived by the clock, once there are this many.
+static const uint8_t RX_CHUNK = 8;
 static const uint8_t RX_HEAD = 3;  // with the length byte, so that the sketch sees a frame begin
 static const uint8_t TX_LEVEL = 31;  // FifoLevel low leaves room for 32 bytes
 static const uint8_t CHIP_FIFO = 64;
@@ -104,6 +104,8 @@ static uint16_t rxFirst, rxCount;
 static bool rxOverflow;
 static uint32_t byteUs = 160;  // time on air of a byte
 static uint32_t rxDueUs;       // the next RX_CHUNK bytes are in the chip FIFO
+static uint32_t rxBaseUs;      // the head was read, the bytes after it arrive one per byteUs
+static uint16_t rxTaken;       // bytes read after the head
 static int16_t rxLeft;  // payload bytes of the current frame still in the chip, -1 before its length
 static int16_t popLeft;  // bytes of the frame that rxPop is in, 0 between frames
 static uint32_t goodStampLo;  // gdo0StampLo of the last frame with a good CRC
@@ -313,18 +315,25 @@ static void rxPump() {
     fifoRead(head + 1, RX_HEAD - 1);
     for (uint8_t b : head) rxPush(b);
     rxLeft = head[0] - (RX_HEAD - 1);
-    rxDueUs = micros() + (RX_CHUNK + 2) * byteUs;
+    rxBaseUs = micros();
+    rxTaken = 0;
+    rxDueUs = rxBaseUs + (RX_CHUNK + 2) * byteUs;
     if (!ready) return;
   }
   uint8_t chunk[CHIP_FIFO];
   if (!ready) {
-    // A late look finds more than one chunk. Take them all, or the chip FIFO runs over.
-    while (rxLeft > RX_CHUNK && (int32_t)(micros() - rxDueUs) >= 0) {
-      fifoRead(chunk, RX_CHUNK);
-      for (uint8_t i = 0; i < RX_CHUNK; i++) rxPush(chunk[i]);
-      rxLeft -= RX_CHUNK;
-      rxDueUs += RX_CHUNK * byteUs;
-    }
+    // Take all bytes that the clock says are there, but two, in one read. A look that came
+    // early and took nothing must not leave the chip so full that the next look comes too late:
+    // the 64-byte FIFO runs over in 10 ms at 50 kBaud.
+    int32_t n = (int32_t)((micros() - rxBaseUs) / byteUs) - 2 - rxTaken;
+    if (n > rxLeft - 1) n = rxLeft - 1;  // PayloadReady takes the tail
+    if (n > CHIP_FIFO) n = CHIP_FIFO;
+    if (n < RX_CHUNK) return;
+    fifoRead(chunk, (uint8_t)n);
+    for (int32_t i = 0; i < n; i++) rxPush(chunk[i]);
+    rxLeft -= n;
+    rxTaken += n;
+    rxDueUs = rxBaseUs + (rxTaken + RX_CHUNK + 2) * byteUs;
     return;
   }
   // The frame is over. Take what the next one overwrites before the FIFO runs empty.

@@ -341,6 +341,9 @@ static const size_t OUT_BUF_MAX = 4 + MAX_PAYLOAD;
 
 static const uint32_t RADIO_IDLE_TICK_MS = 8;
 static const uint32_t RX_ASSEMBLE_TICK_MS = 5;  // FIFO fills in ~10 ms at 50 kBaud
+// An SX1276 looks at its FIFO by the clock and leaves a look that comes early empty-handed, so
+// it needs the next look sooner (sx1276::rxPump).
+static const uint32_t RX_ASSEMBLE_TICK_SX_MS = 2;
 // Before the first byte of a frame the assembler is idle, so a lost GDO2 edge
 // leaves this tick as the only pump. The 64-byte FIFO overflows ~11 ms after the
 // frame starts, so the tick has to stay well below that.
@@ -738,6 +741,10 @@ static void IRAM_ATTR gdo2Isr() {
 }
 
 #include "sx1276.h"
+
+static uint32_t rxAssembleTickMs() {
+  return sx1276::active ? RX_ASSEMBLE_TICK_SX_MS : RX_ASSEMBLE_TICK_MS;
+}
 
 // --------------------------------------------------------------- SPI primitives
 
@@ -1230,7 +1237,7 @@ static bool rxDuePump(uint64_t now) {
     gdoSeenSeq = seq;
     return true;
   }
-  uint32_t tickMs = rxAssembling() ? RX_ASSEMBLE_TICK_MS : RX_HOUSEKEEP_TICK_MS;
+  uint32_t tickMs = rxAssembling() ? rxAssembleTickMs() : RX_HOUSEKEEP_TICK_MS;
   return now - lastPumpUs >= (uint64_t)tickMs * 1000ULL;
 }
 
@@ -1249,7 +1256,7 @@ static bool rxWaitFrame(uint32_t tmoMs, uint8_t *dst, size_t *len, uint64_t *sta
     now = nowUs();
     if (now >= deadline) return false;
     uint64_t left = (deadline - now) / 1000ULL;
-    uint32_t tickMs = rxAssembling() ? RX_ASSEMBLE_TICK_MS : RX_HOUSEKEEP_TICK_MS;
+    uint32_t tickMs = rxAssembling() ? rxAssembleTickMs() : RX_HOUSEKEEP_TICK_MS;
     radioWait(left < tickMs ? (uint32_t)left : tickMs);
     esp_task_wdt_reset();
   }
@@ -2194,7 +2201,7 @@ static void streamWindow(uint32_t durMs, uint8_t matchOff, const uint8_t *match,
       continue;
     }
     uint64_t left = (end - now) / 1000ULL;
-    uint32_t tickMs = rxAssembling() ? RX_ASSEMBLE_TICK_MS : RX_HOUSEKEEP_TICK_MS;
+    uint32_t tickMs = rxAssembling() ? rxAssembleTickMs() : RX_HOUSEKEEP_TICK_MS;
     if (left < tickMs) tickMs = (uint32_t)left;
     radioWait(tickMs);
   }
@@ -2740,7 +2747,7 @@ static uint32_t radioWaitMs() {
     } else {
       cap = 0;
     }
-    if (rxAssembling() && cap > RX_ASSEMBLE_TICK_MS) cap = RX_ASSEMBLE_TICK_MS;
+    if (rxAssembling() && cap > rxAssembleTickMs()) cap = rxAssembleTickMs();
     return cap;
   }
   if (cslCanSchedule()) {
@@ -2748,7 +2755,7 @@ static uint32_t radioWaitMs() {
       if (cslNeighbors[i].used && cslNeighbors[i].count != 0) return 0;
     }
   }
-  return rxAssembling() ? RX_ASSEMBLE_TICK_MS : RADIO_IDLE_TICK_MS;
+  return rxAssembling() ? rxAssembleTickMs() : RADIO_IDLE_TICK_MS;
 }
 
 static void radioTask(void *) {
