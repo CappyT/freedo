@@ -235,6 +235,8 @@ See [Statistics](#statistics).
 | `PUT /api/install/network_key` | Write the network key (only while no device is declared). |
 | `PUT /api/install/timezone` | Write the time zone alone: `{"timezone": "Europe/Rome"}`, `null` to follow the host. |
 | `PUT /api/install/boiler` | Write the boiler and flow limit options alone: see [Installation writes](#installation-writes). |
+| `POST /api/install/import/preview` | Show what a [cloud import](#cloud-import) would write. |
+| `POST /api/install/import` | Write rooms, schedules and room settings of a tado cloud home. |
 | `GET`, `POST /api/install/devices` | List or declare devices. |
 | `GET`, `PATCH`, `DELETE /api/install/devices/{ref}` | Read, change or delete a device. |
 | `PUT /api/install/devices/{ref}/label` | Rename a device: write the label alone. |
@@ -369,6 +371,38 @@ valve rereads the document after its hourly check, applies the gains and resets 
 integrator. A change of `away_temperature_c` during away rewrites that zone at once when it
 has no away program. A
 change at home writes nothing and applies from the next away.
+
+### Cloud import
+
+`POST /api/install/import` writes the rooms of a tado cloud home. The client reads the cloud and sends a
+snapshot. The daemon never connects to the cloud and gets no login. The Home Assistant integration is
+such a client. `POST /api/install/import/preview` takes the same body and writes nothing.
+
+```json
+{"timezone": "Europe/Rome", "zones": [{
+  "id": 3, "name": "Lounge", "type": "HEATING",
+  "open_window": {"enabled": true, "duration_sec": 900},
+  "early_start": true,
+  "device_overlay_end": {"type": "TIMER", "duration_sec": 3600},
+  "away_temperature_c": 15.0,
+  "blocks": [
+    {"day_type": "MONDAY_TO_SUNDAY", "start": "00:00", "temperature_c": 18.0},
+    {"day_type": "MONDAY_TO_SUNDAY", "start": "22:00", "temperature_c": null}
+  ]}]}
+```
+
+- `type` is `HEATING` or `HOT_WATER`. `day_type` takes the names of the cloud: `MONDAY_TO_SUNDAY`,
+  `MONDAY_TO_FRIDAY` or one day. A `temperature_c` of `null` is an off block.
+- `device_overlay_end.type` is `MANUAL`, `TIMER` or `TADO_MODE`, which becomes `until_next`.
+- A room with the name and kind of a declared zone updates that zone, and the name ignores case. The hot
+  water always updates the hot water zone. Any other room becomes a new zone with the next free number.
+- A setting that the snapshot leaves out keeps its value. A room without `blocks` keeps its program and
+  lists `schedule` in `skipped`. The blocks become the home program of the active preset.
+- The limits of the [zone options](#zone-options) and of the [weekly schedule](#weekly-schedule) apply.
+  One bad value refuses the whole snapshot with `400` before the first write.
+- The answer lists for each room `number`, `create`, `settings`, `programs` and `skipped`.
+
+A new zone has no member. It keeps its program, and a device that joins the zone receives it.
 
 ## Zones
 

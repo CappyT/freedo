@@ -42,7 +42,8 @@
         "menu_options": {
           "rooms": "Stanze",
           "outdoor": "Temperatura esterna",
-          "changes": "Modifiche da Home Assistant"
+          "changes": "Modifiche da Home Assistant",
+          "cloud": "Importa da tado"
         }
       },
       "rooms": {
@@ -86,15 +87,44 @@
           "setpoint_end_rule": "Fino a quando la termino io tiene la modifica finché la stanza non torna al suo programma.",
           "setpoint_end_sec": "Usata solo da Per un tempo stabilito: da 1 minuto a 7 giorni."
         }
+      },
+      "cloud": {
+        "title": "Importa da tado",
+        "description": "Apri il link, accedi al tuo account tado e conferma il codice **{code}**. Poi invia questo modulo.\n\n[{url}]({url})\n\nfreedo legge una volta le stanze, i programmi e le impostazioni delle stanze. Non cambia nulla nel tuo account tado e non conserva alcun accesso. La lettura usa circa cinque richieste per stanza del limite giornaliero del tuo account.\n\nI dispositivi non vengono importati. Li associ ancora uno per uno a freedo."
+      },
+      "cloud_home": {
+        "title": "Casa",
+        "data": {
+          "home": "Casa da importare"
+        }
+      },
+      "cloud_rooms": {
+        "title": "Stanze da importare",
+        "description": "Una stanza con un nome nella seconda colonna esiste in freedo. Se la selezioni, il suo programma e le sue impostazioni vengono sostituiti. Le altre stanze sono nuove.\n\n| tado | freedo | Programma |\n|---|---|---|\n{rooms}",
+        "data": {
+          "room": "Stanze"
+        },
+        "data_description": {
+          "room": "Una nuova stanza scalda solo dopo che hai associato i suoi dispositivi a freedo. Un dispositivo che entra nella stanza ne prende il programma."
+        }
       }
     },
     "error": {
       "write_failed": "freedo ha rifiutato la modifica. Il log di Home Assistant mostra il motivo.",
-      "timer_length": "Imposta una durata del timer da 1 minuto a 7 giorni."
+      "timer_length": "Imposta una durata del timer da 1 minuto a 7 giorni.",
+      "cloud_pending": "tado non mostra ancora l'accesso come confermato. Confermalo sulla pagina di tado, attendi qualche secondo e invia di nuovo.",
+      "cloud_expired": "L'accesso è scaduto o è stato rifiutato. Usa il nuovo link.",
+      "cloud_failed": "Il cloud tado non ha risposto come previsto. Il log di Home Assistant mostra il motivo. Invia di nuovo.",
+      "cloud_choose": "Seleziona almeno una stanza."
     },
     "abort": {
       "not_loaded": "L'integrazione non è caricata. Caricala, poi apri di nuovo le opzioni.",
-      "no_heating_zone": "L'installazione non dichiara nessuna stanza."
+      "no_heating_zone": "L'installazione non dichiara nessuna stanza.",
+      "cloud_done": "Importato: {rooms}. Associa i dispositivi di queste stanze perché freedo le scaldi.",
+      "cloud_refused": "freedo ha rifiutato l'importazione: {error}",
+      "cloud_no_room": "L'account tado non ha stanze da importare.",
+      "cloud_rate_limit": "Il tuo account tado non ha più richieste per oggi. Riprova domani.",
+      "cloud_unreachable": "Il cloud tado non è raggiungibile."
     }
   },
   "device": {
@@ -142,8 +172,12 @@
       "valve_warning": {
         "name": "Avviso valvola"
       },
-      "boiler_fault": { "name": "Errore caldaia" },
-      "boiler_data_stale": { "name": "Dati caldaia fermi" }
+      "boiler_fault": {
+        "name": "Errore caldaia"
+      },
+      "boiler_data_stale": {
+        "name": "Dati caldaia fermi"
+      }
     },
     "sensor": {
       "flow_temperature": {
@@ -499,7 +533,9 @@
     }
   },
   "exceptions": {
-    "pair_needs_one_device": { "message": "La finestra di abbinamento contiene {count} dispositivi in attesa. Il campo dispositivo serve, a meno che un solo dispositivo sia in attesa." },
+    "pair_needs_one_device": {
+      "message": "La finestra di abbinamento contiene {count} dispositivi in attesa. Il campo dispositivo serve, a meno che un solo dispositivo sia in attesa."
+    },
     "overlay_temperature_required": {
       "message": "Imposta una temperatura con la modalità Riscaldamento."
     },

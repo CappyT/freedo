@@ -129,13 +129,15 @@ No record covers a long run or a long outage of the coordinator.
   joins the network of freedo. The pairing ran on air for one valve. Only automated tests cover a
   network that starts with no paired device. You lose the tado app and the cloud functions for those
   devices. The
-  rooms and schedules that you set in the tado app do not move to freedo. You describe the rooms again
-  in the dashboard or through the API, and the schedules in the dashboard, Home Assistant or the API. To go back,
+  integration can import the rooms, schedules and room settings of the tado app. Without the import, you
+  describe the rooms in the dashboard or through the API, and the schedules in the dashboard, Home Assistant or the API. To go back,
   pair the devices to the tado bridge again. That procedure belongs to the tado bridge and is not
   documented or tested here. freedo has no leave command and no remote detach. A device leaves its
   network only when you hold its button.
-- A setup import from the tado cloud is planned: rooms, schedules and settings. The devices still pair from
-  scratch. It is not available.
+- The setup import reads the tado cloud once: rooms, active schedules, window detection, early start, the
+  end rule of a change on a device and the away temperature. It runs in the options of the Home Assistant
+  integration and stores no login. The devices still pair from scratch, and settings of a device are not
+  imported. See [Import from tado](custom_components/freedo/README.md#import-from-tado).
 - Supported hardware: the valves, wall thermostats and wireless temperature sensors (`SU`) of the V3+ line. Other device types
   (wireless receiver, extension kit) are not supported yet, because no complete capture of
   them exists. See [Supported devices](#supported-devices) for the other tado lines.
