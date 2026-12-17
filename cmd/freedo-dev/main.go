@@ -397,8 +397,11 @@ func cmdConfig(args []string) {
 	part, ver, err := br.PartVersion()
 	check(err)
 	status := "check wiring"
-	if ver == 0x04 || ver == 0x14 {
+	switch ver {
+	case 0x04, 0x14:
 		status = "CC1101 ok"
+	case 0x12:
+		status = "SX1276 ok"
 	}
 	fmt.Printf("configured. PARTNUM=%#02x VERSION=%#02x (%s)\n", part, ver, status)
 }

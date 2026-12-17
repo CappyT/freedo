@@ -22,7 +22,7 @@ routes and `CONTRIBUTING.md` for the rules of a change.
 - `custom_components/freedo`: Home Assistant integration. `homeassistant`: blueprint and Python tests.
 - `addon`: Home Assistant add-on, and its start script. `addon-beta`: the add-on for pre-releases, same
   image. `repository.yaml`, `hacs.json`: store metadata.
-- `firmware/cc1101_bridge`: Arduino sketch of the ESP32 + CC1101 bridge.
+- `firmware/cc1101_bridge`: Arduino sketch of the ESP32 + CC1101 bridge, with an SX1276 backend.
 - `hardware/radio`: KiCad design of the radio board.
 - `.github/workflows`: CI, validation and release.
 
