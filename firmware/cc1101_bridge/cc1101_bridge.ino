@@ -90,7 +90,8 @@ enum : uint8_t {
   CMD_CONFIGURED = 0x0F,
   CMD_AIRTIME = 0x10,
   CMD_LBT = 0x11,
-  CMD_BADFRAMES = 0x12
+  CMD_BADFRAMES = 0x12,
+  CMD_WIFI = 0x13
 };
 
 // Status bytes of the response header. The host maps every one of them.
@@ -311,7 +312,7 @@ static const uint32_t EB_GAP_US = 3968;
 // ------------------------------------------------------------- task parameters
 
 static const uint32_t RADIO_STACK = 8192;
-static const uint32_t SERIAL_STACK = 4096;
+static const uint32_t SERIAL_STACK = 8192;  // the GCM and the Wi-Fi start run on it
 static const UBaseType_t RADIO_PRIO = 3;
 static const UBaseType_t SERIAL_PRIO = 3;
 static const int RADIO_CORE = 1;
@@ -337,6 +338,7 @@ static const uint32_t HOST_SPI_HOLDOFF_MS = 500;  // host drives the radio itsel
 
 struct CmdMsg {
   uint8_t cmd;
+  bool usb;  // it came over USB
   uint16_t len;
   uint8_t payload[MAX_PAYLOAD];
 };
@@ -2423,7 +2425,7 @@ static void cmdQueue(const uint8_t *p, uint16_t len) {
 // else waits for the state machine, so no host strobe lands mid transaction.
 static bool cmdNeedsRadio(uint8_t cmd) {
   return cmd != CMD_PING && cmd != CMD_GDO && cmd != CMD_CSLQUEUE && cmd != CMD_CONFIGURED &&
-         cmd != CMD_AIRTIME && cmd != CMD_LBT && cmd != CMD_BADFRAMES;
+         cmd != CMD_AIRTIME && cmd != CMD_LBT && cmd != CMD_BADFRAMES && cmd != CMD_WIFI;
 }
 
 // PING, XFER, GDO, RESET, STROBE, CONFIGURED, AIRTIME, LBT and BADFRAMES run on a chip with
@@ -2442,6 +2444,8 @@ static bool cmdNeedsConfigured(uint8_t cmd) {
     default: return false;
   }
 }
+
+#include "link_tcp.h"
 
 static void execCommand(CmdMsg *msg) {
   uint8_t *p = msg->payload;
@@ -2639,6 +2643,21 @@ static void execCommand(CmdMsg *msg) {
       sendResp(ST_OK, p, 1);
       break;
     }
+    case CMD_WIFI: {
+      // Query: empty. Store: op 1 and the settings, or op 1 alone to clear them. USB only, so a
+      // network host cannot move the bridge to another network or key.
+      if (len != 0) {
+        if (!msg->usb || p[0] != 1 || !tcplink::store(p + 1, len - 1)) {
+          sendResp(ST_BAD_ARGS, nullptr, 0);
+          break;
+        }
+      }
+      uint32_t ip = (uint32_t)WiFi.localIP();
+      uint8_t out[6] = {(uint8_t)tcplink::cfg.valid, (uint8_t)WiFi.isConnected(), (uint8_t)ip,
+                        (uint8_t)(ip >> 8), (uint8_t)(ip >> 16), (uint8_t)(ip >> 24)};
+      sendResp(ST_OK, out, sizeof(out));
+      break;
+    }
     case CMD_AIRTIME: {
       // 122 bytes load the buckets. 126 bytes load them and set the budget in ms, uint32 big endian.
       if (len != 0 && len != 2 * AIR_BUCKETS && len != 2 * AIR_BUCKETS + 4) {
@@ -2727,9 +2746,18 @@ static void radioTask(void *) {
 
 // ------------------------------------------------------------------ serial task
 
+// The link the last host spoke on. Replies go back to it.
+static bool linkTcp = false;
+// The last byte of a USB host. It keeps the network out while that host runs the bridge.
+static uint64_t usbByteUs = 0;
+
 // A host that stops reading fills the 2048-byte TX buffer, and a blocking
 // Serial.write there would let the 2 s task watchdog reboot the bridge.
 static void serialWriteAll(const uint8_t *p, size_t n) {
+  if (linkTcp) {
+    tcplink::write(p, n);
+    return;
+  }
   size_t off = 0;
   while (off < n) {
     esp_task_wdt_reset();
@@ -2761,12 +2789,33 @@ static void serialReject(uint8_t status) {
   serialWriteAll(hdr, 4);
 }
 
+// One byte from the link in use, -1 without one. USB wins: the start of a request there ends
+// a TCP session, so a wrong network setting never locks the owner out.
+static int linkRead() {
+  bool idle = nowMs32() - hostRequestMs.load(std::memory_order_relaxed) > HOST_TIMEOUT_MS;
+  int c = Serial.read();
+  if (c >= 0 && (!linkTcp || (uint8_t)c == REQ_MAGIC)) {
+    if (linkTcp) {
+      tcplink::drop();
+      linkTcp = false;
+    }
+    usbByteUs = nowUs();
+    return c;
+  }
+  bool usbQuiet = usbByteUs == 0 || nowUs() - usbByteUs > (uint64_t)HOST_TIMEOUT_MS * 1000ULL;
+  tcplink::poll(usbQuiet, idle);
+  c = tcplink::read();
+  if (c >= 0) linkTcp = true;
+  else if (linkTcp && !tcplink::authed) linkTcp = false;
+  return c;
+}
+
 // Read one byte, servicing the outbound queue while the host is quiet. Returns
 // -1 once the deadline passes.
 static int serialReadByte(uint64_t deadlineUs) {
   static uint64_t lastNotifyUs = 0;
   for (;;) {
-    int c = Serial.read();
+    int c = linkRead();
     if (c >= 0) {
       hostByteSeq.fetch_add(1, std::memory_order_relaxed);
       // The radio task only needs to know the host spoke, so one wake per
@@ -2831,6 +2880,7 @@ static void serialTask(void *) {
     }
     CmdMsg *msg = cmdAcquire();
     msg->cmd = head[0];
+    msg->usb = !linkTcp;
     msg->len = (uint16_t)len;
     if (len && !serialReadN(msg->payload, len, (uint64_t)SERIAL_REQUEST_MS * 1000ULL)) {
       xQueueSend(qCmdFree, &msg, portMAX_DELAY);
@@ -2908,6 +2958,7 @@ void setup() {
   mbedtls_aes_init(&pairWin.aes);
   wdtInit();
   queuesInit();
+  tcplink::begin();
 
   xTaskCreatePinnedToCore(radioTask, "radio", RADIO_STACK, nullptr, RADIO_PRIO, &radioTaskHandle,
                           RADIO_CORE);

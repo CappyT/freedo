@@ -55,7 +55,7 @@ The file declares `version: 2` and these keys:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `serial_port` | empty | Serial port of the bridge. Empty means no radio. |
+| `serial_port` | empty | Serial port of the bridge, or `tcp://<host>` for its Wi-Fi link, with the key in the environment variable `FREEDO_BRIDGE_KEY`. Empty means no radio. |
 | `http_listen` | `127.0.0.1:8080` | Listen address of the API. |
 | `api_token_file` | empty | File with the bearer token. |
 | `database` | `freedo-state.db` beside the file | Database of the installation and the desired state. |

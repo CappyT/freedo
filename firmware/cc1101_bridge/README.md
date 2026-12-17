@@ -52,6 +52,10 @@ The contract with the host driver:
   host sends it before CONFIGURED. A bridge without the command answers `E0`, and the host runs
   without the records. A bridge from before level 2 answers `E3` to the byte 2, and the host asks
   again with 1. See Bad-CRC frame records in Design.
+- `13` WIFI with an empty payload answers `00` with 6 bytes: settings stored (0 or 1), connected (0
+  or 1) and the IPv4 address. A payload `01 ssidLen ssid passLen password key:32` stores the network
+  and the key of the link, and `01` alone clears them. The bridge takes settings over USB only. See
+  Wi-Fi link.
 - Status bytes `00`, `10` to `1D` and `E0` to `E4`. `1B` BUSY, `1C` UNCONFIGURED and `1D`
   AIRTIME are new in v2.11, see Listen before talk, Configured flag and Airtime in Design. `1D`
   comes only when the host set a budget.
@@ -523,6 +527,29 @@ freedo-dev config -p /dev/ttyUSB0
 
 `freedo-dev ping` prints `CC1101BRIDGE v2.11 (<build>)`. `freedo-dev config` prints
 VERSION `0x04` or `0x14` for a live CC1101.
+
+## Wi-Fi link
+
+The bridge also serves the host over Wi-Fi, on TCP port 6638. It is off until the host stores a
+network over USB:
+
+```
+freedo-dev wifi -p /dev/ttyUSB0 --ssid <network>
+```
+
+The command prints a new key and the address. Give the key to the host in `FREEDO_BRIDGE_KEY` and
+use `tcp://<address>` as the port. The link is encrypted and authenticated with that key
+(AES-256-GCM, see `link_tcp.h`), because the serial protocol carries the network key of the plant
+when a pair window opens. The settings are in the flash of the ESP32 in clear text.
+
+One host at a time uses the bridge. A request over USB ends a Wi-Fi session. The timed operations
+run on the bridge, so the delay of the network does not move them. `freedo-dev wifi --clear` turns
+the link off. A flash of the merged image erases the settings, and the application image at `0x10000`
+keeps them.
+
+Status: tested with one board on one home network, over an SX1276 radio. A PING took 5 to 7 ms
+(median) and at most 100 ms, against 3 ms over USB. Fewer weak frames arrived with Wi-Fi on. Use
+USB when a device is hard to hear.
 
 ## Wiring
 

@@ -202,6 +202,8 @@ const (
 	cmdLBT        = 0x11 // listen before talk: enable, threshold in dBm
 	cmdBadFrames  = 0x12 // records of bad-CRC frames in the CSL queue poll: enable
 
+	cmdWiFi = 0x13 // network link: state, settings
+
 	statusUnconfigured = 0x1c
 	statusAirtime      = 0x1d
 	statusBadLen       = 0xe1
@@ -250,8 +252,15 @@ func (b *Bridge) HardReset() bool { return b.hardReset }
 // for its banner at DefaultBaud and then at LegacyBaud, and keeps the rate that
 // answered. A firmware that answers at neither rate gets a hard reset through
 // RTS and one more try. A firmware below FirmwareLevel is closed again and
-// reported as a *FirmwareError.
+// reported as a *FirmwareError. A name "tcp://host[:port]" opens the Wi-Fi link.
 func Open(portName string) (*Bridge, error) {
+	if strings.HasPrefix(portName, tcpScheme) {
+		p, err := openTCP(portName)
+		if err != nil {
+			return nil, err
+		}
+		return attach(p, 0)
+	}
 	p, err := serial.Open(portName, &serial.Mode{BaudRate: DefaultBaud})
 	if err != nil {
 		return nil, err
@@ -723,7 +732,7 @@ func (b *Bridge) parseAirtime(status byte, d []byte) (AirtimeReading, error) {
 	return r, nil
 }
 
-// Reset issues a manual CC1101 power-on reset.
+// Reset issues a manual radio reset.
 func (b *Bridge) Reset() error { _, _, err := b.req(cmdReset, nil, okLen(0)); return err }
 
 // Xfer does a full-duplex SPI transfer, returning the MISO bytes.
