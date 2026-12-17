@@ -314,6 +314,12 @@ every instant, as the bootstrap train does. The short train spans about 79 ms
 after a fresh refresh. A job targets the first sample that leaves the whole
 guard before it. A closer sample waits one more CSL period.
 
+A job also passes over a sample at which a periodic broadcast of another device is due, at most two
+samples in a row. A device that lost its coordinator sends a Router Solicitation every 3 s, and it
+covers the Data frame of every third sample at the same phase. The bridge learns the period from the
+frames that it receives, for up to 16 senders, and trusts it after three frames in step. It forgets a
+sender after 20 periods with no frame.
+
 The bridge measures no drift. The commercial bridge divides the error of two
 samples at least 60 periods apart by the number of periods, with samples
 stamped to 32 us. Here a sample comes from the GDO0 edge of the Enhanced ACK,
