@@ -5,6 +5,7 @@
 	import { act } from '#lib/actions.ts';
 	import { auth } from '#lib/auth.svelte.ts';
 	import { exportState, importState, refusal, uptimeOf, waitForRestart } from '#lib/backup.ts';
+	import BridgeSetup from '#lib/BridgeSetup.svelte';
 	import ConfirmDialog from '#lib/ConfirmDialog.svelte';
 	import { data } from '#lib/data.svelte.ts';
 	import { downlinkCounts, serialLink } from '#lib/health.ts';
@@ -12,10 +13,11 @@
 	import Icon from '#lib/Icon.svelte';
 	import { install } from '#lib/install.svelte.ts';
 	import { setupState } from '#lib/install.ts';
-	import { api } from '#lib/session.ts';
+	import type { Network } from '#lib/esp32.ts';
+	import { api, updateBridgeFirmware } from '#lib/session.ts';
 	import { LOCALES, prefs, type LocalePref, type Theme } from '#lib/prefs.svelte.ts';
 	import { toasts } from '#lib/toast.svelte.ts';
-	import type { HistoryInfo } from '#lib/types.ts';
+	import type { BridgeFirmware, HistoryInfo } from '#lib/types.ts';
 
 	const health = $derived(data.health);
 	const link = $derived(serialLink(health));
@@ -92,6 +94,52 @@
 		}
 		box.checked = true;
 		historyOff?.show();
+	}
+
+	let bridge = $state<BridgeFirmware | null>(null);
+	let bridgeError = $state<string | null>(null);
+	let bridgeBusy = $state(false);
+	let bridgeDialog: ConfirmDialog | undefined = $state();
+	let bridgeSetup: BridgeSetup | undefined = $state();
+	// An older or an unknown build is no update, but it can be wanted: the bridge then matches this freedo.
+	const bridgeAction = $derived(
+		t(bridge?.install ? 'settings.bridgeFw.install' : bridge?.newer ? 'settings.bridgeFw.update' : 'settings.bridgeFw.replace')
+	);
+	const bridgeRunning = $derived(bridgeBusy || bridge?.state === 'running');
+
+	async function loadBridge() {
+		try {
+			bridge = await api.bridgeFirmware();
+			// The last step is the restart that starts the radio: the installed build is back then.
+			if (bridge.state === 'failed' || (bridge.state !== 'running' && bridge.installed !== null && !bridge.install)) bridgeBusy = false;
+		} catch {
+			// The daemon restarts twice during an update: keep the last view.
+		}
+	}
+
+	$effect(() => {
+		void loadBridge();
+		if (!bridgeRunning) return;
+		const timer = setInterval(() => void loadBridge(), 2000);
+		return () => clearInterval(timer);
+	});
+
+	async function startBridgeUpdate(wifi?: Network) {
+		bridgeError = null;
+		try {
+			bridge = await updateBridgeFirmware(wifi);
+			bridgeBusy = true;
+		} catch (error) {
+			const why = refusal(error);
+			bridgeError =
+				why === 'admin'
+					? t('settings.bridgeFw.adminOnly')
+					: why === 'token'
+						? t('settings.bridgeFw.needsToken')
+						: error instanceof Error
+							? error.message
+							: String(error);
+		}
 	}
 
 	const backupOptions = { token: () => auth.token };
@@ -343,6 +391,84 @@
 			{/if}
 		</section>
 
+		{#if bridge && (bridge.available || bridge.installed)}
+			<section class="section" aria-labelledby="bridge-title" data-testid="bridge-firmware">
+				<div class="section-head"><h2 id="bridge-title">{t('settings.bridgeFw')}</h2></div>
+				{#if bridgeError}
+					<p class="notice tone-fault" role="alert"><Icon name="fault" /><span>{bridgeError}</span></p>
+				{/if}
+				{#if bridgeRunning}
+					<p class="notice tone-warning" role="status">
+						<Icon name="refresh" /><span>{t('settings.bridgeFw.running', { percent: bridge.percent ?? 0 })}</span>
+					</p>
+				{:else if bridge.state === 'failed'}
+					<p class="notice tone-fault" role="alert">
+						<Icon name="fault" /><span>
+							{t(bridge.install ? 'settings.bridgeFw.installFailed' : 'settings.bridgeFw.failed', { error: bridge.error ?? '' })}
+						</span>
+					</p>
+				{:else if bridge.install}
+					<p class="notice tone-warning" role="status" data-testid="bridge-missing">
+						<Icon name="warning" /><span>{t('settings.bridgeFw.missing', { port: bridge.port ?? '' })}</span>
+					</p>
+				{:else if bridge.state === 'done' && !bridge.update}
+					<p class="notice tone-idle" role="status"><Icon name="check" /><span>{t('settings.bridgeFw.done')}</span></p>
+				{/if}
+				<ul class="list">
+					<li class="list-row">
+						<span class="disc"><Icon name="radio" size={18} /></span>
+						<span class="list-main">
+							<span class="list-label">{t('settings.bridgeFw.installed')}</span>
+							{#if bridge.port}<span class="list-sub">{t('settings.bridgeFw.usb', { port: bridge.port })}</span>{/if}
+						</span>
+						<span class="list-value value num">{bridge.installed ?? '-'}</span>
+					</li>
+					{#if (bridge.update || bridge.install) && !bridgeRunning}
+						<li>
+							<button class="list-row" type="button" data-testid="bridge-update"
+								onclick={() => (bridge?.install ? bridgeSetup?.show('install') : bridgeDialog?.show())}>
+								<span class="disc"><Icon name="download" size={18} /></span>
+								<span class="list-main">
+									<span class="list-label">{bridgeAction}</span>
+									<span class="list-sub">{t('settings.bridgeFw.available', { version: bridge.available ?? '' })}</span>
+								</span>
+								{@render chevron()}
+							</button>
+						</li>
+					{:else if !bridgeRunning && bridge.installed === bridge.available}
+						<li class="list-row">
+							<span class="disc"><Icon name="check" size={18} /></span>
+							<span class="list-main"><span class="list-label">{t('settings.bridgeFw.current')}</span></span>
+						</li>
+					{/if}
+					{#if bridge.link && bridge.port && bridge.installed && !bridge.install && !bridgeRunning}
+						<li>
+							<button class="list-row" type="button" data-testid="bridge-wifi" onclick={() => bridgeSetup?.show('move')}>
+								<span class="disc"><Icon name="radio" size={18} /></span>
+								<span class="list-main">
+									<span class="list-label">{t('settings.bridgeFw.toWifi')}</span>
+									<span class="list-sub">{t('settings.bridgeFw.toWifi.sub')}</span>
+								</span>
+								{@render chevron()}
+							</button>
+						</li>
+					{/if}
+					{#if bridge.web_flash && !bridgeRunning}
+						<li>
+							<button class="list-row" type="button" data-testid="bridge-board" onclick={() => bridgeSetup?.show('browser')}>
+								<span class="disc"><Icon name="download" size={18} /></span>
+								<span class="list-main">
+									<span class="list-label">{t('settings.bridgeFw.board')}</span>
+									<span class="list-sub">{t('settings.bridgeFw.board.sub')}</span>
+								</span>
+								{@render chevron()}
+							</button>
+						</li>
+					{/if}
+				</ul>
+			</section>
+		{/if}
+
 		<section class="section" aria-labelledby="history-title" data-testid="history">
 			<div class="section-head"><h2 id="history-title">{t('history.title')}</h2></div>
 			{#if !history}
@@ -500,6 +626,21 @@
 		<footer class="version"><img src={icon} alt="" width="28" height="28" />freedo <span class="num">{health.version}</span></footer>
 	{/if}
 </section>
+
+<ConfirmDialog
+	bind:this={bridgeDialog}
+	title={t(bridge?.newer ? 'settings.bridgeFw.confirm.title' : 'settings.bridgeFw.replace.title', { version: bridge?.available ?? '' })}
+	body={t(bridge?.newer ? 'settings.bridgeFw.confirm.body' : 'settings.bridgeFw.replace.body', {
+		version: bridge?.available ?? '',
+		installed: bridge?.installed ?? ''
+	})}
+	confirm={bridgeAction}
+	onconfirm={() => void startBridgeUpdate()}
+/>
+
+{#if bridge}
+	<BridgeSetup bind:this={bridgeSetup} {bridge} onhost={(wifi) => void startBridgeUpdate(wifi)} />
+{/if}
 
 <ConfirmDialog
 	bind:this={historyOff}

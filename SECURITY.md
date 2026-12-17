@@ -97,7 +97,10 @@ One route returns the network key: `GET /api/state/export`, the whole database. 
 `POST /api/state/import` replaces the network key, the identity and the installation. Every Home
 Assistant user can reach ingress, so these two routes are a class of their own, listed in
 `internal/daemon/ingress_admin_routes.json`. The same class holds `POST /api/radio/calibrate`, which
-forgets the receiver calibration and moves the radio register. The daemon serves them without the token only when all of
+forgets the receiver calibration and moves the radio register, and the routes that write the firmware of
+the radio bridge, read its image and move the add-on to another bridge (`POST /api/bridge/firmware`,
+`GET /api/bridge/firmware/image`, `POST /api/bridge/link`). The last one writes `bridge_address` and
+`bridge_key` into the options of the add-on itself, which the Supervisor allows every add-on. The daemon serves them without the token only when all of
 this holds:
 
 - the TCP connection comes from the gateway address `172.30.32.2`;

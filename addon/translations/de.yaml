@@ -4,6 +4,14 @@ configuration:
     description: >-
       Der serielle USB-Port der ESP32-Funkbrücke. Leer lassen, um den Daemon
       ohne Funk zu starten.
+  bridge_address:
+    name: Adresse der Bridge
+    description: >-
+      Die Adresse einer Funkbrücke im WLAN, zum Beispiel 192.0.2.10. Sie ersetzt den seriellen Port.
+  bridge_key:
+    name: Schlüssel der Bridge
+    description: >-
+      Der Schlüssel der WLAN-Verbindung, 64 Hex-Ziffern, wie freedo-dev wifi ihn ausgibt.
   api_token:
     name: API-Token
     description: >-

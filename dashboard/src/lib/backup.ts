@@ -80,6 +80,12 @@ export async function importState(file: Blob, options: BackupOptions = {}): Prom
 	return (await response.json()) as ImportResult;
 }
 
+/** The bridge firmware for a board at a USB port of this computer. It has the access rules of the backup. */
+export async function bridgeImage(options: BackupOptions = {}): Promise<Uint8Array> {
+	const response = await call('bridge/firmware/image', { method: 'GET' }, options);
+	return new Uint8Array(await response.arrayBuffer());
+}
+
 /**
  * Why the daemon refused a backup call: 403 is a Home Assistant user who is not an administrator,
  * 401 is a missing or wrong API token. Null is any other failure.

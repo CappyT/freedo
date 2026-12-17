@@ -1,4 +1,6 @@
+import type { BridgeLink, Network } from './esp32.ts';
 import type {
+	BridgeFirmware,
 	Boiler,
 	Calibration,
 	BoilerPatch,
@@ -222,6 +224,8 @@ export function createClient(options: ClientOptions = {}) {
 		readDebugStats: (device: string, f: DebugStatsFn) =>
 			request<Queued>('POST', 'nodes/' + encodeURIComponent(device) + '/dbg/stats?f=' + f, {}),
 
+		/** The firmware of the radio bridge, and the one that comes with freedo. */
+		bridgeFirmware: () => request<BridgeFirmware>('GET', 'bridge/firmware'),
 		// The installation and the pairing.
 		installInfo: () => request<InstallInfo>('GET', 'install'),
 		/** An IANA name such as Europe/Rome. */
@@ -282,6 +286,23 @@ export type Client = ReturnType<typeof createClient>;
  */
 export function recalibrate(options: ClientOptions = {}): Promise<Calibration> {
 	return transport(options).request<Calibration>('POST', 'radio/calibrate');
+}
+
+/**
+ * Writes the firmware that comes with freedo to the radio bridge. The daemon restarts and the radio is
+ * off until the update ends. With wifi the bridge also moves from USB to that network, and the add-on
+ * restarts on the new link. Not a method of the client, like recalibrate.
+ */
+export function updateBridge(options: ClientOptions = {}, wifi?: Network): Promise<BridgeFirmware> {
+	return transport(options).request<BridgeFirmware>('POST', 'bridge/firmware', wifi && { wifi });
+}
+
+/**
+ * Moves the add-on to the Wi-Fi link of a bridge. The daemon first checks that it reaches the bridge,
+ * and the add-on restarts after it. Not a method of the client, like recalibrate.
+ */
+export function linkBridge(link: BridgeLink, options: ClientOptions = {}): Promise<{ address: string; restart: boolean }> {
+	return transport({ timeoutMs: 60_000, ...options }).request('POST', 'bridge/link', link);
 }
 
 /**

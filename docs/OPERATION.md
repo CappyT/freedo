@@ -55,7 +55,7 @@ The file declares `version: 2` and these keys:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `serial_port` | empty | Serial port of the bridge. Empty means no radio. |
+| `serial_port` | empty | Serial port of the bridge, or `tcp://<host>` for its Wi-Fi link, with the key in the environment variable `FREEDO_BRIDGE_KEY`. Empty means no radio. |
 | `http_listen` | `127.0.0.1:8080` | Listen address of the API. |
 | `api_token_file` | empty | File with the bearer token. |
 | `database` | `freedo-state.db` beside the file | Database of the installation and the desired state. |
@@ -347,14 +347,15 @@ fixed address `172.30.32.2`. The developer documentation for apps tells an app t
 connections from that address only and to treat the user as authenticated. The daemon follows it:
 
 - The flag `--ingress` makes the daemon accept the calls of the dashboard from the connection address
-  `172.30.32.2` without a token. Only the 65 method and path pairs of
+  `172.30.32.2` without a token. Only the 66 method and path pairs of
   [`internal/daemon/ingress_routes.json`](../internal/daemon/ingress_routes.json) qualify. They include
   the installation and pairing calls of the pages Rooms and devices and First setup, so those pages need no token
   under the add-on. Every other request from that address needs the token. [SECURITY.md](../SECURITY.md#home-assistant-ingress) lists
   the pairs and what a user can do with them.
-- The export and the import of the state, `POST /api/radio/calibrate` and
+- The export and the import of the state, `POST /api/radio/calibrate`, `POST /api/bridge/firmware`,
+  `GET /api/bridge/firmware/image`, `POST /api/bridge/link` and
   `PUT /api/install/devices/{ref}/interface_module` are not among them. They
-  are the 4 pairs of
+  are the 7 pairs of
   [`internal/daemon/ingress_admin_routes.json`](../internal/daemon/ingress_admin_routes.json): from the
   gateway address the daemon serves them without a token only to a Home Assistant administrator. It
   reads the user from `X-Remote-User-Id`, which the Supervisor sets, and asks Home Assistant through
@@ -366,9 +367,9 @@ connections from that address only and to treat the user as authenticated. The d
 - Every other source still needs the token: other apps, the host, the LAN, and the published port 18080.
 - The daemon compares the method and the exact path, and reads the address of the TCP connection. A
   header such as `X-Forwarded-For` or `X-Ingress-Path` has no effect. `X-Remote-User-Id` counts for the
-  4 administrator pairs only, and only on a connection from the gateway address.
+  7 administrator pairs only, and only on a connection from the gateway address.
 
-For the 65 pairs the daemon does not tell the Home Assistant users apart. Every user who can
+For the 66 pairs the daemon does not tell the Home Assistant users apart. Every user who can
 open the panel can use those calls, and the project accepts this. Home Assistant lets every user open an ingress session, so the
 add-on option `panel_admin` (default `true`) hides only the sidebar entry. The Supervisor adds the
 headers `X-Remote-User-Id`, `X-Remote-User-Name` and `X-Remote-User-Display-Name`, and none of them
@@ -573,10 +574,32 @@ daemon keeps running as with no bridge, in dry-run, and `GET /api/health` answer
 bridge firmware v2.10 found, v2.11 or later required: flash firmware/cc1101_bridge, see docs/OPERATION.md (Bridge firmware level)
 ```
 
+A bridge with the command `FLASH` takes a new firmware from the daemon: see
+[Update over the link](../firmware/cc1101_bridge/README.md#update-over-the-link).
+`--bridge-firmware <image>` names the image. The dashboard then shows the installed and
+the available build under Settings. An update restarts the daemon twice, and the radio is off
+between the two restarts. The API answers in that time.
+
+With the merged image, the dashboard also installs the first firmware on a board at a serial port:
+an empty ESP32, one with other software, or a bridge whose firmware is too old for the update over
+the link. The daemon then writes the bootloader, the partition table and the application through the
+ROM loader of the chip and checks them in the flash. The stored Wi-Fi settings stay. The add-on
+brings the merged image: set `serial_port`, then open Settings in the dashboard.
+
+Settings also sets up a board on USB at the computer with the browser. The page writes the firmware
+with Web Serial, which needs HTTPS and Chrome, Edge or Firefox 151 or later. For the Wi-Fi mode it gives
+the bridge the network and a new key, and the password does not leave the computer.
+
+Under the add-on freedo then moves to the Wi-Fi link by itself: it checks that it reaches the bridge,
+writes `bridge_address` and `bridge_key` into its own options through the Supervisor and restarts. A
+bridge on the serial port moves in the same way with "Move the radio bridge to Wi-Fi". A bridge that does
+not join the network stays on USB. To go back to USB, empty `bridge_address`. Outside the add-on the page
+shows the address and the key, for `--port tcp://<address>` and `FREEDO_BRIDGE_KEY`.
+
 Fix: flash firmware v2.11 or later, see the
 [firmware README](../firmware/cc1101_bridge/README.md#flash-a-released-image), and restart the
-daemon. A bridge that answers at neither 230400 nor 921600 baud stops the start with a message
-that names both rates.
+daemon. A board that answers at neither 230400 nor 921600 baud does not stop the daemon: it runs as
+with no bridge, `radioError` names both rates, and it tries the port again every minute.
 
 A v2.11 build from before the per-minute airtime buckets reports the level v2.11, but it answers
 `CMD_AIRTIME` with 8 bytes and refuses the load. The daemon then runs as with no bridge, like for an

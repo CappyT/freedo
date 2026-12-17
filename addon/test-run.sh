@@ -78,6 +78,25 @@ write_stub "$work/beta-bin" 0.7.0-beta.1 9
 write_stub "$work/slow-bin" 0.6.0 8 slow
 share="$work/share"; mkdir -p "$share"
 
+# --- the Wi-Fi bridge: address and key reach the daemon -----------------------
+write_port_stub() {
+  printf '#!/bin/sh\necho "RAN $* key=${FREEDO_BRIDGE_KEY:-unset}"\n' > "$1"
+  chmod +x "$1"
+}
+write_port_stub "$work/port-bin"
+port_case() {
+  pd="$work/port-data"; rm -rf "$pd"; mkdir -p "$pd"
+  printf '%s\n' "$2" > "$pd/options.json"
+  out=$(run_case "$pd" "$share" "$work/port-bin" "$stable") || true
+  if contains "$3" "$out"; then ok "$1"; else no "$1: $out"; fi
+}
+port_case "a Wi-Fi bridge replaces the serial port" \
+  '{"api_token":"tok","transmit":false,"serial_port":"/dev/ttyUSB0","bridge_address":"192.0.2.10","bridge_key":"ab12"}' \
+  "--port tcp://192.0.2.10 key=ab12"
+port_case "a serial bridge gets no key" \
+  '{"api_token":"tok","transmit":false,"serial_port":"/dev/ttyUSB0"}' \
+  "--port /dev/ttyUSB0 key=unset"
+
 # --- stable: a leftover channel option starts, the old cache goes -------------
 sd="$work/stable-data"; mkdir -p "$sd/channel/0.5.0-beta.1"
 printf 'schema 8\n' > "$sd/freedo-state.db"

@@ -29,10 +29,21 @@ export FREEDO_API_TOKEN="$token"
 set -- --addr :18080 --ingress --state /data/freedo-state.db --unhandled /data/freedo-unhandled.log
 
 port=$(jq -r '.serial_port // empty' "$options")
+bridge_address=$(jq -r '.bridge_address // empty' "$options")
+if [ -n "$bridge_address" ]; then
+  port="tcp://${bridge_address#tcp://}"
+  FREEDO_BRIDGE_KEY=$(jq -r '.bridge_key // empty' "$options")
+  export FREEDO_BRIDGE_KEY
+fi
 if [ -n "$port" ]; then
   set -- "$@" --port "$port"
 else
   echo "no serial port selected: the daemon runs without a radio"
+fi
+
+# The firmware of the radio bridge that comes with this add-on.
+if [ -s /usr/local/share/freedo/bridge.bin ]; then
+  set -- "$@" --bridge-firmware /usr/local/share/freedo/bridge.bin
 fi
 
 transmit=$(jq -r '.transmit' "$options")

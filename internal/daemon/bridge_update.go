@@ -1,0 +1,388 @@
+package daemon
+
+// bridge_update: writes the bridge firmware that comes with the daemon to the bridge, over
+// the link that the radio uses. The radio owns that link, so the request restarts the daemon.
+// The new start leaves the radio off, updates the bridge while the API answers, and restarts
+// once more to start the radio. The environment carries the request and the result over the
+// two restarts, so neither survives the end of the process.
+//
+// A board on a serial port that has no bridge firmware, or one that is too old, gets the whole
+// firmware through the ROM loader of its chip. The radio does not run then, and the rest is the same.
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"freedo/cc1101"
+)
+
+const (
+	bridgeUpdateEnv = "FREEDO_BRIDGE_UPDATE"
+	bridgeUpdateRun = "run"
+	// bridgeWiFiEnv carries the network of the request to the start that runs it.
+	bridgeWiFiEnv  = "FREEDO_BRIDGE_WIFI"
+	bridgeUpdateOK = "ok"
+	// bridgeReachWait is how long the update tries to open the bridge.
+	bridgeReachWait = 60 * time.Second
+)
+
+// bridgeReachEvery is the wait between two tries to open the bridge. Tests shorten it.
+var bridgeReachEvery = 2 * time.Second
+
+var errBridgeUpdating = errors.New("the firmware update of the bridge runs: the radio starts again after it")
+
+// liveBanner is the banner of the bridge that the daemon opened last.
+var liveBanner atomic.Pointer[string]
+
+// needsFirmware says that the last open found a board with no bridge firmware, or with one that
+// this daemon cannot work with.
+var needsFirmware atomic.Bool
+
+func firmwareMissing(err error) bool {
+	var old *cc1101.FirmwareError
+	return errors.Is(err, cc1101.ErrSilent) || errors.As(err, &old)
+}
+
+// noteFirmware keeps what an open of the bridge says about its firmware.
+func noteFirmware(err error) {
+	needsFirmware.Store(firmwareMissing(err))
+	var old *cc1101.FirmwareError
+	if errors.As(err, &old) && old.Banner != "" {
+		liveBanner.Store(&old.Banner)
+	}
+}
+
+// installFirmware writes the whole firmware to the board on a serial port. Tests replace it.
+var installFirmware = func(fw *cc1101.Firmware, port string, progress func(percent int)) error {
+	return fw.Install(port, progress)
+}
+
+// flashBridge is the link of a bridge that takes an update.
+type flashBridge interface {
+	Banner() string
+	Flash(image []byte, progress func(done int)) error
+	Configure(...cc1101.ConfigureOption) error
+	Close() error
+	wifiBridge
+}
+
+// openFlashBridge opens the bridge for an update. Tests replace it.
+var openFlashBridge = func(port string) (flashBridge, error) {
+	br, err := cc1101.Open(port)
+	if err != nil {
+		return nil, err
+	}
+	return br, nil
+}
+
+// bridgeFirmware is the image of the daemon and the state of an update.
+type bridgeFirmware struct {
+	request chan struct{} // an update is asked for: restart to run it
+
+	mu      sync.Mutex
+	port    string
+	image   *cc1101.Firmware // nil without a usable one
+	network *bridgeWiFi      // the update also moves the bridge to this network
+	running bool
+	moved   bool // the options name the Wi-Fi link now, so the whole add-on restarts
+	percent int
+	result  string // of the last update since the start of the process: "", "ok" or the error
+}
+
+// takeBridgeUpdate reads and clears what the previous start left in the environment.
+func takeBridgeUpdate() (run bool, network *bridgeWiFi, result string) {
+	v, raw := os.Getenv(bridgeUpdateEnv), os.Getenv(bridgeWiFiEnv)
+	os.Unsetenv(bridgeUpdateEnv)
+	os.Unsetenv(bridgeWiFiEnv)
+	if v != bridgeUpdateRun {
+		return false, nil, v
+	}
+	if raw != "" {
+		network = new(bridgeWiFi)
+		if json.Unmarshal([]byte(raw), network) != nil {
+			network = nil
+		}
+	}
+	return true, network, ""
+}
+
+func (f *bridgeFirmware) init(path, port, result string) {
+	f.port, f.result = port, result
+	if path == "" {
+		return
+	}
+	file, err := os.ReadFile(path)
+	if err == nil {
+		f.image, err = cc1101.ReadFirmware(file)
+	}
+	if err != nil {
+		f.image = nil
+		log.Printf("WARNING: --bridge-firmware %s: %v: no update of the bridge", path, err)
+	}
+}
+
+// bannerBuild is the build in the brackets of a banner.
+func bannerBuild(banner string) string {
+	_, rest, ok := strings.Cut(banner, "(")
+	if !ok {
+		return banner
+	}
+	return strings.TrimSuffix(rest, ")")
+}
+
+var buildVersion = regexp.MustCompile(`^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$`)
+
+// newerBuild reports whether build a is a later release than build b, by the order of semantic
+// versioning. A build with no version, such as dev, is neither newer nor older.
+func newerBuild(a, b string) bool {
+	x, y := buildVersion.FindStringSubmatch(a), buildVersion.FindStringSubmatch(b)
+	if x == nil || y == nil {
+		return false
+	}
+	for i := 1; i <= 3; i++ {
+		if c := compareNumbers(x[i], y[i]); c != 0 {
+			return c > 0
+		}
+	}
+	if x[4] == "" || y[4] == "" {
+		return x[4] == "" && y[4] != "" // a release comes after its pre-releases
+	}
+	return slices.CompareFunc(strings.Split(x[4], "."), strings.Split(y[4], "."), comparePreRelease) > 0
+}
+
+func isNumber(s string) bool { return strings.Trim(s, "0123456789") == "" }
+
+// compareNumbers compares two numbers of any length.
+func compareNumbers(a, b string) int {
+	a, b = strings.TrimLeft(a, "0"), strings.TrimLeft(b, "0")
+	return cmp.Or(cmp.Compare(len(a), len(b)), strings.Compare(a, b))
+}
+
+// comparePreRelease compares one part of a pre-release: a number comes before a word.
+func comparePreRelease(a, b string) int {
+	switch na, nb := isNumber(a), isNumber(b); {
+	case na && nb:
+		return compareNumbers(a, b)
+	case na:
+		return -1
+	case nb:
+		return 1
+	}
+	return strings.Compare(a, b)
+}
+
+func (d *daemon) bridgeFirmwareView() map[string]any {
+	f := &d.bridgeFW
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	view := map[string]any{"installed": nil, "available": nil, "update": false, "newer": false, "install": false, "state": "idle", "port": nil,
+		// The browser can flash a board at its own USB port, and freedo can move to its Wi-Fi link.
+		"web_flash": f.image != nil && f.image.CanInstall(), "link": canLink()}
+	if cc1101.SerialPort(f.port) {
+		view["port"] = f.port
+	}
+	live := liveBanner.Load()
+	if live != nil {
+		view["installed"] = bannerBuild(*live)
+	}
+	if f.image != nil {
+		view["available"] = bannerBuild(f.image.Banner)
+		view["update"] = live != nil && f.image.Banner != *live && d.mode == "live"
+		view["newer"] = live != nil && newerBuild(bannerBuild(f.image.Banner), bannerBuild(*live))
+		// A bridge whose radio does not start can need another build, such as one that knows its radio chip.
+		other := needsFirmware.Load() || live != nil && f.image.Banner != *live
+		view["install"] = d.mode != "live" && !f.running && other && f.canInstall()
+	}
+	switch {
+	case f.running:
+		view["state"], view["percent"] = "running", f.percent
+	case f.result == bridgeUpdateOK:
+		view["state"] = "done"
+	case f.result != "":
+		view["state"], view["error"] = "failed", f.result
+	}
+	return view
+}
+
+// canInstall reports whether a board with no bridge firmware can get one here.
+func (f *bridgeFirmware) canInstall() bool {
+	return f.image != nil && f.image.CanInstall() && cc1101.SerialPort(f.port)
+}
+
+func (d *daemon) getBridgeFirmware(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, d.bridgeFirmwareView())
+}
+
+// postBridgeFirmware asks for the update or the installation, and with wifi for the move of a
+// bridge on USB to the network. The daemon restarts right after the answer.
+func (d *daemon) postBridgeFirmware(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		WiFi *bridgeWiFi `json:"wifi"`
+	}
+	if !decodeBody(w, r, &b) {
+		return
+	}
+	if d.bridgeFW.image == nil {
+		writeErr(w, http.StatusConflict, "this freedo comes with no bridge firmware")
+		return
+	}
+	view := d.bridgeFirmwareView()
+	if view["state"] == "running" {
+		writeErr(w, http.StatusConflict, "the update of the bridge runs already")
+		return
+	}
+	if install, _ := view["install"].(bool); !install {
+		if d.mode != "live" {
+			writeErr(w, http.StatusConflict, "the bridge takes an update only while the radio runs, and an installation only on a serial port with a board that has no usable firmware")
+			return
+		}
+		if update, _ := view["update"].(bool); !update && b.WiFi == nil {
+			writeErr(w, http.StatusConflict, "the bridge runs this firmware already")
+			return
+		}
+	}
+	if b.WiFi != nil {
+		if err := b.WiFi.check(); err != nil {
+			writeInstallErr(w, err)
+			return
+		}
+		if !canLink() || !cc1101.SerialPort(d.bridgeFW.port) {
+			writeErr(w, http.StatusConflict, "only the Home Assistant add-on with the bridge on a serial port can move it to Wi-Fi")
+			return
+		}
+		raw, err := json.Marshal(b.WiFi)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		os.Setenv(bridgeWiFiEnv, string(raw))
+	}
+	os.Setenv(bridgeUpdateEnv, bridgeUpdateRun)
+	d.bridgeFW.mu.Lock()
+	d.bridgeFW.running = true // until the restart too, so that a page does not take the old state for the end
+	d.bridgeFW.mu.Unlock()
+	select {
+	case d.bridgeFW.request <- struct{}{}:
+	default:
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"state": "running", "percent": 0})
+}
+
+// updateBridge runs the update and asks main to restart, whatever the result: the previous
+// firmware still runs after a failed update, and a failed installation can run again.
+func (d *daemon) updateBridge(ctx context.Context, port string) {
+	f := &d.bridgeFW
+	f.mu.Lock()
+	f.running = true
+	f.mu.Unlock()
+	result := bridgeUpdateOK
+	err := d.writeBridge(ctx, port)
+	if ctx.Err() != nil {
+		return
+	}
+	if err != nil {
+		log.Printf("bridge: the firmware update failed: %v", err)
+		result = err.Error()
+	} else {
+		log.Printf("bridge: %s is installed", f.image.Banner)
+	}
+	if f.moved {
+		if err := restartAddon(); err == nil {
+			return
+		}
+		result = "the bridge is on the Wi-Fi network now: restart the add-on to use it there"
+	}
+	os.Setenv(bridgeUpdateEnv, result)
+	select {
+	case d.radioReady <- struct{}{}:
+	default:
+	}
+}
+
+func (d *daemon) writeBridge(ctx context.Context, port string) error {
+	f := &d.bridgeFW
+	if f.image == nil {
+		return errors.New("no usable firmware image")
+	}
+	progress := func(percent int) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.percent = percent
+	}
+	br, err := reachBridge(ctx, port)
+	if err == nil && (f.network == nil || br.Banner() != f.image.Banner) {
+		log.Printf("bridge: writing %s over %s", f.image.Banner, br.Banner())
+		err = br.Flash(f.image.App, func(done int) { progress(done * 100 / len(f.image.App)) })
+		if err != nil {
+			br.Close()
+		}
+	}
+	if (firmwareMissing(err) || errors.Is(err, cc1101.ErrNoFlash)) && f.canInstall() {
+		log.Printf("bridge: writing %s to the board on %s through its ROM loader", f.image.Banner, port)
+		if err := installFirmware(f.image, port, progress); err != nil {
+			return err
+		}
+		br, err = reachBridge(ctx, port)
+	}
+	if err != nil {
+		return err
+	}
+	open := true
+	closeBridge := func() {
+		if open {
+			open = false
+			br.Close()
+		}
+	}
+	defer closeBridge()
+	// The bridge keeps a new firmware only after this, and runs the previous one again otherwise.
+	if err := br.Configure(); err != nil {
+		return fmt.Errorf("the radio does not start with the new firmware, so the bridge goes back to the previous one: %w", err)
+	}
+	if f.network == nil {
+		return nil
+	}
+	address, key, err := joinWiFi(ctx, br, *f.network)
+	if err != nil {
+		return err
+	}
+	closeBridge()
+	if err := reachWiFi(ctx, address, key); err != nil {
+		return fmt.Errorf("the bridge is on the Wi-Fi network at %s, but freedo does not reach it there, so the radio stays on USB: %w", address, err)
+	}
+	if err := storeBridgeLink(ctx, address, key); err != nil {
+		return fmt.Errorf("the bridge is on the Wi-Fi network at %s, but the options of the add-on do not change: %w", address, err)
+	}
+	log.Printf("bridge: the radio moves to the Wi-Fi link at %s", address)
+	f.moved = true
+	return nil
+}
+
+// reachBridge tries to open the bridge for bridgeReachWait. A board that answers with no usable
+// firmware ends the wait.
+func reachBridge(ctx context.Context, port string) (flashBridge, error) {
+	end := time.Now().Add(bridgeReachWait)
+	for {
+		br, err := openFlashBridge(port)
+		if err == nil || firmwareMissing(err) || !time.Now().Before(end) {
+			return br, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(bridgeReachEvery):
+		}
+	}
+}

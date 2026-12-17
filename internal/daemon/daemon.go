@@ -179,7 +179,8 @@ type daemon struct {
 	// radioFault is why the radio did not start, for health. The daemon runs as
 	// with no bridge.
 	radioFault       string
-	faultMu          sync.Mutex    // radioFault changes while the daemon retries the bridge
+	faultMu          sync.Mutex // radioFault changes while the daemon retries the bridge
+	bridgeFW         bridgeFirmware
 	radioReady       chan struct{} // the bridge opens and configures again: restart to start it
 	mode             string
 	cmds             chan func()
@@ -403,6 +404,7 @@ func newDaemon(in *tado.Install, emu *tado.EmuState, radio radio.Radio, dryRun b
 		radioLost:          make(chan error, 1),
 		restart:            make(chan struct{}, 1),
 		radioReady:         make(chan struct{}, 1),
+		bridgeFW:           bridgeFirmware{request: make(chan struct{}, 1)},
 		retryAfter:         time.After,
 		retryNow:           time.Now,
 		retryRand:          randomRetryUint16,
@@ -1936,7 +1938,8 @@ var errRadioConfigure = errors.New("configure the bridge")
 // stop the daemon: it runs as with no bridge on a mock radio, and fault says why.
 // A firmware below cc1101.FirmwareLevel needs a flash, so fault names the
 // firmware found and what to flash. A bridge that fails its configuration can
-// recover, so retry is true and the caller tries again.
+// recover, so retry is true and the caller tries again. So does a board that does
+// not answer: it can need its first firmware, which the dashboard writes.
 func openRadio(store *stateStore, port string, coordinator []byte, phase uint16, autoAck, tuneDebug bool, set bridgeSettings) (link radio.Radio, mode, fault string, retry bool, err error) {
 	r, err := newLiveRadio(store, port, coordinator, phase, autoAck, tuneDebug, set)
 	var fw *cc1101.FirmwareError
@@ -1944,7 +1947,7 @@ func openRadio(store *stateStore, port string, coordinator []byte, phase uint16,
 	case errors.As(err, &fw):
 		fmt.Fprintf(os.Stderr, "WARNING: %v: the radio is not started\n", err)
 		return radio.NewMock(nil), "mock", err.Error(), false, nil
-	case errors.Is(err, errRadioConfigure):
+	case errors.Is(err, errRadioConfigure), errors.Is(err, cc1101.ErrSilent):
 		fmt.Fprintf(os.Stderr, "WARNING: %v: the radio is not started\n", err)
 		return radio.NewMock(nil), "mock", retryFault(err), true, nil
 	case err != nil:
@@ -1955,15 +1958,19 @@ func openRadio(store *stateStore, port string, coordinator []byte, phase uint16,
 
 // retryFault is the health text of a bridge that the daemon tries to start again.
 func retryFault(err error) string {
-	return fmt.Sprintf("%v: the daemon tries again every %s", err, radioRetryEvery)
+	return fmt.Sprintf("%v: the daemon tries again every %s", err, retryWait(err))
 }
 
 // openConfiguredBridge opens the bridge, loads its register set and writes the
 // calibration seed, which is the start check that the retry probe repeats. stored
 // says the register holds a stored calibration. A failure after the open closes
-// the bridge and wraps errRadioConfigure.
+// the bridge and wraps errRadioConfigure. So does every fault of the Wi-Fi link.
 func openConfiguredBridge(store *stateStore, port string, set bridgeSettings) (br bridgeLink, stored bool, err error) {
 	br, err = openBridge(port)
+	noteFirmware(err)
+	if errors.Is(err, cc1101.ErrUnreachable) || errors.Is(err, cc1101.ErrBridgeKey) || errors.Is(err, cc1101.ErrSessionLost) {
+		return nil, false, fmt.Errorf("%w: %w", errRadioConfigure, err)
+	}
 	if err != nil {
 		return nil, false, err
 	}
@@ -1972,9 +1979,12 @@ func openConfiguredBridge(store *stateStore, port string, set bridgeSettings) (b
 		after = ", after a hard reset through RTS"
 	}
 	log.Printf("bridge: %s at %d baud%s", br.Banner(), br.Baud(), after)
+	banner := br.Banner()
+	liveBanner.Store(&banner)
 	// The firmware counts the airtime from zero after a reset. The load gives it
 	// the count of the previous run, before it accepts any transmission.
 	if err := br.Configure(bridgeConfigureOptions(store, set)...); err != nil {
+		noteFirmware(err)
 		br.Close()
 		return nil, false, fmt.Errorf("%w: %w", errRadioConfigure, err)
 	}
@@ -2375,6 +2385,10 @@ func (d *daemon) mux() *http.ServeMux {
 	m.HandleFunc("POST /api/presets/{id}/activate", d.activatePreset)
 	m.HandleFunc("GET /api/presets/{id}/schedules", d.getPresetSchedules)
 	m.HandleFunc("POST /api/zones/{number}/window", d.postZoneWindow)
+	m.HandleFunc("GET /api/bridge/firmware", d.getBridgeFirmware)
+	m.HandleFunc("POST /api/bridge/firmware", d.postBridgeFirmware)
+	m.HandleFunc("GET /api/bridge/firmware/image", d.getBridgeImage)
+	m.HandleFunc("POST /api/bridge/link", d.postBridgeLink)
 	m.HandleFunc("POST /api/zones/{number}/temperature", d.postZoneTemperature)
 	m.HandleFunc("DELETE /api/zones/{number}/temperature", d.deleteZoneTemperature)
 	m.HandleFunc("POST /api/zones/{number}/setpoint", d.postZoneSetpoint)
@@ -4966,6 +4980,7 @@ func Main(args []string) {
 	lbtOn := fs.Bool("lbt", false, "listen before the first frame of a CSL job and defer the job while the channel is busy (needs bridge firmware with CMD_LBT)")
 	lbtThreshold := fs.Int("lbt-threshold", defaultLBTThresholdDBm, "level in dBm above which the channel counts as busy with --lbt, from -120 to -20")
 	radioDiagnostics := fs.Bool("radio-diagnostics", false, "log the head of each frame with a bad CRC that the bridge receives in the ACK and follow windows of a CSL job (len, rssi, lqi, freqest). Needs bridge firmware that has the records; off by default because it adds many log lines")
+	bridgeFirmwarePath := fs.String("bridge-firmware", "", "image of the bridge firmware that POST /api/bridge/firmware writes to the bridge. The merged image can also start an empty board on a serial port")
 	airtimeLimit := fs.Bool("airtime-limit", false, "ALPHA, not verified on a plant (https://github.com/CappyT/freedo/issues/42): keep the hourly airtime under the ETSI budget, 36 s without --lbt and 100 s with it. The bridge refuses above it, the radio defers router advertisements and CSL bootstrap trains near it and paces the trains. Needs bridge firmware that takes the budget")
 	debugAPI := fs.Bool("debug-api", false, "serve /api/debug/dissect, /api/debug/decrypt and /api/debug/rx; they decrypt any frame a caller sends and stream live traffic (overrides debug_api)")
 	faultTimeDelay := fs.Duration("fault-time-delay", 0, "FAULT INJECTION (test F12): hold our answer to the \"time\" resource back by this long; past 5 s the device discards it and asks again")
@@ -5180,7 +5195,11 @@ flags:
 		}
 	}
 	retryRadio := false
+	updating, bridgeNetwork, updateResult := takeBridgeUpdate()
+	updating = updating && *port != "" && *bridgeFirmwarePath != ""
 	switch {
+	case updating:
+		link, radioFault = radio.NewMock(nil), errBridgeUpdating.Error()
 	case *port != "":
 		var err error
 		link, mode, radioFault, retryRadio, err = openRadio(store, *port, in.CoordinatorEUI(), cfg.CSLPhase, *doTx, *tuneDebug, bridgeSet)
@@ -5201,6 +5220,8 @@ flags:
 
 	d := newDaemon(in, emu, link, !*doTx || radioFault != "", mode)
 	d.radioFault = radioFault
+	d.bridgeFW.init(*bridgeFirmwarePath, *port, updateResult)
+	d.bridgeFW.network = bridgeNetwork
 	d.lbt = lbtSetting
 	d.debugAPI = *debugAPI
 	if err := d.attachState(store); err != nil {
@@ -5243,6 +5264,9 @@ flags:
 	go d.run(ctx)
 	go d.storeCalibrations(ctx)
 	go d.storeAirtime(ctx)
+	if updating {
+		go d.updateBridge(ctx, *port)
+	}
 	if retryRadio {
 		go d.retryRadio(ctx, func() error { return probeBridge(store, *port, bridgeSet) })
 	}
@@ -5296,6 +5320,9 @@ flags:
 	case <-d.radioReady:
 		restart, restartWhy = true, "the radio start"
 		fmt.Println("radio: the bridge opens and configures: restarting to start the live radio")
+	case <-d.bridgeFW.request:
+		restart, restartWhy = true, "the request of a bridge firmware update"
+		fmt.Println("bridge: a firmware update is asked for, restarting without the radio")
 	case s := <-sig:
 		fmt.Printf("interrupted by %s\n", s)
 		// A second signal leaves at once, whatever the shutdown is waiting for.

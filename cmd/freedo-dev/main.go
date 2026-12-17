@@ -6,6 +6,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"crypto/rand"
 	"encoding/hex"
 	"flag"
 	"fmt"
@@ -34,6 +35,12 @@ func main() {
 		cmdDissect(args)
 	case "nodes":
 		cmdNodes(args)
+	case "wifi":
+		cmdWiFi(args)
+	case "flash":
+		cmdFlash(args)
+	case "install":
+		cmdInstall(args)
 	case "ping":
 		cmdPing(args)
 	case "config":
@@ -79,6 +86,13 @@ offline (no hardware):
 
 radio (ESP32<->CC1101 bridge, -p /dev/ttyUSB0):
   ping                   ping the bridge firmware
+  flash <image>          write a firmware image to a bridge over USB or Wi-Fi
+  install <merged image> write the whole firmware to any ESP32 over USB; the stored
+                         settings of a bridge stay
+  wifi                   show the Wi-Fi link of the bridge; --ssid <name> stores a
+                         network (password from FREEDO_WIFI_PASSWORD or stdin) and
+                         prints a new key, --setup opens the access point with the
+                         setup page, --clear turns the link off
   config                 load the Tado PHY registers, report PART/VERSION
   regs                   dump config + status registers
   autotune               center FSCTRL0 on the live carrier, receive only, and
@@ -102,7 +116,8 @@ firmware:
 The long-running service is the separate `+"`freedo`"+` binary: run it with no
 arguments to start the daemon and its HTTP get/set API.
 
-Every radio command takes -p <port> (default /dev/ttyUSB0).
+Every radio command takes -p <port> (default /dev/ttyUSB0). tcp://<host> is the Wi-Fi
+link of the bridge, with its key in FREEDO_BRIDGE_KEY.
 --version prints the build stamp of this binary.
 
 Every command that decrypts, names a device or transmits reads the installation
@@ -385,6 +400,107 @@ func cmdPing(args []string) {
 	banner, err := br.Ping()
 	check(err)
 	fmt.Printf("bridge: %q\n", banner)
+}
+
+func cmdWiFi(args []string) {
+	fs := flag.NewFlagSet("wifi", flag.ExitOnError)
+	portFlag(fs)
+	ssid := fs.String("ssid", "", "store this network and a new link key")
+	setup := fs.Bool("setup", false, "open the access point with the setup page")
+	clear := fs.Bool("clear", false, "forget the network and the key")
+	fs.Parse(args)
+	br := openBridge(fs)
+	defer br.Close()
+	switch {
+	case *clear:
+		check(br.ClearWiFi())
+		fmt.Println("wifi: cleared")
+		return
+	case *setup:
+		check(br.OpenWiFiSetup())
+		fmt.Println("wifi: the bridge opens the access point freedo-bridge-xxxx for 10 minutes, see firmware/cc1101_bridge/README.md (Setup page)")
+		return
+	case *ssid != "":
+		pass, given := os.LookupEnv("FREEDO_WIFI_PASSWORD")
+		if !given {
+			fmt.Fprint(os.Stderr, "network password: ")
+			line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+			if err != nil && line == "" {
+				die("read the password: %v", err)
+			}
+			pass = strings.TrimRight(line, "\r\n")
+		}
+		key := make([]byte, cc1101.BridgeKeyLen)
+		rand.Read(key)
+		check(br.StoreWiFi(*ssid, pass, key))
+		fmt.Printf("%s=%x\n", cc1101.BridgeKeyEnv, key)
+		for range 20 {
+			time.Sleep(time.Second)
+			if st, err := br.WiFi(); err == nil && st.Connected {
+				break
+			}
+		}
+	}
+	st, err := br.WiFi()
+	check(err)
+	switch {
+	case !st.Stored:
+		fmt.Println("wifi: off")
+	case st.Connected:
+		fmt.Printf("wifi: connected, use -p tcp://%s\n", st.IP)
+	default:
+		fmt.Println("wifi: stored, not connected")
+	}
+	fmt.Printf("signal %d dBm, rejoined %d times, up %s, reset reason %d, lowest free memory %d bytes\n",
+		st.RSSI, st.Rejoins, st.Uptime, st.Reset, st.MinHeap)
+}
+
+// cmdFlash writes a firmware and configures the bridge on it, which ends its trial.
+func cmdFlash(args []string) {
+	fs := flag.NewFlagSet("flash", flag.ExitOnError)
+	portFlag(fs)
+	fs.Parse(args)
+	if fs.NArg() != 1 {
+		die("usage: freedo-dev flash -p <port> <image>")
+	}
+	fw := readFirmware(fs.Arg(0))
+	br := openBridge(fs)
+	defer br.Close()
+	fmt.Printf("%s, writing %s\n", br.Banner(), fw.Banner)
+	start := time.Now()
+	err := br.Flash(fw.App, func(done int) { fmt.Printf("\r%3d %%", done*100/len(fw.App)) })
+	fmt.Println()
+	check(err)
+	check(br.Configure())
+	fmt.Printf("%s is installed, %s\n", br.Banner(), time.Since(start).Round(time.Second))
+}
+
+func readFirmware(path string) *cc1101.Firmware {
+	file, err := os.ReadFile(path)
+	check(err)
+	fw, err := cc1101.ReadFirmware(file)
+	check(err)
+	return fw
+}
+
+// cmdInstall writes the bootloader and the application through the ROM loader of the ESP32.
+func cmdInstall(args []string) {
+	fs := flag.NewFlagSet("install", flag.ExitOnError)
+	portFlag(fs)
+	fs.Parse(args)
+	if fs.NArg() != 1 {
+		die("usage: freedo-dev install -p <serial port> <merged image>")
+	}
+	fw := readFirmware(fs.Arg(0))
+	port := fs.Lookup("p").Value.String()
+	fmt.Printf("writing %s to the board on %s\n", fw.Banner, port)
+	start := time.Now()
+	err := fw.Install(port, func(percent int) { fmt.Printf("\r%3d %%", percent) })
+	fmt.Println()
+	check(err)
+	br := openBridge(fs)
+	defer br.Close()
+	fmt.Printf("%s is installed, %s\n", br.Banner(), time.Since(start).Round(time.Second))
 }
 
 func cmdConfig(args []string) {
