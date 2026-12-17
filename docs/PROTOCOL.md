@@ -648,9 +648,18 @@ thermostat does not detect the module. The registry of ids is the nRF52 table at
   table makes the flasher erase and write pages from a buffer it did not fill. The
   ROM bootloader stays, so a valid id repairs it. An id that the flashed overlay
   does not know starts no module. No code changes `015d` after a bus error.
-- An absent record makes the flasher use 200, and the nRF52 manager reads `7fff`
-  and starts no module. A stored 0 is the hardware default on the nRF52 (200 for
-  hardware type 0x0d, else 1) and 200 on the STM32.
+- An absent record makes the flasher use 200 (0x30ac0). The nRF52 manager reads
+  `7fff` (0xfb82) and starts no module (0xfd70), so nothing drives the relay
+  again and it keeps its last state. The STM32 link starts: 0x1b77c answers 1 for
+  `7fff`. The `hvac/codes` report leaves the tag out. A stored 0 is the hardware
+  default on the nRF52 (0xfd50, 0x12ee4: 200 for hardware type 0x0d, else 1) and
+  200 on the STM32. The hardware type is attribute `000a`, byte 0x6a of the
+  factory page at 0x7f000. The analysed thermostat holds type 2. Type 0x0d skips
+  the flasher and the STM32 link at boot.
+- After the wipe of a `d/config` 2.05, the default builder runs only when the body
+  has no `015c` or every `015e` zone id is 0 (0x1e5be to 0x1e61a). The boot path
+  (0xea64) runs it only when `015c` is absent. A body with `015c` and one `015e`
+  record of a nonzero zone therefore leaves `015d` absent.
 - The commercial bridge has no code that reads or writes `015d`. The cloud builds
   the document: every captured thermostat document carries 71.
 
@@ -668,8 +677,8 @@ The ids and what they select:
 | 100, 110, 111, 123 | `bsb` | BSB drivers |
 | 31, 32 | `scom` | SCOM drivers |
 | 3, 10, 11, 12, 30, 40, 42, 60, 61 | `analog` | Vaillant analog PWM drivers |
-| 1, 5, 6, 7, 9 | `relay` | the nRF52 relay module (0x5bd78), no STM32 bus driver |
-| 0, 200 | `none` | no module: the eBUS A image with null functions (200 pulses the relay off five times, 0x5bd9c). freedo refuses 0 and 200 in the PUT |
+| 1, 5, 6, 7, 9 | `relay` | the nRF52 relay module (0x5bd78), no STM32 bus driver. The relay switches at each change of the heat demand across 5 % (0xa944: on 0xa6b0, off 0xa8b4) |
+| 0, 200 | `none` | no STM32 bus driver: the eBUS A image with null functions. 0 is the hardware default (see above). 200 (record 0x5bd9c) drives the relay into its heat demand state five times when the module starts (0xab48, 0xab0c), and never again. freedo refuses 0 and 200 in the PUT |
 | 202 | `stub` | two functions that return 1, no bus |
 
 freedo holds the same table in `tado/interface_module.go`. It refuses 0, 112,
