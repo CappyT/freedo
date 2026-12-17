@@ -75,6 +75,13 @@ static const uint8_t TX_LEVEL = 31;  // FifoLevel low leaves room for 32 bytes
 static const uint8_t CHIP_FIFO = 64;
 static const uint16_t QUEUE_LEN = 512;
 
+// AFC and AGC on the preamble take most of the 4 preamble bytes. In about one of ten receptions
+// right after a TX they ended inside the sync word, and the frame was lost.
+static const uint8_t RXCONFIG_AUTO = 0x1E;
+// Neither of them and no preamble: the receiver looks for the sync word at maximum gain.
+static const uint8_t RXCONFIG_FIXED = 0x00;
+static const uint8_t LNA_MAX = 0x23;  // maximum gain, boosted
+
 enum : uint8_t { STATE_IDLE, STATE_RX, STATE_TX };
 
 static bool active = false;
@@ -86,6 +93,8 @@ static uint8_t paTable;
 static bool dirty;
 static bool loaded;  // the chip holds the packet settings, so a sync word of 0 is a chip reset
 static uint8_t state;
+static bool fixedGain;    // receive with RXCONFIG_FIXED from the next RX start on
+static uint8_t rxConfig;  // RXCONFIG in the chip
 
 // Bytes of received frames as the CC1101 RX FIFO holds them: length, payload, RSSI, LQI/CRC.
 // One more byte follows each frame, its FREQEST. rxPop takes it out with the last byte, so the
@@ -212,8 +221,8 @@ static void apply() {
   write(REG_RXBW, bwReg);
   write(REG_AFCBW, bwReg);
 
-  write(REG_LNA, 0x23);                // maximum gain, boosted
-  write(REG_RXCONFIG, 0x1E);           // AFC and AGC on the preamble
+  write(REG_LNA, LNA_MAX);
+  write(REG_RXCONFIG, rxConfig = RXCONFIG_AUTO);
   write(REG_AFCFEI, 0x01);             // clear the AFC before each packet
   write(REG_PREAMBLEDETECT, 0xAA);     // 2 bytes, 10 chips of tolerance
   writeN(REG_PREAMBLE, 4, 2);
@@ -240,11 +249,25 @@ static void standby() {
 
 static void startRx() {
   if (dirty) apply();
+  uint8_t config = fixedGain ? RXCONFIG_FIXED : RXCONFIG_AUTO;
+  if (rxConfig != config) {
+    write(REG_LNA, LNA_MAX);  // the AGC left its own gain here
+    write(REG_RXCONFIG, rxConfig = config);
+  }
   write(REG_IRQ2, IRQ2_FIFO_OVERRUN);  // clears the FIFO too
   write(REG_FIFOTHRESH, 0x80 | RX_LEVEL);
   rxLeft = -1;
   write(REG_OPMODE, MODE_RX);
   state = STATE_RX;
+}
+
+// Go back to AFC and AGC after the window of fixedGain, unless a frame is on its way in.
+// rxPump calls this again when that frame is over.
+static void settleRx() {
+  if (state != STATE_RX || fixedGain || rxConfig == RXCONFIG_AUTO) return;
+  if (rxLeft >= 0 || (read(REG_IRQ1) & IRQ1_SYNC)) return;
+  standby();
+  startRx();
 }
 
 // RSSI in the encoding of the CC1101: half dB steps above -74 dBm.
@@ -318,6 +341,7 @@ static void rxPump() {
   rxPush(crcOk ? CRC_OK_BIT : 0);
   rxPush(offset);
   rxLeft = -1;
+  settleRx();
 }
 
 static void txPump() {
