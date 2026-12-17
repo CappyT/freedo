@@ -47,6 +47,9 @@ FROM alpine:3.24 AS addon
 RUN apk add --no-cache jq curl
 COPY --from=build /out/freedo /usr/local/bin/freedo
 COPY --chmod=755 addon/run.sh /run.sh
+# The release puts the bridge firmware here for the update from the dashboard. A local build has
+# no bridge.bin, and the pattern then matches nothing. run.sh is there to match always.
+COPY addon/run.sh bridge.bi[n] /usr/local/share/freedo/
 ARG VERSION=dev
 LABEL io.hass.type="app" io.hass.version="${VERSION}"
 CMD ["/run.sh"]

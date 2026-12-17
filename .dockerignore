@@ -8,6 +8,7 @@
 !tado/
 !cc1101/
 !addon/run.sh
+!bridge.bin
 # The dashboard build reads the brand tokens, the logos and the web icons.
 !dashboard/
 dashboard/node_modules
