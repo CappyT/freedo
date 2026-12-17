@@ -6,6 +6,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"crypto/rand"
 	"encoding/hex"
 	"flag"
 	"fmt"
@@ -34,6 +35,8 @@ func main() {
 		cmdDissect(args)
 	case "nodes":
 		cmdNodes(args)
+	case "wifi":
+		cmdWiFi(args)
 	case "ping":
 		cmdPing(args)
 	case "config":
@@ -79,6 +82,9 @@ offline (no hardware):
 
 radio (ESP32<->CC1101 bridge, -p /dev/ttyUSB0):
   ping                   ping the bridge firmware
+  wifi                   show the Wi-Fi link of the bridge; --ssid <name> stores a
+                         network (password from FREEDO_WIFI_PASSWORD or stdin) and
+                         prints a new key, --clear turns the link off
   config                 load the Tado PHY registers, report PART/VERSION
   regs                   dump config + status registers
   autotune               center FSCTRL0 on the live carrier, receive only, and
@@ -102,7 +108,8 @@ firmware:
 The long-running service is the separate `+"`freedo`"+` binary: run it with no
 arguments to start the daemon and its HTTP get/set API.
 
-Every radio command takes -p <port> (default /dev/ttyUSB0).
+Every radio command takes -p <port> (default /dev/ttyUSB0). tcp://<host> is the Wi-Fi
+link of the bridge, with its key in FREEDO_BRIDGE_KEY.
 --version prints the build stamp of this binary.
 
 Every command that decrypts, names a device or transmits reads the installation
@@ -387,6 +394,52 @@ func cmdPing(args []string) {
 	fmt.Printf("bridge: %q\n", banner)
 }
 
+func cmdWiFi(args []string) {
+	fs := flag.NewFlagSet("wifi", flag.ExitOnError)
+	portFlag(fs)
+	ssid := fs.String("ssid", "", "store this network and a new link key")
+	clear := fs.Bool("clear", false, "forget the network and the key")
+	fs.Parse(args)
+	br := openBridge(fs)
+	defer br.Close()
+	switch {
+	case *clear:
+		check(br.ClearWiFi())
+		fmt.Println("wifi: cleared")
+		return
+	case *ssid != "":
+		pass, given := os.LookupEnv("FREEDO_WIFI_PASSWORD")
+		if !given {
+			fmt.Fprint(os.Stderr, "network password: ")
+			line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+			if err != nil && line == "" {
+				die("read the password: %v", err)
+			}
+			pass = strings.TrimRight(line, "\r\n")
+		}
+		key := make([]byte, cc1101.BridgeKeyLen)
+		rand.Read(key)
+		check(br.StoreWiFi(*ssid, pass, key))
+		fmt.Printf("%s=%x\n", cc1101.BridgeKeyEnv, key)
+		for range 20 {
+			time.Sleep(time.Second)
+			if st, err := br.WiFi(); err == nil && st.Connected {
+				break
+			}
+		}
+	}
+	st, err := br.WiFi()
+	check(err)
+	switch {
+	case !st.Stored:
+		fmt.Println("wifi: off")
+	case st.Connected:
+		fmt.Printf("wifi: connected, use -p tcp://%s\n", st.IP)
+	default:
+		fmt.Println("wifi: stored, not connected")
+	}
+}
+
 func cmdConfig(args []string) {
 	fs := flag.NewFlagSet("config", flag.ExitOnError)
 	portFlag(fs)
@@ -397,8 +450,11 @@ func cmdConfig(args []string) {
 	part, ver, err := br.PartVersion()
 	check(err)
 	status := "check wiring"
-	if ver == 0x04 || ver == 0x14 {
+	switch ver {
+	case 0x04, 0x14:
 		status = "CC1101 ok"
+	case 0x12:
+		status = "SX1276 ok"
 	}
 	fmt.Printf("configured. PARTNUM=%#02x VERSION=%#02x (%s)\n", part, ver, status)
 }
