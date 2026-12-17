@@ -15,7 +15,8 @@ import (
 // Tag 02b3 is not in it: every merge resolves that tag (mergeDeviceConfig).
 // ok=false names a wall thermostat whose interface module id is not known:
 // it holds no document, since the only safe 015d is the one it reported. Its
-// d/config GET is served withheldModuleDocument.
+// d/config GET is served withheldModuleDocument. It also names a thermostat
+// whose cleared id leaves it in no zone: it keeps the document it holds.
 func (e *EmuState) installConfigWrite(dev *Device) (ConfigWrite, bool) {
 	w := e.installConfigBase(dev)
 	switch dev.Kind {
@@ -23,6 +24,14 @@ func (e *EmuState) installConfigWrite(dev *Device) (ConfigWrite, bool) {
 		module := valveInterfaceModule
 		w.InterfaceModuleID = &module
 	case KindThermostat:
+		if e.moduleCleared[hexEUI(dev.WireEUI())] {
+			// A thermostat that left every zone keeps the store it has: a new
+			// document would make its firmware write the relay id back.
+			if !inZone(e.inst, dev) {
+				return ConfigWrite{}, false
+			}
+			break
+		}
 		module, ok := e.thermostatModule(dev)
 		if !ok {
 			return ConfigWrite{}, false

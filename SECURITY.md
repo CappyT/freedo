@@ -128,7 +128,7 @@ none of them.
 
 ### Interface module id: Home Assistant administrators only
 
-`PUT /api/install/devices/{ref}/interface_module` sets the interface module id of a wall thermostat. The id
+`PUT /api/install/devices/{ref}/interface_module` sets or clears the interface module id of a wall thermostat. The id
 selects the firmware image of the boiler interface, so a wrong id stops that interface and the boiler gets no
 heat demand. The daemon accepts only ids of known wall thermostat images. The route is in
 `internal/daemon/ingress_admin_routes.json`, the same class as the backup, and the same rules apply: from

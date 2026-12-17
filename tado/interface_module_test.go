@@ -200,7 +200,8 @@ func TestThermostatLearnsModuleFromCodesReport(t *testing.T) {
 
 // TestThermostatRefusesUnsafeModule: 0, 112, 0x7fff and an id outside the
 // family table are never learned for the thermostat. A report is refused; the
-// durable state restores without the id and flags the drop.
+// durable state restores without the id and flags the drop. A stored 0 is the
+// mark of a cleared id instead (TestClearedModuleSurvivesARestore).
 func TestThermostatRefusesUnsafeModule(t *testing.T) {
 	in := synthInstall(t)
 	ru, _ := synthDevices(t, in)
@@ -212,6 +213,9 @@ func TestThermostatRefusesUnsafeModule(t *testing.T) {
 		}
 		if e.TakeInterfaceModuleLearned() {
 			t.Errorf("015d=%d: the report was learned", module)
+		}
+		if module == clearedModule {
+			continue
 		}
 		state := e.ExportDesiredState()
 		state.InterfaceModule[hexEUI(ru)] = module

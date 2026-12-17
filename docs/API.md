@@ -237,7 +237,7 @@ See [Statistics](#statistics).
 | `PUT /api/install/devices/{ref}/label` | Rename a device: write the label alone. |
 | `PUT /api/install/devices/{ref}/zone` | Write the zone the device answers to, alone: `{"zone": 3}`, `null` to remove it. |
 | `GET /api/install/devices/{ref}/removal` | Show what a removal changes. |
-| `GET`, `PUT /api/install/devices/{ref}/interface_module` | Read or set the [interface module id](#interface-module-id) of a wall thermostat. |
+| `GET`, `PUT /api/install/devices/{ref}/interface_module` | Read, set or clear the [interface module id](#interface-module-id) of a wall thermostat. |
 | `GET`, `POST /api/install/zones` | List or declare zones. |
 | `GET`, `PATCH`, `DELETE /api/install/zones/{number}` | Read, change or delete a zone. |
 | `PUT`, `POST /api/install/zones/{number}/members` | Replace the members, or add one. |
@@ -1069,7 +1069,8 @@ thermostat or from a `d/config` document of the thermostat, and stores it.
   `ebus_a`, `ebus_b`, `ebus_c`, `km`, `ht_bus`, `ems`, `bsb`, `scom` and `analog`, and
   [PROTOCOL.md](PROTOCOL.md#dconfig-write) lists the ids of each. The ids 1, 5, 6, 7 and 9 are
   `relay`: they start the relay module and no bus driver. The ids 0 and 200 are `none`: they
-  start no module.
+  start no bus driver. 0 is the hardware default of the thermostat, and 200 leaves the relay in
+  its heat demand state.
 - A report teaches the daemon an id only while it holds none. A report of another id leaves the
   held id as it is, logs `interface-module-warning`, lists it in `interfaceModuleIssues` and
   queues the `d/config` re-read trigger again: the thermostat has not applied the document yet.
@@ -1093,8 +1094,9 @@ thermostat or from a `d/config` document of the thermostat, and stores it.
   boiler, so it needs no id.
 
 `GET /api/install/devices/{ref}/interface_module` answers
-`{"module", "family", "source", "known"}` for a wall thermostat. `module` and `source` are `null`
-while the thermostat has no id, and `family` is then `unknown`. `source` names where the id came
+`{"module", "family", "source", "cleared", "known"}` for a wall thermostat. `module` and `source`
+are `null` while the thermostat has no id, and `family` is then `unknown`. After a clear,
+`cleared` is `true`, `module` is `null`, `family` is `none` and `source` is `operator`. `source` names where the id came
 from: `operator`, `hvac/codes`, `d/config`, `cached d/config`, a `response` code, or `stored`
 for an id restored from the database. `known` lists, by id, the `{"module", "family"}` pairs that
 the PUT accepts, with the families above. It leaves out 0, 200 and the stub image 202. A valve, a bridge or an unknown `ref`
@@ -1107,8 +1109,8 @@ Without `current`, or with another value, the answer is `409` with the held id a
 nothing changes. A thermostat with no id takes no `current`, or `null`: any number gets `409`. A wrong id stops the boiler
 interface, so the route needs the API token, or, under the Home Assistant add-on, an
 administrator (see [SECURITY.md](../SECURITY.md#interface-module-id-home-assistant-administrators-only)).
-It answers `{"module", "family", "source"}` with `source` `operator`, also when the body
-names the held id.
+It answers `{"module", "family", "source", "cleared"}` with `source` `operator`, also when the
+body names the held id.
 
 - The route accepts an id that passes the same check as a learned id. It answers `400` with the
   reason for 0, 112, `0x7fff`, an id that no thermostat image answers, a value outside 0 to 65535,
@@ -1118,6 +1120,22 @@ names the held id.
 - The daemon stores the id like a learned one, so it survives a restart, and serves the thermostat
   a `d/config` document with the id under a new ETag. After a restart the id has the source
   `stored`.
+
+`PUT /api/install/devices/{ref}/interface_module` with `{"module": null, "current": 1}` clears the
+id of a wall thermostat on a plant with `no_boiler` on, for example an id set by mistake. The body
+must name `module`: a body without it is `400`. `current` works as above.
+
+- The daemon serves the thermostat a `d/config` document without `015d` under a new ETag, with
+  the re-read trigger. Its `2.05` wipes the store of the thermostat, so the thermostat holds no
+  id and drives no boiler interface and no relay. The relay keeps its last state: clear the id
+  while the room does not call for heat.
+- A clear without `no_boiler` is `400`. A thermostat in no zone is `400` too: the firmware would
+  write the id 0 back, which starts the relay (see
+  [PROTOCOL.md](PROTOCOL.md#dconfig-write)).
+- While the id is cleared, a report of an id is not learned: the daemon logs
+  `interface-module-warning` and queues the re-read trigger again. The clear survives a
+  restart. A `PUT` with an id and no `current` ends it.
+- The answer is `{"module": null, "family": "none", "source": "operator", "cleared": true}`.
 - A report of another id never replaces the held id, an operator id included. The PUT with
   `current` is the only way to change it. The thermostat reads the new document, reflashes
   its interface module and needs no reboot. A change of family stops the boiler interface

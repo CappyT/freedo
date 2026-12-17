@@ -220,3 +220,50 @@ func TestOperatorModuleSameAsTheReportRaisesNoWarning(t *testing.T) {
 		t.Errorf("source = %v, want operator: the report confirms the id", res["source"])
 	}
 }
+
+// A plant without a boiler connection clears a wrong id with a module of null.
+// The clear survives a restart, and a body without module never clears.
+func TestInterfaceModuleRouteClearsTheIDWithoutABoiler(t *testing.T) {
+	a := newInstallAPI(t)
+	a.declareDevices()
+	a.mutate(http.MethodPost, "/api/install/zones", map[string]any{"number": 1, "name": "lounge", "kind": "heating"})
+	a.mutate(http.MethodPut, "/api/install/zones/1/members", map[string]any{"members": []string{"RU9000000001", "VA9000000001"}})
+	if code, res := a.call(http.MethodPut, moduleRoute(apiThermostatEUI), map[string]any{"module": 1}); code != http.StatusOK {
+		t.Fatalf("PUT of 1 = %d %v", code, res)
+	}
+
+	if code, res := a.raw(http.MethodPut, moduleRoute(apiThermostatEUI), `{"module": null, "current": 1}`); code != http.StatusBadRequest ||
+		!strings.Contains(res["error"].(string), "no_boiler") {
+		t.Errorf("clear with a boiler = %d %v, want 400 naming no_boiler", code, res)
+	}
+	a.mutate(http.MethodPut, "/api/install/boiler", map[string]any{"no_boiler": true})
+	if code, res := a.raw(http.MethodPut, moduleRoute(apiThermostatEUI), `{"current": 1}`); code != http.StatusBadRequest ||
+		!strings.Contains(res["error"].(string), "module is required") {
+		t.Errorf("PUT without module = %d %v, want 400", code, res)
+	}
+	if code, _ := a.raw(http.MethodPut, moduleRoute(apiThermostatEUI), `{"module": null}`); code != http.StatusConflict {
+		t.Errorf("clear without current = %d, want 409: the thermostat holds 1", code)
+	}
+	code, res := a.raw(http.MethodPut, moduleRoute(apiThermostatEUI), `{"module": null, "current": 1}`)
+	if code != http.StatusOK || res["module"] != nil || res["cleared"] != true || res["source"] != "operator" {
+		t.Fatalf("clear = %d %v, want 200, no module, cleared by the operator", code, res)
+	}
+	if code, res := a.call(http.MethodGet, moduleRoute(apiThermostatEUI), nil); code != http.StatusOK || res["cleared"] != true {
+		t.Errorf("GET = %d %v, want cleared", code, res)
+	}
+
+	stored, err := a.store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := stored.InterfaceModule[a.thermostatKey()]; !ok || v != 0 {
+		t.Fatalf("stored id = %d (%t), want the cleared mark 0", v, ok)
+	}
+	dev, err := a.d.inst.Load().Resolve(apiThermostatEUI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := bootEmuFromStore(t, a.store).InterfaceModuleState(dev); !st.Cleared || st.Module != nil {
+		t.Errorf("state after the restart = %+v, want cleared", st)
+	}
+}

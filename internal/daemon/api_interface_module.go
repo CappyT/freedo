@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -59,28 +60,41 @@ func (d *daemon) getInstallDeviceInterfaceModule(w http.ResponseWriter, r *http.
 	}
 	state := v.(tado.InterfaceModuleState)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"module": state.Module,
-		"family": state.Family,
-		"source": state.Source,
-		"known":  tado.KnownInterfaceModules(),
+		"module":  state.Module,
+		"family":  state.Family,
+		"source":  state.Source,
+		"cleared": state.Cleared,
+		"known":   tado.KnownInterfaceModules(),
 	})
 }
 
 // putInstallDeviceInterfaceModule sets the id of a wall thermostat that lost
 // it. A wrong id stops the boiler interface, so only an id of a known wall
 // thermostat image passes, and an id the thermostat holds is replaced only when
-// the body names it in current.
+// the body names it in current. A module of null clears the id on a plant
+// without a boiler connection; a body without module is refused, so no typo
+// clears one.
 func (d *daemon) putInstallDeviceInterfaceModule(w http.ResponseWriter, r *http.Request) {
 	var p struct {
-		Module  *int `json:"module"`
-		Current *int `json:"current"`
+		Module  json.RawMessage `json:"module"`
+		Current *int            `json:"current"`
 	}
 	if !decodeBody(w, r, &p) {
 		return
 	}
-	if p.Module == nil || *p.Module < 0 || *p.Module > 0xffff {
-		writeErr(w, http.StatusBadRequest, "module is required: an interface module id from 0 to 65535")
+	const moduleRequired = "module is required: an interface module id from 0 to 65535, or null to clear the id"
+	var module *int
+	switch {
+	case len(p.Module) == 0:
+		writeErr(w, http.StatusBadRequest, moduleRequired)
 		return
+	case string(p.Module) != "null":
+		var v int
+		if err := json.Unmarshal(p.Module, &v); err != nil || v < 0 || v > 0xffff {
+			writeErr(w, http.StatusBadRequest, moduleRequired)
+			return
+		}
+		module = &v
 	}
 	var current *uint16
 	if p.Current != nil {
@@ -97,7 +111,12 @@ func (d *daemon) putInstallDeviceInterfaceModule(w http.ResponseWriter, r *http.
 		if err != nil {
 			return nil, err
 		}
-		if err := e.SetInterfaceModule(dev, uint16(*p.Module), current); err != nil {
+		if module == nil {
+			err = e.ClearInterfaceModule(dev, current)
+		} else {
+			err = e.SetInterfaceModule(dev, uint16(*module), current)
+		}
+		if err != nil {
 			return nil, err
 		}
 		return e.InterfaceModuleState(dev), nil

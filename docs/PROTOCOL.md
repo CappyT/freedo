@@ -701,6 +701,17 @@ id. The new document carries the id under a new ETag, with the re-read trigger.
 The thermostat reads it, raises `016d` and reflashes. It needs no reboot.
 `TestThermostatKeepsItsModuleAgainstAReport` covers the report.
 
+On a plant with `no_boiler` on, the same `PUT` with `"module": null` clears the id. freedo
+then serves a document without `015d` under a new ETag, with the re-read trigger. The 2.05
+wipes the store, so the thermostat holds no id: it starts no module, and its relay is not
+driven again. A thermostat on a plant without a boiler ran in this state on air. freedo
+refuses the clear for a thermostat in no zone: its document has no `015e` record of a nonzero
+zone, so the default builder would write 0 back, and 0 is the relay on hardware type 2. While
+the id is cleared, freedo learns no reported id: it logs `interface-module-warning` and queues
+the re-read trigger, at most once in 10 minutes. The database stores a cleared id as 0, which
+is never a held id. The id 200 does not replace the clear: it leaves the relay in its heat
+demand state. `TestClearedModuleServesTheDocumentWithout015d` covers the document.
+
 The thermostat gates every uplink after `d/config` on a `2.05` or `2.03` of it.
 The report pump (0xe6dc) skips the rest of the cycle while 0x1e6dc reports the
 gate closed. The response handler (0x1e4b4) opens the gate only on `2.03` or a

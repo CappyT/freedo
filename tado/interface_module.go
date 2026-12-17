@@ -3,6 +3,7 @@ package tado
 import (
 	"encoding/binary"
 	"errors"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
@@ -18,9 +19,14 @@ const (
 	interfaceModuleTeardown uint16 = 0x7fff
 	// stubModule selects the STM32 image that drives no boiler bus.
 	stubModule uint16 = 202
-	// noModule starts no module on either chip: the eBUS A image with null
-	// functions, and the relay pulsed off.
-	noModule      uint16 = 200
+	// noModule starts no STM32 bus driver: the eBUS A image with null
+	// functions. On the nRF52 it drives the relay into its heat demand state
+	// five times at start, then never again.
+	noModule uint16 = 200
+	// clearedModule is the stored id of a thermostat whose id the operator
+	// cleared. freedo refuses 0 as an id, so the value names nothing else, and
+	// an older freedo drops it at restore.
+	clearedModule uint16 = 0
 	familyUnknown        = "unknown"
 	// sourceOperator marks an id that the operator set through the API.
 	sourceOperator = "operator"
@@ -172,6 +178,12 @@ func (e *EmuState) noteConfigWithheld(dst []byte, srcLbl, what string) {
 // with a warning.
 func (e *EmuState) learnModuleID(dev *Device, v uint16, source string) bool {
 	key := hexEUI(dev.WireEUI())
+	if e.moduleCleared[key] && source != sourceOperator {
+		e.log.Log("Config", dev.Ref(), "", rsnModuleWarning+"="+strconv.Itoa(int(v))+" from "+source+
+			": the operator cleared the id, freedo serves the document without it again", "")
+		e.rereadThermostat(dev, false)
+		return false
+	}
 	if err := validThermostatModule(v); err != nil {
 		e.flagModule(dev, v, true, err.Error())
 		e.log.Log("Config", dev.Ref(), "", rsnModuleRefused+"="+strconv.Itoa(int(v))+" from "+source, "")
@@ -267,11 +279,54 @@ func (e *EmuState) SetInterfaceModule(dev *Device, v uint16, current *uint16) er
 	if drivesNoBus(v) {
 		return errors.New("tado: interface module id " + strconv.Itoa(int(v)) + " starts no boiler bus")
 	}
+	if err := e.checkHeldModule(dev, current); err != nil {
+		return err
+	}
+	delete(e.moduleCleared, hexEUI(dev.WireEUI()))
+	e.learnModuleID(dev, v, sourceOperator)
+	e.refreshThermostatDocument(dev)
+	return nil
+}
+
+// checkHeldModule refuses a write whose current does not name the id the
+// thermostat holds: nil for none.
+func (e *EmuState) checkHeldModule(dev *Device, current *uint16) error {
 	held := e.InterfaceModuleState(dev)
 	if (held.Module == nil) != (current == nil) || (held.Module != nil && *held.Module != *current) {
 		return &InterfaceModuleHeldError{Module: held.Module, Source: deref(held.Source)}
 	}
-	e.learnModuleID(dev, v, sourceOperator)
+	return nil
+}
+
+// ClearInterfaceModule drops the interface module id of a wall thermostat on a
+// plant without a boiler connection. The thermostat then gets a d/config 2.05
+// without 015d: the 2.05 wipes its config store first, so it holds no id and
+// starts no module, and the relay is not driven again. A report of an id is not
+// learned until an operator sets one. current names the held id, as in
+// SetInterfaceModule. The firmware writes 015d=0 back, which is the relay on
+// hardware type 2, when the document has no zone record with a nonzero zone id,
+// so a thermostat in no zone is refused.
+func (e *EmuState) ClearInterfaceModule(dev *Device, current *uint16) error {
+	if dev.Kind != KindThermostat {
+		return errors.New("tado: only a wall thermostat has an interface module id")
+	}
+	if e.inst == nil || !e.inst.Options.NoBoilerSet() {
+		return errors.New("tado: only a plant without a boiler connection (no_boiler) clears the interface module id: " +
+			"without an id the thermostat drives no boiler")
+	}
+	if err := e.checkHeldModule(dev, current); err != nil {
+		return err
+	}
+	if !inZone(e.inst, dev) {
+		return errors.New("tado: the thermostat is in no zone: without a zone record its firmware writes the id 0 back, " +
+			"which starts the relay")
+	}
+	key := hexEUI(dev.WireEUI())
+	delete(e.moduleID, key)
+	delete(e.moduleSource, key)
+	delete(e.moduleIssue, key)
+	e.moduleCleared[key] = true
+	e.moduleLearned = true
 	e.refreshThermostatDocument(dev)
 	return nil
 }
@@ -283,18 +338,31 @@ func deref(s *string) string {
 	return *s
 }
 
+// inZone reports a 015e record of a nonzero zone for dev. After the wipe of a
+// d/config 2.05 without one, the thermostat's default builder writes 015d=0,
+// which is the relay on hardware type 2.
+func inZone(in *Install, dev *Device) bool {
+	return slices.ContainsFunc(initialNodeTable(in, dev), func(r NodeTableRec) bool { return r.Node != 0 })
+}
+
 // InterfaceModuleState is the interface module id held for a wall thermostat.
-// Module and Source are nil while the thermostat has none.
+// Module and Source are nil while the thermostat has none. Cleared says that
+// an operator cleared the id: Module is nil and Source is "operator".
 type InterfaceModuleState struct {
-	Module *uint16 `json:"module"`
-	Family string  `json:"family"`
-	Source *string `json:"source"`
+	Module  *uint16 `json:"module"`
+	Family  string  `json:"family"`
+	Source  *string `json:"source"`
+	Cleared bool    `json:"cleared"`
 }
 
 // InterfaceModuleState returns the id held for a wall thermostat, its boiler
 // bus family and where the id came from.
 func (e *EmuState) InterfaceModuleState(dev *Device) InterfaceModuleState {
 	key := hexEUI(dev.WireEUI())
+	if e.moduleCleared[key] {
+		source := sourceOperator
+		return InterfaceModuleState{Family: InterfaceModuleFamily(clearedModule), Source: &source, Cleared: true}
+	}
 	v, ok := e.moduleID[key]
 	if !ok {
 		return InterfaceModuleState{Family: familyUnknown}
@@ -365,14 +433,19 @@ func (e *EmuState) observeModuleID(wire []byte, m *CoAPMessage, tlvs []TLV) {
 }
 
 // refreshThermostatDocument rebuilds the document served to a wall thermostat
-// on the interface module id it reported, or drops it when there is none.
+// on the interface module id it reported, or drops it when there is none. The
+// document of a cleared id leaves 015d out.
 func (e *EmuState) refreshThermostatDocument(dev *Device) {
 	key := hexEUI(dev.WireEUI())
 	w, ok := e.installConfigWrite(dev)
 	if !ok {
 		return
 	}
-	_, snap, err := e.mergeDeviceConfig(key, w)
+	base := e.cfgDoc[key]
+	if e.moduleCleared[key] {
+		base.body = encodeTLVs(withoutTag(parseTLVList(base.body), interfaceModuleTag))
+	}
+	_, snap, err := e.mergeDeviceConfigOn(base, key, w)
 	if err != nil {
 		delete(e.cfgDoc, key)
 		e.log.Log("Config", dev.Ref(), "", rsnBuildFail+" d/config "+err.Error(), "")
@@ -428,7 +501,7 @@ func (e *EmuState) LastSeen(dev *Device) time.Time {
 
 // UnknownInterfaceModules names the declared wall thermostats whose interface
 // module id is not known yet. Each of them is served the d/config document
-// without tag 015d.
+// without tag 015d. A cleared id is known: it is none.
 func (e *EmuState) UnknownInterfaceModules() []string {
 	if e.inst == nil {
 		return nil
@@ -439,7 +512,8 @@ func (e *EmuState) UnknownInterfaceModules() []string {
 		if dev.Kind != KindThermostat {
 			continue
 		}
-		if _, ok := e.moduleID[hexEUI(dev.WireEUI())]; !ok {
+		key := hexEUI(dev.WireEUI())
+		if _, ok := e.moduleID[key]; !ok && !e.moduleCleared[key] {
 			out = append(out, dev.Ref())
 		}
 	}

@@ -664,11 +664,13 @@ type EmuState struct {
 	cfgDoc map[string]cfgSnapshot
 	// moduleID holds, per wall thermostat (wire EUI hex), the interface module
 	// id (tag 015d) it reported itself, and moduleLearned a value the owner has
-	// not persisted yet. moduleSource holds where each id came from, for the run
+	// not persisted yet. moduleCleared marks the thermostats whose id the
+	// operator cleared. moduleSource holds where each id came from, for the run
 	// only, and rereadAt when a differing report last queued the re-read trigger. moduleIssue holds the last refused or suspicious id.
 	// withheldLogged marks the devices whose d/config GET was already logged as
 	// answered without a document.
 	moduleID       map[string]uint16
+	moduleCleared  map[string]bool
 	moduleSource   map[string]string
 	rereadAt       map[string]time.Time
 	moduleIssue    map[string]InterfaceModuleIssue
@@ -876,6 +878,7 @@ func NewEmu(cfg EmuConfig, log *UnhandledLogger) *EmuState {
 		offlineSched:   map[string]bool{},
 		cfgDoc:         map[string]cfgSnapshot{},
 		moduleID:       map[string]uint16{},
+		moduleCleared:  map[string]bool{},
 		moduleSource:   map[string]string{},
 		rereadAt:       map[string]time.Time{},
 		timerRereadAt:  map[string]time.Time{},

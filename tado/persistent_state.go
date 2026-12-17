@@ -97,6 +97,9 @@ func (e *EmuState) ExportDesiredState() DesiredState {
 	for k, v := range e.moduleID {
 		out.InterfaceModule[k] = v
 	}
+	for k := range e.moduleCleared {
+		out.InterfaceModule[k] = clearedModule
+	}
 	for k, v := range e.childLock {
 		out.ChildLock[k] = v
 	}
@@ -133,8 +136,13 @@ func (e *EmuState) RestoreDesiredState(in DesiredState) error {
 	tempUnitF := cloneBoolMap(in.TempUnitF)
 	offlineSched := cloneBoolMap(in.OfflineSchedule)
 	moduleID := make(map[string]uint16, len(in.InterfaceModule))
+	moduleCleared := map[string]bool{}
 	dropped := map[string]InterfaceModuleIssue{}
 	for key, value := range in.InterfaceModule {
+		if value == clearedModule && e.isThermostat(key) {
+			moduleCleared[key] = true
+			continue
+		}
 		if err := validThermostatModule(value); err != nil {
 			dropped[key] = InterfaceModuleIssue{Module: value, Family: InterfaceModuleFamily(value), Refused: true,
 				Reason: "dropped from the stored state: " + err.Error()}
@@ -200,6 +208,7 @@ func (e *EmuState) RestoreDesiredState(in DesiredState) error {
 	}
 	live := e.moduleID
 	e.moduleID = moduleID
+	e.moduleCleared = moduleCleared
 	e.moduleSource = make(map[string]string, len(moduleID))
 	for key := range moduleID {
 		e.moduleSource[key] = sourceStored
