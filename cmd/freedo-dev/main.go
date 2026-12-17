@@ -88,7 +88,8 @@ radio (ESP32<->CC1101 bridge, -p /dev/ttyUSB0):
                          over USB or Wi-Fi
   wifi                   show the Wi-Fi link of the bridge; --ssid <name> stores a
                          network (password from FREEDO_WIFI_PASSWORD or stdin) and
-                         prints a new key, --clear turns the link off
+                         prints a new key, --setup opens the access point with the
+                         setup page, --clear turns the link off
   config                 load the Tado PHY registers, report PART/VERSION
   regs                   dump config + status registers
   autotune               center FSCTRL0 on the live carrier, receive only, and
@@ -402,6 +403,7 @@ func cmdWiFi(args []string) {
 	fs := flag.NewFlagSet("wifi", flag.ExitOnError)
 	portFlag(fs)
 	ssid := fs.String("ssid", "", "store this network and a new link key")
+	setup := fs.Bool("setup", false, "open the access point with the setup page")
 	clear := fs.Bool("clear", false, "forget the network and the key")
 	fs.Parse(args)
 	br := openBridge(fs)
@@ -410,6 +412,10 @@ func cmdWiFi(args []string) {
 	case *clear:
 		check(br.ClearWiFi())
 		fmt.Println("wifi: cleared")
+		return
+	case *setup:
+		check(br.OpenWiFiSetup())
+		fmt.Println("wifi: the bridge opens the access point freedo-bridge-xxxx for 10 minutes, see firmware/cc1101_bridge/README.md (Setup page)")
 		return
 	case *ssid != "":
 		pass, given := os.LookupEnv("FREEDO_WIFI_PASSWORD")
