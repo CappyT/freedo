@@ -31,6 +31,8 @@ options:
   radio_diagnostics: false
 schema:
   serial_port: device(subsystem=tty)?
+  bridge_address: str?
+  bridge_key: password?
   api_token: password?
   transmit: bool
   airtime_limit: bool?

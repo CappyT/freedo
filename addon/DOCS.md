@@ -29,6 +29,8 @@ before you use it.
 | Option | Default | Meaning |
 |---|---|---|
 | `serial_port` | empty | The serial port of the radio bridge. Empty means no radio: the daemon only serves its API. |
+| `bridge_address` | empty | The address of a radio bridge on Wi-Fi. It replaces `serial_port`. See Wi-Fi link in the firmware README of the project. |
+| `bridge_key` | empty | The key of the Wi-Fi link, 64 hex digits. |
 | `api_token` | empty | The bearer token of the API. Empty means the add-on creates one on the first start. |
 | `transmit` | off | Send frames on air. Off is dry-run: the daemon listens and decides, and sends nothing. |
 | `airtime_limit` | off | Alpha, not verified on a plant: [status and help wanted](https://github.com/CappyT/freedo/issues/42). Keep the hourly airtime under the ETSI budget: 36 s. The bridge refuses above it and the radio defers some traffic near it, so a busy plant (about 100 to 120 s an hour on 9 devices) is slower. Needs the current bridge firmware. See Airtime budget in docs/OPERATION.md of the project. |
