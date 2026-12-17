@@ -1,9 +1,9 @@
 package daemon
 
 // cloud_import: rooms, weekly programs and room settings of a tado cloud home.
-// The client logs in to the cloud and sends a snapshot: the daemon gets no token
-// and no personal data, and it never connects to the cloud. Devices are not part
-// of it. The cloud gives no radio key, so they pair from scratch, and a device
+// The client sends a snapshot without personal data. The Home Assistant integration
+// reads the cloud itself, and the dashboard lets the daemon read it (cloud_login).
+// Devices are not part of it. The cloud gives no radio key, so they pair from scratch, and a device
 // that joins a room takes the program the room holds.
 
 import (
@@ -29,10 +29,10 @@ type cloudZone struct {
 	ID               int                `json:"id"`
 	Name             string             `json:"name"`
 	Type             string             `json:"type"` // HEATING or HOT_WATER
-	OpenWindow       *cloudOpenWindow   `json:"open_window"`
-	EarlyStart       *bool              `json:"early_start"`
-	DeviceOverlayEnd *cloudOverlayEnd   `json:"device_overlay_end"`
-	AwayTemperatureC *float64           `json:"away_temperature_c"`
+	OpenWindow       *cloudOpenWindow   `json:"open_window,omitempty"`
+	EarlyStart       *bool              `json:"early_start,omitempty"`
+	DeviceOverlayEnd *cloudOverlayEnd   `json:"device_overlay_end,omitempty"`
+	AwayTemperatureC *float64           `json:"away_temperature_c,omitempty"`
 	Blocks           []cloudZoneProgram `json:"blocks"`
 }
 
