@@ -261,6 +261,9 @@ static const uint8_t BAD_LEVEL_SHORT = 1;
 static const uint8_t BAD_LEVEL_HEAD = 2;
 // The length byte of an Enhanced ACK: a device that sent one was awake at the sample.
 static const uint8_t CSL_ACK_LEN_BYTE = 29;
+// An SX1276 takes the Enhanced ACK of a peer up to this level at a fixed gain (sx1276.h). It is
+// tested up to -47 dBm. A stronger one could overload the receiver, so the AGC stays on for it.
+static const int FIXED_GAIN_MAX_DBM = -40;
 static const uint8_t CSL_INBOUND_DEPTH = 32;
 
 // A batch of CSL_NEIGHBOR_DEPTH jobs for one neighbour has to be admitted while
@@ -391,6 +394,7 @@ struct CslAnchor {
   bool valid;
   uint8_t shortAddr[2];
   uint8_t misses;
+  uint8_t rssi;  // of the last Enhanced ACK, as the CC1101 encodes it
   uint64_t sampleUs;
   uint64_t refreshUs;
 };
@@ -1443,7 +1447,7 @@ static int8_t anchorIndex(const uint8_t *shortAddr) {
   return -1;
 }
 
-static void anchorStore(const uint8_t *shortAddr, const uint8_t *ack, uint64_t stampUs) {
+static void anchorStore(const uint8_t *shortAddr, const uint8_t *ack, uint8_t rssi, uint64_t stampUs) {
   uint16_t phase = (uint16_t)ack[21] | ((uint16_t)ack[22] << 8);
   int8_t idx = anchorIndex(shortAddr);
   if (idx < 0) {
@@ -1476,6 +1480,7 @@ static void anchorStore(const uint8_t *shortAddr, const uint8_t *ack, uint64_t s
   a->sampleUs = (stampUs >= back) ? stampUs - back : stampUs + CSL_PERIOD_US - back;
   a->refreshUs = stampUs;
   a->misses = 0;
+  a->rssi = rssi;
   a->valid = true;
 }
 
@@ -1491,6 +1496,14 @@ static int8_t anchorForJob(const CslJob *job) {
   int8_t idx = anchorIndex(job->shortAddr);
   if (idx >= 0 && (job->flags & CSL_FLAG_BOOTSTRAP) && cslAnchors[idx].misses != 0) return -1;
   return idx;
+}
+
+// Only for a peer whose last Enhanced ACK came in and was not too strong. After a miss, the next
+// job runs with the AGC.
+static bool ackAtFixedGain(const uint8_t *shortAddr) {
+  int8_t idx = anchorIndex(shortAddr);
+  return idx >= 0 && cslAnchors[idx].misses == 0 &&
+         (int)(int8_t)cslAnchors[idx].rssi <= 2 * (FIXED_GAIN_MAX_DBM + RSSI_OFFSET_DBM);
 }
 
 // Half the wake train around a sample: the base guard plus the clock error that
@@ -1607,7 +1620,10 @@ static void cslQueueClear() {
   cslInboundHead = cslInboundTail = cslInboundCount = 0;
   // A synchronous CSLTX or a Router Advertisement still owes the host a reply,
   // so only a queued transaction is cancelled here.
-  if (!txn.active || txn.job.kind == JOB_QUEUED) memset(&txn, 0, sizeof(txn));
+  if (!txn.active || txn.job.kind == JOB_QUEUED) {
+    memset(&txn, 0, sizeof(txn));
+    sx1276::fixedGain = false;
+  }
 }
 
 // -------------------------------------------------------------- CSL validation
@@ -1686,6 +1702,10 @@ static uint8_t cslWireStatus(uint8_t outcome) {
 static void cslSetOutcome(uint8_t outcome) {
   txn.outcome = outcome;
   txn.outcomeReady = true;
+  if (sx1276::active) {
+    sx1276::fixedGain = false;
+    sx1276::settleRx();
+  }
 }
 
 static size_t cslAppendFollowBody(uint8_t *out, size_t off, const uint8_t *ack, uint8_t ackLen,
@@ -1789,6 +1809,7 @@ static void cslSendData() {
   }
   // ccSendFrame clears what the wake burst left in the RX FIFO before the Data
   // frame goes out, so the Enhanced ACK lands in an empty FIFO.
+  if (sx1276::active) sx1276::fixedGain = txn.job.kind != JOB_RA && ackAtFixedGain(txn.job.shortAddr);
   bool ok = ccSendFrame(txn.job.data, txn.job.dataLen);
   if (!ok) {
     cslCompleteNow(OUT_TXFAIL);
@@ -1928,7 +1949,7 @@ static void cslStepAck(uint64_t now) {
   // A GDO0 edge from before the Data frame is not the edge of this ACK: an
   // anchor placed on it misses by up to a period.
   if (stampUs < txn.windowEndUs - (uint64_t)txn.job.ackTmoMs * 1000ULL) stampUs = nowUs();
-  anchorStore(txn.job.shortAddr, raw + 1, stampUs);
+  anchorStore(txn.job.shortAddr, raw + 1, raw[30], stampUs);
   if ((txn.job.flags & CSL_FLAG_FOLLOW) == 0) {
     cslCompleteNow(OUT_OK);
     return;
