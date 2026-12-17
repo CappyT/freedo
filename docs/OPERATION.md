@@ -527,7 +527,11 @@ Read the state in `GET /api/health`: `calibrated` and `calibration.state`, which
 setup shows the same count. The count stays at 0 until a device is paired and talks. If it stays at
 0 after that, the bridge hears nothing: check the board and the antenna.
 
-To measure again, for example after you change the bridge, press Calibrate again on the page First
+The database holds one value, and it belongs to one board. A value from a CC1101 board does not fit
+an SX1276 board or the other way round, because the two count from another crystal offset. Measure
+again after each change of the board: the daemon does not see the change by itself.
+
+To measure again, press Calibrate again on the page First
 setup, or call `POST /api/radio/calibrate`. Under the add-on, only a Home Assistant administrator
 can do this without the token. The daemon forgets the stored value, the radio sets the register back
 to 0x34, and then it measures. The log shows `receiver calibration: stored value forgotten, FSCTRL0

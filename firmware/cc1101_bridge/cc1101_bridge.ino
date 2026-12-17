@@ -62,6 +62,9 @@ static const int SX_PIN_DIO0 = 26;
 static const int SX_PIN_DIO1 = 33;
 static const int SX_PIN_RESET[] = {23, 14};
 
+static const uint8_t CC_FIND_TRIES = 3;
+static const uint32_t CC_FIND_WAIT_MS = 20;
+
 // --------------------------------------------------------------- serial layout
 
 // Firmware before v2.10 used 921600. A CH340 adapter on a shared USB 2.0 full-speed bus lost
@@ -2907,7 +2910,7 @@ static void wdtInit() {
   if (esp_task_wdt_reconfigure(&cfg) != ESP_OK) esp_task_wdt_init(&cfg);
 }
 
-// Start SPI on the pins in force and reset the chip.
+// Start SPI on the pins in force.
 static void spiStart() {
   pinMode(PIN_CS, OUTPUT);
   csHigh();
@@ -2919,19 +2922,30 @@ static void spiStart() {
   gpio_set_drive_capability((gpio_num_t)PIN_SCK, GPIO_DRIVE_CAP_0);
   gpio_set_drive_capability((gpio_num_t)PIN_MOSI, GPIO_DRIVE_CAP_0);
   gpio_set_drive_capability((gpio_num_t)PIN_CS, GPIO_DRIVE_CAP_0);
-  manualReset();
 }
 
 static void spiStop() {
   SPI.end();
+  pinMode(PIN_SCK, INPUT);
+  pinMode(PIN_MOSI, INPUT);
   pinMode(PIN_CS, INPUT);
 }
 
-// The reset wrote both registers. An open MISO line cannot return what was written.
+// Reset the chip on the CC1101 wiring and see whether it took the two registers. An open MISO
+// line cannot return what was written. A CC1101 that is slow to start gets more tries, because
+// the search for an SX1276 uses two of its lines.
 static bool cc1101Present() {
-  return ccReadReg(CC_IOCFG0) == GDO_CFG_LOW && ccReadReg(CC_IOCFG2) == GDO_CFG_LOW;
+  for (uint8_t i = 0; i < CC_FIND_TRIES; i++) {
+    if (i != 0) delay(CC_FIND_WAIT_MS);
+    manualReset();
+    if (ccReadReg(CC_IOCFG0) == GDO_CFG_LOW && ccReadReg(CC_IOCFG2) == GDO_CFG_LOW) return true;
+  }
+  return false;
 }
 
+// Look for an SX1276 on the pins of its board. On a CC1101 board these are its CS as SCK and its
+// SCK as CS. The CC1101 then sees one clock edge at most while it is selected, never a byte. Its
+// MOSI is a reset line of the SX1276 board, and only a chip that passed the probe gets a reset.
 static bool sx1276Present() {
   const int cc[] = {PIN_SCK, PIN_MISO, PIN_MOSI, PIN_CS, PIN_GDO0, PIN_GDO2};
   PIN_SCK = SX_PIN_SCK;
@@ -2940,19 +2954,16 @@ static bool sx1276Present() {
   PIN_CS = SX_PIN_CS;
   PIN_GDO0 = SX_PIN_DIO0;
   PIN_GDO2 = SX_PIN_DIO1;
-  for (int pin : SX_PIN_RESET) {
-    sx1276::active = true;
-    sx1276::pinReset = pin;
-    spiStart();
-    // Only the reset line that is wired clears a register the probe wrote.
-    if (sx1276::probe()) {
-      sx1276::write(sx1276::REG_SYNC, 0xA5);
+  spiStart();
+  if (sx1276::probe()) {
+    for (int pin : SX_PIN_RESET) {
+      if (!sx1276::resets(pin)) continue;
+      sx1276::active = true;
       manualReset();
-      if (sx1276::read(sx1276::REG_SYNC) != 0xA5) return true;
+      return true;
     }
-    spiStop();
   }
-  sx1276::active = false;
+  spiStop();
   PIN_SCK = cc[0];
   PIN_MISO = cc[1];
   PIN_MOSI = cc[2];
@@ -2968,7 +2979,9 @@ static void radioStart() {
   spiStart();
   if (cc1101Present()) return;
   spiStop();
-  if (!sx1276Present()) spiStart();
+  if (sx1276Present()) return;
+  spiStart();
+  manualReset();
 }
 
 void setup() {
