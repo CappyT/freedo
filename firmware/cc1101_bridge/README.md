@@ -542,14 +542,31 @@ use `tcp://<address>` as the port. The link is encrypted and authenticated with 
 (AES-256-GCM, see `link_tcp.h`), because the serial protocol carries the network key of the plant
 when a pair window opens. The settings are in the flash of the ESP32 in clear text.
 
+### Setup page
+
+A bridge with no network opens an access point 15 seconds after its start, when no USB host spoke.
+Join `freedo-bridge-xxxx` with the password `freedo-setup` and open `http://192.168.4.1`. The page
+stores the network and shows the new key once. The access point then moves to the channel of the
+network, and a phone can lose it before the page shows the address. The router lists the bridge as
+`freedo-bridge`. The password is public, so do the setup with nobody else in range, or over USB.
+
+A bridge that does not reach its stored network for 3 minutes after a start opens the access point
+too. Its password is then the first 16 digits of the key, and the key stays the same. The access
+point closes after 10 minutes, 2 minutes after the bridge is on the network, or at the first
+request over USB. A power cycle opens it again.
+
+### Operation
+
 One host at a time uses the bridge. A request over USB ends a Wi-Fi session. The timed operations
 run on the bridge, so the delay of the network does not move them. `freedo-dev wifi --clear` turns
 the link off. A flash of the merged image erases the settings, and the application image at `0x10000`
 keeps them.
 
 Status: tested with one board on one home network, over an SX1276 radio. A PING took 5 to 7 ms
-(median) and at most 100 ms, against 3 ms over USB. Fewer weak frames arrived with Wi-Fi on. Use
-USB when a device is hard to hear.
+(median) and at most 130 ms, against 3 ms over USB. Wi-Fi traffic costs weak frames on that board:
+below -80 dBm about a quarter of the frames had a bad CRC, against 4 % with Wi-Fi idle, and a lower
+Wi-Fi transmit power changed nothing. Strong frames showed no difference. Put the bridge near the
+devices, or use USB when a device is hard to hear.
 
 ## Wiring
 
