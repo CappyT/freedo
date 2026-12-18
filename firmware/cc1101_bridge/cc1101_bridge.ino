@@ -44,12 +44,26 @@
 
 // ---------------------------------------------------------------- board wiring
 
-static const int PIN_SCK = 18;
-static const int PIN_MISO = 21;  // moved off GPIO19 (suspected dead input)
-static const int PIN_MOSI = 23;
-static const int PIN_CS = 5;
-static const int PIN_GDO0 = 25;
-static const int PIN_GDO2 = 26;
+// The CC1101 wiring. setup() replaces it when it finds an SX1276 board instead.
+static int PIN_SCK = 18;
+static int PIN_MISO = 21;  // moved off GPIO19 (suspected dead input)
+static int PIN_MOSI = 23;
+static int PIN_CS = 5;
+static int PIN_GDO0 = 25;
+static int PIN_GDO2 = 26;
+
+// LILYGO LoRa32 with an SX1276. DIO0 and DIO1 take the place of GDO0 and GDO2. The reset
+// line is GPIO23 on V2.1 and GPIO14 on V1.
+static const int SX_PIN_SCK = 5;
+static const int SX_PIN_MISO = 19;
+static const int SX_PIN_MOSI = 27;
+static const int SX_PIN_CS = 18;
+static const int SX_PIN_DIO0 = 26;
+static const int SX_PIN_DIO1 = 33;
+static const int SX_PIN_RESET[] = {23, 14};
+
+static const uint8_t CC_FIND_TRIES = 3;
+static const uint32_t CC_FIND_WAIT_MS = 20;
 
 // --------------------------------------------------------------- serial layout
 
@@ -247,6 +261,9 @@ static const uint8_t BAD_LEVEL_SHORT = 1;
 static const uint8_t BAD_LEVEL_HEAD = 2;
 // The length byte of an Enhanced ACK: a device that sent one was awake at the sample.
 static const uint8_t CSL_ACK_LEN_BYTE = 29;
+// An SX1276 takes the Enhanced ACK of a peer up to this level at a fixed gain (sx1276.h). It is
+// tested up to -47 dBm. A stronger one could overload the receiver, so the AGC stays on for it.
+static const int FIXED_GAIN_MAX_DBM = -40;
 static const uint8_t CSL_INBOUND_DEPTH = 32;
 
 // A batch of CSL_NEIGHBOR_DEPTH jobs for one neighbour has to be admitted while
@@ -324,6 +341,9 @@ static const size_t OUT_BUF_MAX = 4 + MAX_PAYLOAD;
 
 static const uint32_t RADIO_IDLE_TICK_MS = 8;
 static const uint32_t RX_ASSEMBLE_TICK_MS = 5;  // FIFO fills in ~10 ms at 50 kBaud
+// An SX1276 looks at its FIFO by the clock and leaves a look that comes early empty-handed, so
+// it needs the next look sooner (sx1276::rxPump).
+static const uint32_t RX_ASSEMBLE_TICK_SX_MS = 2;
 // Before the first byte of a frame the assembler is idle, so a lost GDO2 edge
 // leaves this tick as the only pump. The 64-byte FIFO overflows ~11 ms after the
 // frame starts, so the tick has to stay well below that.
@@ -377,6 +397,7 @@ struct CslAnchor {
   bool valid;
   uint8_t shortAddr[2];
   uint8_t misses;
+  uint8_t rssi;  // of the last Enhanced ACK, as the CC1101 encodes it
   uint64_t sampleUs;
   uint64_t refreshUs;
 };
@@ -719,6 +740,12 @@ static void IRAM_ATTR gdo2Isr() {
   }
 }
 
+#include "sx1276.h"
+
+static uint32_t rxAssembleTickMs() {
+  return sx1276::active ? RX_ASSEMBLE_TICK_SX_MS : RX_ASSEMBLE_TICK_MS;
+}
+
 // --------------------------------------------------------------- SPI primitives
 
 static void spiUseFast(bool fast) {
@@ -729,6 +756,10 @@ static void spiUseFast(bool fast) {
 // Full-duplex transfer of n bytes in place, framed by CS. Do not read MISO to
 // poll the chip-ready line: the ESP32 SPI peripheral owns that matrix input.
 static bool spiXfer(uint8_t *p, size_t n) {
+  if (sx1276::active) {
+    sx1276::xfer(p, n);
+    return true;
+  }
   SPI.beginTransaction(*spiActive);
   csLow();
   delayMicroseconds(spiSettleUs);
@@ -777,6 +808,10 @@ static uint8_t ccReadReg(uint8_t addr) {
 // core takes the bytes to send as 32-bit words, so the buffer is a whole number of words.
 static void ccReadFifo(uint8_t *dst, uint8_t n) {
   if (n > FIFO_SIZE) n = FIFO_SIZE;
+  if (sx1276::active) {
+    for (uint8_t i = 0; i < n; i++) dst[i] = sx1276::rxPop();
+    return;
+  }
   uint32_t words[FIFO_SIZE / 4] = {0};
   SPI.beginTransaction(*spiActive);
   csLow();
@@ -820,19 +855,23 @@ static void ccEnsureRx() {
 static void manualReset() {
   configured = false;
   spiUseFast(false);
-  csHigh();
-  delayMicroseconds(5);
-  csLow();
-  delayMicroseconds(10);
-  csHigh();
-  delayMicroseconds(45);
-  SPI.beginTransaction(spiSlow);
-  csLow();
-  delayMicroseconds(SPI_SLOW_SETTLE_US);
-  SPI.transfer(CC_SRES);
-  delayMicroseconds(SPI_SLOW_SETTLE_US);
-  csHigh();
-  SPI.endTransaction();
+  if (sx1276::active) {
+    sx1276::reset();
+  } else {
+    csHigh();
+    delayMicroseconds(5);
+    csLow();
+    delayMicroseconds(10);
+    csHigh();
+    delayMicroseconds(45);
+    SPI.beginTransaction(spiSlow);
+    csLow();
+    delayMicroseconds(SPI_SLOW_SETTLE_US);
+    SPI.transfer(CC_SRES);
+    delayMicroseconds(SPI_SLOW_SETTLE_US);
+    csHigh();
+    SPI.endTransaction();
+  }
   // The reset ends when SO goes low, but the SPI peripheral owns MISO. A read
   // back of both registers confirms that the chip took the writes.
   for (uint8_t i = 0; i < GDO_QUIET_TRIES; i++) {
@@ -1198,7 +1237,7 @@ static bool rxDuePump(uint64_t now) {
     gdoSeenSeq = seq;
     return true;
   }
-  uint32_t tickMs = rxAssembling() ? RX_ASSEMBLE_TICK_MS : RX_HOUSEKEEP_TICK_MS;
+  uint32_t tickMs = rxAssembling() ? rxAssembleTickMs() : RX_HOUSEKEEP_TICK_MS;
   return now - lastPumpUs >= (uint64_t)tickMs * 1000ULL;
 }
 
@@ -1217,7 +1256,7 @@ static bool rxWaitFrame(uint32_t tmoMs, uint8_t *dst, size_t *len, uint64_t *sta
     now = nowUs();
     if (now >= deadline) return false;
     uint64_t left = (deadline - now) / 1000ULL;
-    uint32_t tickMs = rxAssembling() ? RX_ASSEMBLE_TICK_MS : RX_HOUSEKEEP_TICK_MS;
+    uint32_t tickMs = rxAssembling() ? rxAssembleTickMs() : RX_HOUSEKEEP_TICK_MS;
     radioWait(left < tickMs ? (uint32_t)left : tickMs);
     esp_task_wdt_reset();
   }
@@ -1415,7 +1454,7 @@ static int8_t anchorIndex(const uint8_t *shortAddr) {
   return -1;
 }
 
-static void anchorStore(const uint8_t *shortAddr, const uint8_t *ack, uint64_t stampUs) {
+static void anchorStore(const uint8_t *shortAddr, const uint8_t *ack, uint8_t rssi, uint64_t stampUs) {
   uint16_t phase = (uint16_t)ack[21] | ((uint16_t)ack[22] << 8);
   int8_t idx = anchorIndex(shortAddr);
   if (idx < 0) {
@@ -1448,6 +1487,7 @@ static void anchorStore(const uint8_t *shortAddr, const uint8_t *ack, uint64_t s
   a->sampleUs = (stampUs >= back) ? stampUs - back : stampUs + CSL_PERIOD_US - back;
   a->refreshUs = stampUs;
   a->misses = 0;
+  a->rssi = rssi;
   a->valid = true;
 }
 
@@ -1463,6 +1503,14 @@ static int8_t anchorForJob(const CslJob *job) {
   int8_t idx = anchorIndex(job->shortAddr);
   if (idx >= 0 && (job->flags & CSL_FLAG_BOOTSTRAP) && cslAnchors[idx].misses != 0) return -1;
   return idx;
+}
+
+// Only for a peer whose last Enhanced ACK came in and was not too strong. After a miss, the next
+// job runs with the AGC.
+static bool ackAtFixedGain(const uint8_t *shortAddr) {
+  int8_t idx = anchorIndex(shortAddr);
+  return idx >= 0 && cslAnchors[idx].misses == 0 &&
+         (int)(int8_t)cslAnchors[idx].rssi <= 2 * (FIXED_GAIN_MAX_DBM + RSSI_OFFSET_DBM);
 }
 
 // Half the wake train around a sample: the base guard plus the clock error that
@@ -1579,7 +1627,10 @@ static void cslQueueClear() {
   cslInboundHead = cslInboundTail = cslInboundCount = 0;
   // A synchronous CSLTX or a Router Advertisement still owes the host a reply,
   // so only a queued transaction is cancelled here.
-  if (!txn.active || txn.job.kind == JOB_QUEUED) memset(&txn, 0, sizeof(txn));
+  if (!txn.active || txn.job.kind == JOB_QUEUED) {
+    memset(&txn, 0, sizeof(txn));
+    sx1276::fixedGain = false;
+  }
 }
 
 // -------------------------------------------------------------- CSL validation
@@ -1658,6 +1709,10 @@ static uint8_t cslWireStatus(uint8_t outcome) {
 static void cslSetOutcome(uint8_t outcome) {
   txn.outcome = outcome;
   txn.outcomeReady = true;
+  if (sx1276::active) {
+    sx1276::fixedGain = false;
+    sx1276::settleRx();
+  }
 }
 
 static size_t cslAppendFollowBody(uint8_t *out, size_t off, const uint8_t *ack, uint8_t ackLen,
@@ -1761,6 +1816,7 @@ static void cslSendData() {
   }
   // ccSendFrame clears what the wake burst left in the RX FIFO before the Data
   // frame goes out, so the Enhanced ACK lands in an empty FIFO.
+  if (sx1276::active) sx1276::fixedGain = txn.job.kind != JOB_RA && ackAtFixedGain(txn.job.shortAddr);
   bool ok = ccSendFrame(txn.job.data, txn.job.dataLen);
   if (!ok) {
     cslCompleteNow(OUT_TXFAIL);
@@ -1900,7 +1956,7 @@ static void cslStepAck(uint64_t now) {
   // A GDO0 edge from before the Data frame is not the edge of this ACK: an
   // anchor placed on it misses by up to a period.
   if (stampUs < txn.windowEndUs - (uint64_t)txn.job.ackTmoMs * 1000ULL) stampUs = nowUs();
-  anchorStore(txn.job.shortAddr, raw + 1, stampUs);
+  anchorStore(txn.job.shortAddr, raw + 1, raw[30], stampUs);
   if ((txn.job.flags & CSL_FLAG_FOLLOW) == 0) {
     cslCompleteNow(OUT_OK);
     return;
@@ -2145,7 +2201,7 @@ static void streamWindow(uint32_t durMs, uint8_t matchOff, const uint8_t *match,
       continue;
     }
     uint64_t left = (end - now) / 1000ULL;
-    uint32_t tickMs = rxAssembling() ? RX_ASSEMBLE_TICK_MS : RX_HOUSEKEEP_TICK_MS;
+    uint32_t tickMs = rxAssembling() ? rxAssembleTickMs() : RX_HOUSEKEEP_TICK_MS;
     if (left < tickMs) tickMs = (uint32_t)left;
     radioWait(tickMs);
   }
@@ -2691,7 +2747,7 @@ static uint32_t radioWaitMs() {
     } else {
       cap = 0;
     }
-    if (rxAssembling() && cap > RX_ASSEMBLE_TICK_MS) cap = RX_ASSEMBLE_TICK_MS;
+    if (rxAssembling() && cap > rxAssembleTickMs()) cap = rxAssembleTickMs();
     return cap;
   }
   if (cslCanSchedule()) {
@@ -2699,7 +2755,7 @@ static uint32_t radioWaitMs() {
       if (cslNeighbors[i].used && cslNeighbors[i].count != 0) return 0;
     }
   }
-  return rxAssembling() ? RX_ASSEMBLE_TICK_MS : RADIO_IDLE_TICK_MS;
+  return rxAssembling() ? rxAssembleTickMs() : RADIO_IDLE_TICK_MS;
 }
 
 static void radioTask(void *) {
@@ -2882,14 +2938,8 @@ static void wdtInit() {
   if (esp_task_wdt_reconfigure(&cfg) != ESP_OK) esp_task_wdt_init(&cfg);
 }
 
-void setup() {
-  Serial.setRxBufferSize(SERIAL_RX_BUF);
-  Serial.setTxBufferSize(SERIAL_TX_BUF);
-  // The core clocks a UART at 250000 baud or less from the 1 MHz reference tick. At 230400 the
-  // divisor is 4.3 and a CH340 adapter garbled 28 of 100 replies. The 80 MHz APB clock gave none.
-  Serial.setClockSource(UART_CLK_SRC_APB);
-  Serial.begin(SERIAL_BAUD);
-
+// Start SPI on the pins in force.
+static void spiStart() {
   pinMode(PIN_CS, OUTPUT);
   csHigh();
   pinMode(PIN_GDO0, INPUT);
@@ -2900,7 +2950,77 @@ void setup() {
   gpio_set_drive_capability((gpio_num_t)PIN_SCK, GPIO_DRIVE_CAP_0);
   gpio_set_drive_capability((gpio_num_t)PIN_MOSI, GPIO_DRIVE_CAP_0);
   gpio_set_drive_capability((gpio_num_t)PIN_CS, GPIO_DRIVE_CAP_0);
+}
+
+static void spiStop() {
+  SPI.end();
+  pinMode(PIN_SCK, INPUT);
+  pinMode(PIN_MOSI, INPUT);
+  pinMode(PIN_CS, INPUT);
+}
+
+// Reset the chip on the CC1101 wiring and see whether it took the two registers. An open MISO
+// line cannot return what was written. A CC1101 that is slow to start gets more tries, because
+// the search for an SX1276 uses two of its lines.
+static bool cc1101Present() {
+  for (uint8_t i = 0; i < CC_FIND_TRIES; i++) {
+    if (i != 0) delay(CC_FIND_WAIT_MS);
+    manualReset();
+    if (ccReadReg(CC_IOCFG0) == GDO_CFG_LOW && ccReadReg(CC_IOCFG2) == GDO_CFG_LOW) return true;
+  }
+  return false;
+}
+
+// Look for an SX1276 on the pins of its board. On a CC1101 board these are its CS as SCK and its
+// SCK as CS. The CC1101 then sees one clock edge at most while it is selected, never a byte. Its
+// MOSI is a reset line of the SX1276 board, and only a chip that passed the probe gets a reset.
+static bool sx1276Present() {
+  const int cc[] = {PIN_SCK, PIN_MISO, PIN_MOSI, PIN_CS, PIN_GDO0, PIN_GDO2};
+  PIN_SCK = SX_PIN_SCK;
+  PIN_MISO = SX_PIN_MISO;
+  PIN_MOSI = SX_PIN_MOSI;
+  PIN_CS = SX_PIN_CS;
+  PIN_GDO0 = SX_PIN_DIO0;
+  PIN_GDO2 = SX_PIN_DIO1;
+  spiStart();
+  if (sx1276::probe()) {
+    for (int pin : SX_PIN_RESET) {
+      if (!sx1276::resets(pin)) continue;
+      sx1276::active = true;
+      manualReset();
+      return true;
+    }
+  }
+  spiStop();
+  PIN_SCK = cc[0];
+  PIN_MISO = cc[1];
+  PIN_MOSI = cc[2];
+  PIN_CS = cc[3];
+  PIN_GDO0 = cc[4];
+  PIN_GDO2 = cc[5];
+  return false;
+}
+
+// Find the radio. A board that answers as neither stays on the CC1101 wiring, and the host
+// reports the fault.
+static void radioStart() {
+  spiStart();
+  if (cc1101Present()) return;
+  spiStop();
+  if (sx1276Present()) return;
+  spiStart();
   manualReset();
+}
+
+void setup() {
+  Serial.setRxBufferSize(SERIAL_RX_BUF);
+  Serial.setTxBufferSize(SERIAL_TX_BUF);
+  // The core clocks a UART at 250000 baud or less from the 1 MHz reference tick. At 230400 the
+  // divisor is 4.3 and a CH340 adapter garbled 28 of 100 replies. The 80 MHz APB clock gave none.
+  Serial.setClockSource(UART_CLK_SRC_APB);
+  Serial.begin(SERIAL_BAUD);
+
+  radioStart();
 
   cslPoolInit();
   cslQueueClear();

@@ -522,7 +522,35 @@ freedo-dev config -p /dev/ttyUSB0
 ```
 
 `freedo-dev ping` prints `CC1101BRIDGE v2.11 (<build>)`. `freedo-dev config` prints
-VERSION `0x04` or `0x14` for a live CC1101.
+VERSION `0x04` or `0x14` for a live CC1101 and `0x12` for an SX1276.
+
+## SX1276 boards
+
+The same image runs on a LILYGO LoRa32 with an SX1276 (868 MHz). At start the firmware looks for a
+CC1101 on the wiring below, three times, and then for an SX1276 on the pins of that board. It takes
+the board for an SX1276 only when the version reads right twice and a register keeps a value that the
+reset then clears. A CC1101 bridge runs the same radio code as before.
+
+`sx1276.h` answers the CC1101 SPI protocol: the host writes its CC1101 register set, and the
+backend derives the SX1276 settings from it. What differs:
+
+- The SX1276 has no clear channel assessment in hardware. The backend checks the RSSI and the sync
+  word before an STX from RX.
+- FREQEST is the AFC value of the preamble. FSCTRL0 counts from `0x34`, the value an uncalibrated
+  host starts from, because the crystal of these boards is close to nominal. A calibration that was
+  stored with another board does not fit: measure again after a change of the board, see
+  [Radio calibration](../../docs/OPERATION.md#radio-calibration).
+- LQI is always 0. The SX1276 has none.
+- The receiver starts right after the Data frame of a CSL job, and the Enhanced ACK follows within
+  0.5 ms. Its preamble lasts 0.64 ms, and the AGC, the preamble detector and the AFC need most of it. With
+  them on, 92 of 101 Enhanced ACKs of one valve at -48 dBm came in. At a fixed maximum gain, with no
+  AFC and no preamble detector, 98 of 98 did. The bridge receives the Enhanced ACK in this way from a peer
+  whose last one was at most -40 dBm. After a miss, the next job has the AGC on again.
+
+Status: tested on one board. The receive path ran against a live plant, with frames of up to 114
+bytes and the automatic calibration. Below about -90 dBm many frames have a bad CRC. The transmit
+path paired one valve (firmware 215.1) and wrote a zone setpoint to it. The output power is not
+measured.
 
 ## Wiring
 
