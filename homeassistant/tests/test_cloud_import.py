@@ -63,18 +63,25 @@ def test_hot_water_without_a_temperature_has_no_schedule():
     assert got["blocks"] == []
 
 
+class Content:
+    def __init__(self, raw):
+        self.raw = raw
+
+    async def iter_chunked(self, size):
+        for at in range(0, len(self.raw), size):
+            yield self.raw[at : at + size]
+
+
 class Reply:
     def __init__(self, status, body):
-        self.status, self.body = status, body
+        self.status = status
+        self.content = Content(body if isinstance(body, bytes) else json.dumps(body).encode())
 
     async def __aenter__(self):
         return self
 
     async def __aexit__(self, *_):
         return False
-
-    async def json(self, content_type=None):
-        return self.body
 
 
 class Session:
@@ -122,6 +129,7 @@ async def test_client_logs_in_and_only_reads():
     assert snapshot["timezone"] == "Europe/Rome"
     assert [z["name"] for z in snapshot["zones"]] == ["Lounge"]
     assert {m for m, url, _ in session.calls if "my.tado.com" in url} == {"GET"}
+    assert client._token == ""
 
 
 @pytest.mark.asyncio
@@ -132,3 +140,44 @@ async def test_client_logs_in_and_only_reads():
 async def test_client_reports_a_failed_read(reply, error):
     with pytest.raises(error):
         await cloud.CloudClient(Session({"/me": reply})).homes()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "replies",
+    [
+        {"/homes/5": (200, None)},
+        {"/homes/5": (200, b"<html>")},
+        {"/homes/5/zones": (200, {"errors": []})},
+        {"/homes/5/zones": (200, None)},
+        {"/homes/5/zones": (200, [{"type": "HEATING", "name": "Lounge"}])},
+        {"/homes/5/zones": (200, [{**ROOM, "openWindowDetection": {"enabled": True, "timeoutInSeconds": "soon"}}])},
+        {"/activeTimetable": (200, {"kind": "ONE_DAY"})},
+        {"/blocks": (200, [{"setting": {"power": "OFF"}}])},
+        {"/blocks": (200, ["MONDAY"])},
+        {"/earlyStart": (200, 1)},
+        {"/homes/5/zones": (200, b" " * (cloud.MAX_BODY + 1))},
+    ],
+)
+async def test_client_reports_a_malformed_answer(replies):
+    session = Session(
+        {
+            "/homes/5": (200, {"dateTimeZone": "Europe/Rome"}),
+            "/homes/5/zones": (200, [ROOM]),
+            "/activeTimetable": (200, {"id": 0}),
+            "/blocks": (200, []),
+            **replies,
+        }
+    )
+    client = cloud.CloudClient(session)
+    client._token = "synthetic-token"
+    with pytest.raises(cloud.CloudError):
+        await client.snapshot("5")
+    assert client._token == ""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body", [None, [], {"homes": [{"name": "Home"}]}, {"homes": 5}])
+async def test_client_reports_malformed_homes(body):
+    with pytest.raises(cloud.CloudError):
+        await cloud.CloudClient(Session({"/me": (200, body)})).homes()

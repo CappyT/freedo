@@ -115,6 +115,7 @@
       "cloud_pending": "tado does not show the login as confirmed yet. Confirm it on the tado page, wait a few seconds and submit again.",
       "cloud_expired": "The login expired or was refused. Use the new link.",
       "cloud_failed": "The tado cloud did not answer as expected. The Home Assistant log shows the reason. Submit again.",
+      "cloud_read_failed": "freedo could not read the home. The Home Assistant log shows the reason. Log in again with the new link.",
       "cloud_choose": "Select one room at least."
     },
     "abort": {

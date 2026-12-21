@@ -319,6 +319,10 @@ class FreedoOptionsFlow(OptionsFlowWithReload):
             except CloudError as err:
                 _LOGGER.warning("Import: %s", err)
                 errors["base"] = "cloud_failed"
+        return await self._cloud_login_form(errors)
+
+    async def _cloud_login_form(self, errors: dict[str, str]) -> ConfigFlowResult:
+        """Show the link of the open login, or of a new one."""
         if self._cloud is None:
             cloud = CloudClient(async_get_clientsession(self.hass))
             try:
@@ -338,15 +342,11 @@ class FreedoOptionsFlow(OptionsFlowWithReload):
     async def async_step_cloud_home(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        errors: dict[str, str] = {}
         if user_input is not None:
             try:
                 return await self._read_home(user_input[CONF_HOME])
             except CloudRateLimit:
                 return self.async_abort(reason="cloud_rate_limit")
-            except CloudError as err:
-                _LOGGER.warning("Import: %s", err)
-                errors["base"] = "cloud_failed"
         homes = [selector.SelectOptionDict(value=i, label=n) for i, n in self._homes.items()]
         schema = vol.Schema(
             {
@@ -357,12 +357,20 @@ class FreedoOptionsFlow(OptionsFlowWithReload):
                 )
             }
         )
-        return self.async_show_form(step_id="cloud_home", data_schema=schema, errors=errors)
+        return self.async_show_form(step_id="cloud_home", data_schema=schema)
 
     async def _read_home(self, home: str) -> ConfigFlowResult:
-        """Read the home and let the daemon say what an import would write."""
+        """Read the home and let the daemon say what an import would write. The login
+        ends with the read, so after a failed one the user logs in again."""
         assert self._cloud is not None
-        self._snapshot = await self._cloud.snapshot(home)
+        cloud, self._cloud = self._cloud, None
+        try:
+            self._snapshot = await cloud.snapshot(home)
+        except CloudRateLimit:
+            raise
+        except CloudError as err:
+            _LOGGER.warning("Import: %s", err)
+            return await self._cloud_login_form({"base": "cloud_read_failed"})
         if not self._snapshot["zones"]:
             return self.async_abort(reason="cloud_no_room")
         client = self.config_entry.runtime_data.client

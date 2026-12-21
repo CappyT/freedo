@@ -177,6 +177,7 @@ const TOKEN_ONLY = [
 	'PUT /api/install/devices/0201/interface_module',
 	'POST /api/install/import/login',
 	'GET /api/install/import/login',
+	'DELETE /api/install/import/login',
 	'POST /api/install/import/read',
 	'POST /api/install/import'
 ];

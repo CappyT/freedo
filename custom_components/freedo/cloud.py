@@ -2,7 +2,8 @@
 
 It logs in with the OAuth device code of tado: the user confirms the login on the
 tado website, so freedo never sees the password. The access token lives in this
-object only, and the refresh token of the answer is dropped. snapshot() returns the
+object until a read of the rooms ends, with or without a result, and the refresh
+token of the answer is dropped. snapshot() returns the
 rooms, weekly programs and room settings in the form of POST /api/install/import,
 with no personal data.
 
@@ -12,6 +13,9 @@ This module imports nothing from Home Assistant, so the unit tests run without i
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Iterator
+from contextlib import contextmanager
+import json
 from typing import Any
 
 import aiohttp
@@ -20,6 +24,7 @@ import aiohttp
 CLIENT_ID = "1bb50063-6b0c-4d11-bd99-387f4a91cc46"
 AUTH_URL = "https://login.tado.com/oauth2"
 API_URL = "https://my.tado.com/api/v2"
+MAX_BODY = 4 << 20
 
 
 class CloudError(Exception):
@@ -38,6 +43,18 @@ class CloudRateLimit(CloudError):
     """The account has no API request left for today."""
 
 
+@contextmanager
+def _well_formed() -> Iterator[None]:
+    """Report an answer of another form than expected as a CloudError."""
+    try:
+        yield
+    except (KeyError, AttributeError, TypeError, ValueError) as err:
+        # Without the message, which can hold a part of the answer.
+        raise CloudError(
+            f"tado cloud: an answer that freedo cannot read ({type(err).__name__})"
+        ) from None
+
+
 class CloudClient:
     """One login and the reads of one import."""
 
@@ -52,9 +69,14 @@ class CloudClient:
             async with self._session.request(
                 method, url, timeout=self._timeout, **kwargs
             ) as resp:
+                raw = bytearray()
+                async for chunk in resp.content.iter_chunked(1 << 16):
+                    raw += chunk
+                    if len(raw) > MAX_BODY:
+                        raise CloudError("tado cloud: an answer that is too large")
                 try:
-                    body = await resp.json(content_type=None)
-                except ValueError:
+                    body = json.loads(raw)
+                except (ValueError, RecursionError):
                     body = None
                 return resp.status, body
         except (aiohttp.ClientError, asyncio.TimeoutError) as err:
@@ -70,11 +92,9 @@ class CloudClient:
         )
         if status != 200 or not isinstance(body, dict):
             raise CloudError(f"tado cloud: login HTTP {status}")
-        try:
-            self._device_code = body["device_code"]
-            return body["verification_uri_complete"], body["user_code"]
-        except KeyError as err:
-            raise CloudError(f"tado cloud: the login answer has no {err}") from err
+        with _well_formed():
+            self._device_code = str(body["device_code"])
+            return str(body["verification_uri_complete"]), str(body["user_code"])
 
     async def finish_login(self) -> None:
         """Fetch the access token of a login that the user confirmed."""
@@ -90,8 +110,9 @@ class CloudClient:
             },
         )
         body = body if isinstance(body, dict) else {}
-        if status == 200 and body.get("access_token"):
-            self._token = body["access_token"]
+        token = body.get("access_token")
+        if status == 200 and token and isinstance(token, str):
+            self._token = token
             return
         error = body.get("error")
         if error in ("authorization_pending", "slow_down"):
@@ -115,10 +136,18 @@ class CloudClient:
     async def homes(self) -> dict[str, str]:
         """The homes of the account, name by id."""
         me = await self._get("me")
-        return {str(h["id"]): str(h.get("name") or h["id"]) for h in me.get("homes") or []}
+        with _well_formed():
+            return {str(h["id"]): str(h.get("name") or h["id"]) for h in me.get("homes") or []}
 
     async def snapshot(self, home: str) -> dict[str, Any]:
-        """The rooms of the home, about five requests a room."""
+        """The rooms of the home, about five requests a room. The login ends with it."""
+        try:
+            with _well_formed():
+                return await self._snapshot(home)
+        finally:
+            self._token = ""
+
+    async def _snapshot(self, home: str) -> dict[str, Any]:
         info = await self._get(f"homes/{home}")
         zones = []
         for zone in await self._get(f"homes/{home}/zones"):
