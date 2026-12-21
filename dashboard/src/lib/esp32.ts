@@ -220,11 +220,10 @@ class RomLoader {
 			if (start < 0) return undefined;
 			const end = line.input.indexOf(END, start + 1);
 			if (end < 0) return undefined;
-			// Two ends in a row are the end of one frame and the start of the next.
-			const empty = end === start + 1;
 			const raw = line.input.slice(start + 1, end);
-			line.input = line.input.slice(empty ? end : end + 1);
-			if (!empty) return unslip(raw);
+			// The second end stays: it is the start of the next frame when the first one was noise.
+			line.input = line.input.slice(end);
+			if (raw.length > 0) return unslip(raw);
 		}
 	}
 
