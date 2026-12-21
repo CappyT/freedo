@@ -263,6 +263,25 @@ func (e *EmuState) pokeConfigReader(dev *Device, written map[string]bool) {
 	}
 }
 
+// ResendConfig has target read its d/config and zone documents again with no change,
+// as pokeConfigReader does after a change of the zone owner: a valve gets its own
+// document written again, and a read-served device gets the re-read trigger. It
+// reports whether it queued a downlink. A trigger that waits already covers the read.
+func (e *EmuState) ResendConfig(target string, id int) (bool, error) {
+	wire, _, err := e.resolve(target)
+	if err != nil {
+		return false, err
+	}
+	key := hexEUI(wire)
+	if e.refusesConfigWrite(wire) {
+		if e.ConfigRereadQueued(key) {
+			return false, nil
+		}
+		return true, e.queueConfigReread(key)
+	}
+	return e.EnqueueConfigQueued(key, id, ConfigWrite{Resend: true})
+}
+
 // rebuildZones re-derives the zone routing table from the new installation. A
 // zone that survives keeps the members we learned from the traffic we routed,
 // which are the ones no declaration ever put there; a zone that left the

@@ -166,6 +166,7 @@ const TOKEN_ONLY = [
 	'POST /api/nodes/0201/calibrate',
 	'POST /api/nodes/0201/fw',
 	'POST /api/nodes/0201/config',
+	'POST /api/nodes/0201/config/resend',
 	'GET /api/nodes/0201/dbg/mem',
 	'GET /api/nodes/0201/resource',
 	'GET /api/debug/rx',

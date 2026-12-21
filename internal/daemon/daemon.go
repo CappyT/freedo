@@ -2414,6 +2414,7 @@ func (d *daemon) mux() *http.ServeMux {
 	m.HandleFunc("POST /api/nodes/{id}/reboot", d.postReboot)
 	m.HandleFunc("POST /api/nodes/{id}/extui", d.postExtui)
 	m.HandleFunc("POST /api/nodes/{id}/config", d.postConfig)
+	m.HandleFunc("POST /api/nodes/{id}/config/resend", d.postConfigResend)
 	m.HandleFunc("DELETE /api/nodes/{id}/config/offlineScheduleEnabled", d.deleteOfflineSchedule)
 	m.HandleFunc("PUT /api/nodes/{id}/schedule", d.putSchedule)
 	m.HandleFunc("POST /api/boiler/dhw", d.postBoilerDHW)
@@ -4305,31 +4306,58 @@ func (d *daemon) postConfig(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	d.configWrite(w, r, target, nil, func(e *tado.EmuState) error {
+	d.configWrite(w, r, target, nil, func(e *tado.EmuState) (bool, error) {
 		// Read-served devices take no write, so the id matters to nobody.
 		id, err := resolveID(e, inst, n.Short(), b.ID)
 		if err != nil && n.Kind != tado.KindThermostat && n.Kind != tado.KindSensor {
-			return err
+			return false, err
 		}
-		return e.EnqueueConfig(target, id, cw)
+		return e.EnqueueConfigQueued(target, id, cw)
+	})
+}
+
+// postConfigResend has a device read its d/config and zone documents again with no
+// change, as after a change of the zone owner. A valve homes its motor on the write.
+func (d *daemon) postConfigResend(w http.ResponseWriter, r *http.Request) {
+	n, target, ok := d.pathNode(w, r)
+	if !ok {
+		return
+	}
+	var b struct {
+		ID *int `json:"id"`
+	}
+	if !decodeBody(w, r, &b) {
+		return
+	}
+	inst := d.inst.Load()
+	d.configWrite(w, r, target, nil, func(e *tado.EmuState) (bool, error) {
+		id, err := resolveID(e, inst, n.Short(), b.ID)
+		if err != nil && n.Kind != tado.KindThermostat && n.Kind != tado.KindSensor {
+			return false, err
+		}
+		return e.ResendConfig(target, id)
 	})
 }
 
 // configWrite runs a d/config write on the engine and answers how it reaches
-// the device: queued, or served on the device's own next read when the device
-// drops the written document (wall thermostat or wireless sensor). reread tells
+// the device: queued, unchanged when the write leaves the document as it is and
+// queues nothing, or served on the device's own next read when the device drops
+// the written document (wall thermostat or wireless sensor). reread tells
 // whether a trigger that makes that read come at once waits in the queue. extra
 // merges endpoint fields.
 func (d *daemon) configWrite(w http.ResponseWriter, r *http.Request, target string, extra map[string]any,
-	write func(*tado.EmuState) error) {
+	write func(*tado.EmuState) (bool, error)) {
 	v, err := d.doReq(r, func(e *tado.EmuState) (any, error) {
-		if err := write(e); err != nil {
+		queued, err := write(e)
+		if err != nil {
 			return nil, err
 		}
-		body := map[string]any{"queued": true}
+		body := map[string]any{"queued": queued}
 		if e.ServesConfigOnRead(target) {
 			body["queued"], body["served"] = false, true
 			body["reread"] = e.ConfigRereadQueued(target)
+		} else if !queued {
+			body["unchanged"] = true
 		}
 		d.dispatchQueued(e, target)
 		body["pending"] = e.Pending(target)
@@ -4428,12 +4456,12 @@ func (d *daemon) postZoneOffset(w http.ResponseWriter, r *http.Request) {
 	}
 	target := hex.EncodeToString(targetDevice.WireEUI())
 	extra := map[string]any{"zone": zoneNumber, "target": targetName(targetDevice), "offsetC": *b.OffsetC, "mode": mode}
-	d.configWrite(w, r, target, extra, func(e *tado.EmuState) error {
+	d.configWrite(w, r, target, extra, func(e *tado.EmuState) (bool, error) {
 		d.noteOffsetChange(inst, zoneNumber)
 		if mode == tado.OffsetModeDbg2 {
-			return e.EnqueueCalibOffsetDbg2(target, zoneNumber, offset)
+			return true, e.EnqueueCalibOffsetDbg2(target, zoneNumber, offset)
 		}
-		return e.EnqueueConfig(target, zoneNumber, cw)
+		return e.EnqueueConfigQueued(target, zoneNumber, cw)
 	})
 }
 

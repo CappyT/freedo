@@ -4695,8 +4695,15 @@ func initialNodeTable(in *Install, dev *Device) []NodeTableRec {
 // A write to the wall thermostat goes into the document it is served, and only
 // a re-read trigger goes on the queue (serveConfig).
 func (e *EmuState) EnqueueConfig(target string, id int, w ConfigWrite) error {
-	_, err := e.enqueueConfig(target, id, w, OriginUser)
+	_, err := e.EnqueueConfigQueued(target, id, w)
 	return err
+}
+
+// EnqueueConfigQueued is EnqueueConfig and reports whether it queued a write. A write
+// that leaves the document of a valve as it is queues nothing: each write makes a
+// valve home its motor.
+func (e *EmuState) EnqueueConfigQueued(target string, id int, w ConfigWrite) (bool, error) {
+	return e.enqueueConfig(target, id, w, OriginUser)
 }
 
 // enqueueConfig is EnqueueConfig and reports whether it queued a write. The

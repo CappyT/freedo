@@ -194,6 +194,7 @@ does not change the installation or device state.
 | `POST /api/nodes/{id}/reboot` | Restart a device. The body is `{}` or `{"id": N}`. The device keeps its key and joins again. |
 | `POST /api/nodes/{id}/extui` | Write the external interface endpoints. The daemon writes its own endpoints again after its next start. |
 | `POST /api/nodes/{id}/config` | Write chosen `d/config` tags. |
+| `POST /api/nodes/{id}/config/resend` | Have a device read its `d/config` and zone documents again, with no change. |
 | `DELETE /api/nodes/{id}/config/offlineScheduleEnabled` | Remove the per-device offline schedule value. |
 | `PUT /api/nodes/{id}/schedule` | Write the home program of the heating zone of a device, or the document of a device in no heating zone. |
 | `GET`, `POST`, `DELETE /api/nodes/{id}/fw` | Read the firmware state, start or cancel a transfer. |
@@ -1053,7 +1054,17 @@ field stays as it is. The defaults are the captured values: horizontal, notice o
 `POST /api/nodes/{id}/config` writes chosen tags of `d/config`: `tempUnitF`, `calibOffset`,
 `traceEnable`, `lcdVariant`, `stateBits`, `etagHex`, `homeId`, `nodeTable`, `utcOffsetMin`
 and `offlineScheduleEnabled`. A body with `reportIvlSec` gets `400`: this route never writes
-tag `015d`. The [interface module route](#interface-module-id) does.
+tag `015d`. The [interface module route](#interface-module-id) does. A write that leaves the
+document of a valve as it is queues nothing, and the answer carries `"queued": false` and
+`"unchanged": true`: each write makes a valve home its motor.
+
+`POST /api/nodes/{id}/config/resend` has a device read its `d/config` and its zone document
+again with no change, as the daemon does after a change of the zone owner. A valve gets its own
+document written again and homes its motor. The wall thermostat and the wireless sensor get the
+re-read trigger, and the answer carries `"served": true` and `"reread"`. Use it when a device
+seems to run an old zone document: its next read of `h/<home>/z/<n>/config` gets `2.05` with
+the current document, or `2.03` when it holds that document already. The body is `{}` or
+`{"id": N}`.
 
 `offlineScheduleEnabled` sets the value for one valve. It outranks `offline_schedule`.
 `DELETE /api/nodes/{id}/config/offlineScheduleEnabled` removes it. The wall thermostat
