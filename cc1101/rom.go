@@ -148,16 +148,23 @@ func (f *Firmware) Install(portName string, progress func(percent int)) error {
 	if !f.CanInstall() {
 		return ErrNoBootloader
 	}
+	// This one opens first: the serial library locks the port against another open.
+	lines, err := openModemLines(portName)
+	if err != nil {
+		return err
+	}
+	defer lines.Close()
 	p, err := serial.Open(portName, &serial.Mode{BaudRate: romStartBaud})
 	if err != nil {
 		return err
 	}
 	defer p.Close()
-	return f.install(p, progress)
+	return f.install(p, func(dtr, rts bool) error { return lines.Set(p, dtr, rts) }, progress)
 }
 
-func (f *Firmware) install(p serial.Port, progress func(percent int)) error {
-	l := &romLoader{port: p}
+// install works on an open port. lines sets DTR and RTS.
+func (f *Firmware) install(p serial.Port, lines func(dtr, rts bool) error, progress func(percent int)) error {
+	l := &romLoader{port: p, lines: lines}
 	if err := l.enter(); err != nil {
 		return err
 	}
@@ -198,27 +205,35 @@ func (f *Firmware) install(p serial.Port, progress func(percent int)) error {
 
 // romLoader speaks the protocol of the ROM loader: SLIP frames with a command and its reply.
 type romLoader struct {
-	port serial.Port
-	in   []byte
+	port  serial.Port
+	lines func(dtr, rts bool) error
+	in    []byte
 }
 
 // enter starts the ROM loader: the chip reads IO0 low when EN rises. The auto-reset circuit
-// drives EN from RTS and IO0 from DTR.
+// drives EN from RTS and IO0 from DTR, and with both asserted it releases both. So the two lines
+// change together, in the order of esptool: a gap between them can start the application instead.
 func (l *romLoader) enter() error {
 	if err := l.port.SetReadTimeout(50 * time.Millisecond); err != nil {
 		return err
 	}
 	for try := range 4 {
-		l.port.SetDTR(false)
-		if err := l.port.SetRTS(true); err != nil {
-			return err
-		}
-		time.Sleep(2 * romLinePause)
-		l.port.SetDTR(true)
-		l.port.SetRTS(false)
 		// A large capacitor on EN needs the longer wait of every second try.
-		time.Sleep(romLinePause * time.Duration(1+10*(try%2)))
-		l.port.SetDTR(false)
+		boot := romLinePause * time.Duration(1+10*(try%2))
+		for _, step := range []struct {
+			dtr, rts bool
+			hold     time.Duration
+		}{
+			{false, false, 0}, {true, true, 0},
+			{false, true, 2 * romLinePause}, // EN low
+			{true, false, boot},             // IO0 low, EN high
+			{false, false, 0},
+		} {
+			if err := l.lines(step.dtr, step.rts); err != nil {
+				return fmt.Errorf("reset the board: %w", err)
+			}
+			time.Sleep(step.hold)
+		}
 		l.port.ResetInputBuffer()
 		l.in = nil
 		for range 5 {
@@ -353,7 +368,8 @@ func (l *romLoader) answer(op byte, wait time.Duration) (uint32, []byte, error) 
 	}
 }
 
-// frame reads the bytes between two SLIP ends.
+// frame reads the bytes between two SLIP ends. The second one stays, because it can be the start
+// of the next frame when the first one was noise.
 func (l *romLoader) frame(deadline time.Time) ([]byte, error) {
 	buf := make([]byte, 512)
 	for {
@@ -364,7 +380,7 @@ func (l *romLoader) frame(deadline time.Time) ([]byte, error) {
 					l.in = l.in[start+1:]
 					continue
 				}
-				l.in = l.in[start+n+2:]
+				l.in = l.in[start+1+n:]
 				raw = bytes.ReplaceAll(raw, []byte{slipEsc, slipEscEnd}, []byte{slipEnd})
 				return bytes.ReplaceAll(raw, []byte{slipEsc, slipEscEsc}, []byte{slipEsc}), nil
 			}
