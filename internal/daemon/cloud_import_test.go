@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"fmt"
 	"net/http"
 	"reflect"
 	"strings"
@@ -102,6 +103,16 @@ func TestCloudImportRefusals(t *testing.T) {
 		{"end rule", func(_, z map[string]any) { z["device_overlay_end"] = map[string]any{"type": "TIMER"} }, "duration_sec"},
 		{"type", func(_, z map[string]any) { z["type"] = "AIR_CONDITIONING" }, "is unknown"},
 		{"same name", func(_, z map[string]any) { z["name"] = " STUDY " }, "the same zone"},
+		{"away decimals", func(_, z map[string]any) { z["away_temperature_c"] = 15.125 }, "two decimal places"},
+		{"number", func(_, z map[string]any) { z["number"] = 9 }, "zone 9 is declared"},
+		{"number of another kind", func(_, z map[string]any) { z["number"], z["type"], z["blocks"] = 4, "HOT_WATER", nil }, "hotwater zone 4"},
+		{"too many rooms", func(h, _ map[string]any) {
+			zones := h["zones"].([]map[string]any)
+			for i := len(zones); i < 40; i++ {
+				zones = append(zones, map[string]any{"id": 100 + i, "name": fmt.Sprintf("Room %d", i), "type": "HEATING"})
+			}
+			h["zones"] = zones
+		}, "zone"},
 		{"timezone", func(h, _ map[string]any) { h["timezone"] = "Nowhere/Here" }, "timezone"},
 	} {
 		t.Run(tc.what, func(t *testing.T) {
@@ -109,9 +120,11 @@ func TestCloudImportRefusals(t *testing.T) {
 			a.mutate(http.MethodPost, "/api/install/zones", map[string]any{"number": 4, "name": "study", "kind": "heating"})
 			home := cloudHome()
 			tc.edit(home, home["zones"].([]map[string]any)[0])
-			code, out := a.call(http.MethodPost, "/api/install/import", home)
-			if msg, _ := out["error"].(string); code != http.StatusBadRequest || !strings.Contains(msg, tc.msg) {
-				t.Errorf("import = %d %v, want 400 with %q", code, out, tc.msg)
+			for _, path := range []string{"/api/install/import/preview", "/api/install/import"} {
+				code, out := a.call(http.MethodPost, path, home)
+				if msg, _ := out["error"].(string); code != http.StatusBadRequest || !strings.Contains(msg, tc.msg) {
+					t.Errorf("%s = %d %v, want 400 with %q", path, code, out, tc.msg)
+				}
 			}
 			if n := len(a.d.inst.Load().Zones); n != 1 {
 				t.Errorf("%d zones after a refused import, want 1", n)
@@ -130,5 +143,25 @@ func TestCloudImportHotWater(t *testing.T) {
 	code, out := a.call(http.MethodPost, "/api/install/import", home)
 	if code != http.StatusOK {
 		t.Fatalf("import: %d %v", code, out)
+	}
+}
+
+// TestCloudImportByNumber: the number selects the zone, also between two names that differ in case only.
+func TestCloudImportByNumber(t *testing.T) {
+	a := newInstallAPI(t)
+	for n, name := range map[int]string{2: "Study", 5: "study"} {
+		a.mutate(http.MethodPost, "/api/install/zones", map[string]any{"number": n, "name": name, "kind": "heating"})
+	}
+	home := map[string]any{"zones": []map[string]any{{"id": 7, "number": 5, "name": "Lounge", "type": "HEATING", "away_temperature_c": 15,
+		"blocks": []map[string]any{cloudBlock("MONDAY_TO_SUNDAY", "00:00", 19)}}}}
+	if code, out := a.call(http.MethodPost, "/api/install/import", home); code != http.StatusOK {
+		t.Fatalf("import: %d %v", code, out)
+	}
+	in := a.d.inst.Load()
+	if z, _ := in.ZoneByNumber(5); len(in.Zones) != 2 || z.Name != "study" || !reflect.DeepEqual(in.Options.AwayTemperatures, map[int]float64{5: 15}) {
+		t.Errorf("zones = %+v, away = %v, want the settings on zone 5 alone", in.Zones, in.Options.AwayTemperatures)
+	}
+	if code, _ := a.call(http.MethodGet, "/api/zones/2/schedule", nil); code != http.StatusNotFound {
+		t.Errorf("zone 2 has a schedule: %d", code)
 	}
 }

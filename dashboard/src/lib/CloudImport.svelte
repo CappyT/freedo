@@ -106,8 +106,8 @@
 	async function read(id: number) {
 		home = id;
 		const got = await run('read', () => readCloudHome(id, options));
+		login = null; // The daemon dropped it with the read, also with one that failed.
 		if (!got) return;
-		login = null; // The daemon dropped it with the read.
 		targets = got.zones.map((room) => defaultTarget(room, zones));
 		snapshot = got;
 	}
@@ -115,7 +115,7 @@
 	async function write(event: SubmitEvent) {
 		event.preventDefault();
 		if (!snapshot || picked === 0 || twice) return;
-		const chosen = selection(snapshot, targets, zones);
+		const chosen = selection(snapshot, targets);
 		const ok = await run('write', () => importCloudRooms(chosen, options));
 		if (ok) done = ok.zones.length;
 		await Promise.all([data.refresh(), install.load()]);

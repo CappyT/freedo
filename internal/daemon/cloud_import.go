@@ -7,10 +7,10 @@ package daemon
 // that joins a room takes the program the room holds.
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -26,7 +26,9 @@ type cloudSnapshot struct {
 
 // cloudZone is one zone of the cloud home. A nil setting leaves what freedo holds.
 type cloudZone struct {
-	ID               int                `json:"id"`
+	ID int `json:"id"`
+	// Number is the declared zone that takes the room. Nil lets the name decide.
+	Number           *int               `json:"number,omitempty"`
 	Name             string             `json:"name"`
 	Type             string             `json:"type"` // HEATING or HOT_WATER
 	OpenWindow       *cloudOpenWindow   `json:"open_window,omitempty"`
@@ -121,9 +123,9 @@ func (p cloudImportPlan) view() map[string]any {
 }
 
 // planCloudImport checks the whole snapshot against the installation and returns
-// what an import writes. A zone with the name and the kind of a declared one
-// updates it, any other zone is new. Every rule of the routes that write the same
-// fields applies here, so a plan that passes does not stop halfway.
+// what an import writes. A zone updates the declared one that it names by number, or
+// else the one with its name and kind. Any other zone is new. The rules that only the
+// store knows apply in ImportRooms.
 func planCloudImport(in *tado.Install, s cloudSnapshot) (cloudImportPlan, error) {
 	plan := cloudImportPlan{timezone: s.Timezone}
 	if s.Timezone != "" {
@@ -154,8 +156,18 @@ func planCloudImport(in *tado.Install, s cloudSnapshot) (cloudImportPlan, error)
 		default:
 			return plan, badf("%s.type %q is unknown: want HEATING or HOT_WATER", at, c.Type)
 		}
+		if c.Number != nil {
+			d, err := in.ZoneByNumber(*c.Number)
+			if err != nil || d.Kind != z.kind {
+				return plan, badf("%s.number: no %s zone %d is declared", at, z.kind, *c.Number)
+			}
+			z.number = d.Number
+		}
 		for j := range in.Zones {
 			d := &in.Zones[j]
+			if z.number != 0 {
+				break
+			}
 			if d.Kind == z.kind && (z.kind == tado.ZoneHotWater || strings.EqualFold(strings.TrimSpace(d.Name), z.name)) {
 				z.number = d.Number
 				break
@@ -285,31 +297,19 @@ func cloudPrograms(at string, blocks []cloudZoneProgram, kind tado.ZoneKind) ([]
 	return out, nil
 }
 
-// postCloudImportPreview answers what the import of the snapshot would write,
-// and writes nothing.
+// postCloudImportPreview answers what the import of the snapshot would write. It makes
+// the transaction of the import and drops it, so it refuses what the import refuses.
 func (d *daemon) postCloudImportPreview(w http.ResponseWriter, r *http.Request) {
-	var s cloudSnapshot
-	if !decodeBody(w, r, &s) {
-		return
-	}
-	in, rev, ok := d.installNow(w, r)
-	if !ok {
-		return
-	}
-	plan, err := planCloudImport(in, s)
-	if err != nil {
-		writeInstallErr(w, err)
-		return
-	}
-	view := plan.view()
-	view["rev"] = rev
-	writeJSON(w, http.StatusOK, view)
+	d.cloudImport(w, r, true)
 }
 
-// postCloudImport writes the rooms and their settings, then the home programs of
-// the active preset. The plan is made again under the installation lock, on the
-// installation that the writes change.
+// postCloudImport writes the rooms, their settings and the home programs of the active
+// preset in one transaction, and the engine takes them over after it.
 func (d *daemon) postCloudImport(w http.ResponseWriter, r *http.Request) {
+	d.cloudImport(w, r, false)
+}
+
+func (d *daemon) cloudImport(w http.ResponseWriter, r *http.Request, try bool) {
 	var s cloudSnapshot
 	if !decodeBody(w, r, &s) {
 		return
@@ -330,26 +330,39 @@ func (d *daemon) postCloudImport(w http.ResponseWriter, r *http.Request) {
 		writeInstallErr(w, err)
 		return
 	}
-	// A failed write leaves the ones before it in the database, so the daemon
-	// takes over what the database holds in every case.
-	res, writeErr := writeCloudRooms(r, store, plan)
-	if res.Install != nil {
-		if err := d.applyInstall(res.Install); err != nil && writeErr == nil {
-			writeErr = err
-		}
-	}
-	if writeErr != nil {
-		writeInstallErr(w, writeErr)
+	preset, err := d.doReq(r, func(*tado.EmuState) (any, error) {
+		d.ensurePresets()
+		return d.activePreset, nil
+	})
+	if writeAPIErr(w, err) {
 		return
 	}
-	_, err = d.doReq(r, func(e *tado.EmuState) (any, error) {
-		d.ensurePresets()
+	res, err := store.ImportRooms(r.Context(), plan, preset.(int64), try)
+	if err != nil {
+		writeInstallErr(w, err)
+		return
+	}
+	view := plan.view()
+	view["rev"] = res.Rev
+	if try {
+		writeJSON(w, http.StatusOK, view)
+		return
+	}
+	if err := d.applyInstall(res.Install); err != nil {
+		writeInstallErr(w, err)
+		return
+	}
+	// The rooms are written, so a client that went away does not stop this.
+	_, err = d.do(func(e *tado.EmuState) (any, error) {
+		if d.presets[preset.(int64)] == nil {
+			return nil, nil // deleted since the transaction, with its programs
+		}
 		for _, z := range plan.zones {
 			if z.programs == nil {
 				continue
 			}
-			if err := d.setZoneProgram(e, d.activePreset, z.number, false, z.programs, z.kind == tado.ZoneHeating); err != nil {
-				return nil, fmt.Errorf("zone %s schedule: %w", strconv.Itoa(z.number), err)
+			if err := d.serveZoneProgram(e, preset.(int64), z.number, false, z.programs, z.kind == tado.ZoneHeating); err != nil {
+				return nil, fmt.Errorf("zone %d schedule: %w", z.number, err)
 			}
 		}
 		return nil, nil
@@ -357,37 +370,31 @@ func (d *daemon) postCloudImport(w http.ResponseWriter, r *http.Request) {
 	if writeAPIErr(w, d.persist(err)) {
 		return
 	}
-	view := plan.view()
-	view["rev"], view["warnings"] = res.Rev, warningList(res.Warnings)
+	view["warnings"] = warningList(res.Warnings)
 	writeJSON(w, http.StatusOK, view)
 }
 
-func writeCloudRooms(r *http.Request, store *stateStore, plan cloudImportPlan) (installResult, error) {
-	var last installResult
-	keep := func(res installResult, err error) error {
-		if err == nil {
-			last = res
-		}
-		return err
-	}
-	for _, z := range plan.zones {
-		if z.create {
-			c := zoneCreate{Number: &z.number, Name: z.name, Kind: string(z.kind)}
-			if err := keep(store.CreateZone(r.Context(), c)); err != nil {
-				return last, err
+// ImportRooms writes the whole plan or nothing. With try it makes the checks alone.
+func (s *stateStore) ImportRooms(ctx context.Context, plan cloudImportPlan, preset int64, try bool) (installResult, error) {
+	return s.mutateOrTry(ctx, nil, try, func(ctx context.Context, tx querier, cur *tado.Install) error {
+		for _, z := range plan.zones {
+			if z.create {
+				if err := createZone(ctx, tx, zoneCreate{Number: &z.number, Name: z.name, Kind: string(z.kind)}); err != nil {
+					return err
+				}
+			}
+			if err := patchZone(ctx, tx, cur, z.number, z.patch); err != nil {
+				return err
+			}
+			if z.programs != nil {
+				if err := writeZoneProgram(ctx, tx, preset, z.number, false, z.programs); err != nil {
+					return err
+				}
 			}
 		}
-		if z.kind == tado.ZoneHeating {
-			if err := keep(store.PatchZone(r.Context(), z.number, z.patch)); err != nil {
-				return last, err
-			}
+		if plan.timezone == "" {
+			return nil
 		}
-	}
-	if plan.timezone != "" {
-		p := installPatch{Timezone: optString{set: true, value: &plan.timezone}}
-		if err := keep(store.PatchInstall(r.Context(), p)); err != nil {
-			return last, err
-		}
-	}
-	return last, nil
+		return setInstallValue(ctx, tx, "timezone", plan.timezone)
+	})
 }
