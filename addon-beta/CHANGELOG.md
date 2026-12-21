@@ -598,3 +598,23 @@ pre-release has its notes here.
 - Bridge firmware: no change since beta.16. A bridge on the image of beta.16 or later needs no
   flash.
 - Not run on a real plant yet: the changes of this release. This pre-release is the first run.
+
+## 0.12.1-beta.5
+
+- Wall thermostat: with "No boiler connection" on, the device page offers "Clear the id" for an
+  interface module id set by mistake. Clear it while the room calls for no heat: the relay keeps
+  its last state. See issue #37.
+- Radio bridge over Wi-Fi: the bridge can join a network, and the daemon reaches it over an
+  encrypted link. Set `bridge_address` and `bridge_key` in the add-on. See docs/OPERATION.md.
+- Radio bridge update: Settings, Radio bridge writes the bridge firmware of this release, over USB
+  or Wi-Fi. A bridge goes back to its previous image when the radio does not start on the new one.
+  A bridge on the image of beta.16 cannot update itself: flash this image once over USB. The update
+  then fails after a few seconds with that message, and the radio goes on with the old image.
+- Bridge firmware: boards with an SX1276 radio, next to the CC1101.
+- A valve that answers 4.06 to the read of its external interface endpoints gets the endpoints of
+  freedo, and a read with no answer goes out again after 10 minutes.
+- A zone learned from old traffic no longer wins over the zone of the installation.
+- The daemon resets a bridge that answers at no baud rate through RTS.
+- Bridge firmware: changed since beta.16. The CC1101 path ran on the owner's plant.
+- Not run on a real plant yet: the release of the bridge image with the add-on. This pre-release
+  is the first run.
