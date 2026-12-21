@@ -34,17 +34,19 @@ func newROMPort() *romPort {
 func (p *romPort) SetDTR(on bool) error { p.set(on, p.rts); return nil }
 func (p *romPort) SetRTS(on bool) error { p.set(p.dtr, on); return nil }
 
+func (p *romPort) lines(dtr, rts bool) error { p.set(dtr, rts); return nil }
+
 func (p *romPort) set(dtr, rts bool) {
 	inReset := p.rts && !p.dtr
 	p.dtr, p.rts = dtr, rts
 	if inReset && !(p.rts && !p.dtr) {
-		// Both lines asserted release EN and IO0, and IO0 goes low a moment later. The
-		// capacitor on EN covers that gap.
-		p.loader = dtr
-		if !dtr {
+		// Both lines asserted release EN and IO0, so a line that changes alone boots the application.
+		p.loader = dtr && !rts
+		if !p.loader {
 			p.boots++
 		}
-		p.feed([]byte("ets Jul 29 2019 12:21:46\r\n"))
+		// The change of the baud rate at the boot can look like the end of a frame.
+		p.feed([]byte("ets Jul 29 2019 12:21:46\r\n\xc0"))
 	}
 }
 
@@ -158,7 +160,7 @@ func TestInstallKeepsTheSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, last := newROMPort(), 0
-	if err := f.install(p, func(percent int) { last = percent }); err != nil {
+	if err := f.install(p, p.lines, func(percent int) { last = percent }); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(p.flash[applicationAt:applicationAt+len(app)], app) || p.flash[bootloaderAt] != flashMagic ||
@@ -181,14 +183,24 @@ func TestInstallFailures(t *testing.T) {
 		"not an ESP32":     func() *romPort { p := newROMPort(); p.chip = 9; return p }(),
 		"what was written": func() *romPort { p := newROMPort(); p.damage = true; return p }(),
 	} {
-		if err := f.install(p, nil); err == nil || !strings.Contains(err.Error(), want) {
+		if err := f.install(p, p.lines, nil); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("err = %v, want %q", err, want)
 		}
 		if p.boots != 1 {
 			t.Errorf("%s: the board stays in the loader", want)
 		}
 	}
-	if err := f.install(&linkPort{}, nil); err == nil || !strings.Contains(err.Error(), "no ESP32 answers") {
+	if err := f.install(&linkPort{}, func(bool, bool) error { return nil }, nil); err == nil || !strings.Contains(err.Error(), "no ESP32 answers") {
 		t.Errorf("a silent port: %v", err)
+	}
+}
+
+// A SLIP end in the boot noise does not cost the reply after it.
+func TestFrameAfterNoise(t *testing.T) {
+	l := &romLoader{port: &linkPort{}, in: []byte("ets\xc0rst\xc0\x01\x08\xc0\xc0\x01\x0a\xc0")}
+	for _, want := range []string{"rst", "\x01\x08", "\x01\x0a"} {
+		if got, err := l.frame(time.Now()); err != nil || string(got) != want {
+			t.Fatalf("frame = %q, %v, want %q", got, err, want)
+		}
 	}
 }
