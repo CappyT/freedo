@@ -397,12 +397,15 @@ dashboard lets the daemon read the cloud: see [Cloud login](#cloud-login).
 - `type` is `HEATING` or `HOT_WATER`. `day_type` takes the names of the cloud: `MONDAY_TO_SUNDAY`,
   `MONDAY_TO_FRIDAY` or one day. A `temperature_c` of `null` is an off block.
 - `device_overlay_end.type` is `MANUAL`, `TIMER` or `TADO_MODE`, which becomes `until_next`.
-- A room with the name and kind of a declared zone updates that zone, and the name ignores case. The hot
-  water always updates the hot water zone. Any other room becomes a new zone with the next free number.
+- A room with a `number` updates the declared zone with that number, which must have the same kind. Without
+  a `number`, a room with the name and kind of a declared zone updates that zone, and the name ignores case.
+  The hot water always updates the hot water zone. Any other room becomes a new zone with the next free
+  number.
 - A setting that the snapshot leaves out keeps its value. A room without `blocks` keeps its program and
   lists `schedule` in `skipped`. The blocks become the home program of the active preset.
 - The limits of the [zone options](#zone-options) and of the [weekly schedule](#weekly-schedule) apply.
-  One bad value refuses the whole snapshot with `400` before the first write.
+  One transaction writes everything, so one bad value refuses the whole snapshot with `400` and nothing is
+  written. The preview makes the same checks.
 - The answer lists for each room `number`, `create`, `settings`, `programs` and `skipped`.
 
 A new zone has no member. It keeps its program, and a device that joins the zone receives it.
@@ -419,9 +422,10 @@ The daemon contacts the tado cloud only for these calls. It only reads there.
 3. `POST /api/install/import/read` with `{"home": 5}` answers the snapshot for the two import routes. It
    holds no personal data and no serial number. tado counts about five requests for each room.
 
-The access token stays in memory. The daemon drops it after a complete read, with `DELETE
-/api/install/import/login`, and after 10 minutes at the latest. It does not keep the refresh token. A failed
-read answers `502` and keeps the login for another try. `409` means that no login is open.
+The access token stays in memory. The daemon drops it after a read, also after one that failed, with `DELETE
+/api/install/import/login`, and after 10 minutes at the latest. The end of the login stops a read that runs.
+The daemon does not keep the refresh token. A failed read answers `502`, and the next try needs a new login.
+`409` means that no login is open.
 
 ## Zones
 

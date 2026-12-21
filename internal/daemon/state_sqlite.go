@@ -548,11 +548,15 @@ func saveRoomOrder(ctx context.Context, q querier, order []int) error {
 
 // SetZoneProgram stores the home or away program of zone in preset.
 func (s *stateStore) SetZoneProgram(ctx context.Context, preset int64, zone int, away bool, programs []tado.ScheduleProgram) error {
+	return writeZoneProgram(ctx, s.db, preset, zone, away, programs)
+}
+
+func writeZoneProgram(ctx context.Context, q querier, preset int64, zone int, away bool, programs []tado.ScheduleProgram) error {
 	mode := "home"
 	if away {
 		mode = "away"
 	}
-	_, err := s.db.ExecContext(ctx,
+	_, err := q.ExecContext(ctx,
 		`INSERT OR REPLACE INTO zone_program (preset, zone, mode, body) VALUES (?, ?, ?, ?)`,
 		preset, zone, mode, blob(tado.EncodeSchedulePrograms(programs)))
 	return err

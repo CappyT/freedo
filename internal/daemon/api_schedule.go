@@ -310,6 +310,11 @@ func (d *daemon) setZoneProgram(e *tado.EmuState, preset int64, zone int, away b
 			return &stateSaveError{err: err}
 		}
 	}
+	return d.serveZoneProgram(e, preset, zone, away, programs, served)
+}
+
+// serveZoneProgram takes over a program that the database holds already.
+func (d *daemon) serveZoneProgram(e *tado.EmuState, preset int64, zone int, away bool, programs []tado.ScheduleProgram, served bool) error {
 	d.storeZoneProgram(preset, zone, away, programs)
 	if away || !served || preset != d.activePreset {
 		return nil

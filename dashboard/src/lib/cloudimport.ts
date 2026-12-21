@@ -17,6 +17,8 @@ export interface CloudLogin {
 
 export interface CloudRoom {
 	id: number;
+	/** The room of freedo that takes this one. Without it the daemon goes by the name. */
+	number?: number;
 	name: string;
 	type: 'HEATING' | 'HOT_WATER';
 	blocks: unknown[];
@@ -76,17 +78,16 @@ export function clash(targets: CloudTarget[]): boolean {
 }
 
 /**
- * The part of the snapshot that the user selected. The daemon finds an existing room by its name, so a
- * room for an existing one carries that name.
+ * The part of the snapshot that the user selected. A room for an existing one carries its number, because
+ * two rooms can have the same name.
  */
-export function selection(snapshot: CloudSnapshot, targets: CloudTarget[], zones: DeclaredZone[]): CloudSnapshot {
+export function selection(snapshot: CloudSnapshot, targets: CloudTarget[]): CloudSnapshot {
 	return {
 		timezone: snapshot.timezone,
 		zones: snapshot.zones.flatMap((room, i) => {
 			const target = targets[i] ?? 'skip';
 			if (target === 'skip') return [];
-			const zone = zones.find((z) => z.number === target);
-			return [zone ? { ...room, name: zone.name } : room];
+			return [target === 'new' ? room : { ...room, number: target }];
 		})
 	};
 }

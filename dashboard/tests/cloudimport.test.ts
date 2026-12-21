@@ -21,11 +21,14 @@ describe('the rooms of the tado cloud', () => {
 		expect(defaultTarget(water, [...zones, zone(3, 'Boiler', 'hotwater')])).toBe('skip');
 	});
 
-	it('carry the name of the room that takes them', () => {
+	it('carry the number of the room that takes them', () => {
 		const snapshot = { timezone: 'Europe/Rome', zones: [room(5, 'Lounge'), room(6, 'Office'), room(7, 'Attic')] };
-		const sent = selection(snapshot, ['new', 1, 'skip'], zones);
+		const sent = selection(snapshot, ['new', 1, 'skip']);
 		expect(sent.timezone).toBe('Europe/Rome');
-		expect(sent.zones.map((z) => z.name)).toEqual(['Lounge', 'Study']);
+		expect(sent.zones.map((z) => [z.name, z.number])).toEqual([
+			['Lounge', undefined],
+			['Office', 1]
+		]);
 	});
 
 	it('do not share a room', () => {
