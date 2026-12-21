@@ -29,7 +29,7 @@ before you use it.
 | Option | Default | Meaning |
 |---|---|---|
 | `serial_port` | empty | The serial port of the radio bridge. Empty means no radio: the daemon only serves its API. A board with no bridge firmware gets it in the web interface, under Settings. |
-| `bridge_address` | empty | The address of a radio bridge on Wi-Fi. It replaces `serial_port`. The setup of a board under Settings fills it in. Empty it to go back to USB. |
+| `bridge_address` | empty | The address of a radio bridge on Wi-Fi. It replaces `serial_port`. The setup of a board under Settings fills it in. It also empties `serial_port`. To go back to USB, empty this one and set `serial_port`. |
 | `bridge_key` | empty | The key of the Wi-Fi link, 64 hex digits. The setup of a board fills it in. |
 | `api_token` | empty | The bearer token of the API. Empty means the add-on creates one on the first start. |
 | `transmit` | off | Send frames on air. Off is dry-run: the daemon listens and decides, and sends nothing. |

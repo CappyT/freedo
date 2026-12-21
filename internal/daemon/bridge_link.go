@@ -83,12 +83,23 @@ func supervisorCall(ctx context.Context, method, path string, body, data any) er
 	return nil
 }
 
-// storeBridgeLink puts the link into the options of the add-on. The other options stay.
+// storeBridgeLink puts the link into the options of the add-on in place of the serial port. The
+// Supervisor does not start an add-on whose options name a port with no device, and the user
+// unplugs the board after this. The other options stay.
 func storeBridgeLink(ctx context.Context, address string, key []byte) error {
-	options := map[string]any{}
-	if err := supervisorCall(ctx, http.MethodGet, "/addons/self/options/config", nil, &options); err != nil {
+	// These are the options as the user wrote them. /addons/self/options/config has the value of
+	// each !secret in its place, and a write would store it as plain text.
+	var info struct {
+		Options map[string]any `json:"options"`
+	}
+	if err := supervisorCall(ctx, http.MethodGet, "/addons/self/info", nil, &info); err != nil {
 		return err
 	}
+	options := info.Options
+	if options == nil {
+		return errors.New("the Supervisor does not tell the options of the add-on")
+	}
+	delete(options, "serial_port")
 	options["bridge_address"], options["bridge_key"] = address, hex.EncodeToString(key)
 	return supervisorCall(ctx, http.MethodPost, "/addons/self/options", map[string]any{"options": options}, nil)
 }
@@ -185,6 +196,17 @@ func (d *daemon) postBridgeLink(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "address must be the IP address of the bridge")
 		return
 	}
+	// The restart of the add-on must not stop a firmware write.
+	if !d.bridgeFW.claim(&d.bridgeFW.linking) {
+		writeErr(w, http.StatusConflict, errBridgeBusy.Error())
+		return
+	}
+	moved := false
+	defer func() {
+		if !moved {
+			d.bridgeFW.release(&d.bridgeFW.linking)
+		}
+	}()
 	if err := reachWiFi(r.Context(), address, key); err != nil {
 		writeErr(w, http.StatusBadGateway, "freedo does not reach the bridge: "+err.Error())
 		return
@@ -195,9 +217,12 @@ func (d *daemon) postBridgeLink(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Printf("bridge: the radio moves to the Wi-Fi link at %s", address)
 	writeJSON(w, http.StatusAccepted, map[string]any{"address": address, "restart": true})
+	moved = true
 	go func() {
 		time.Sleep(500 * time.Millisecond) // the answer leaves first
-		_ = restartAddon()
+		if restartAddon() != nil {
+			d.bridgeFW.release(&d.bridgeFW.linking)
+		}
 	}()
 }
 

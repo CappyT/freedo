@@ -6,8 +6,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +18,7 @@ import (
 	"freedo/cc1101"
 )
 
-// fakeSupervisor holds the options of the add-on and counts its restarts.
+// fakeSupervisor holds the options of the add-on as the user wrote them and counts its restarts.
 type fakeSupervisor struct {
 	options   map[string]any
 	restarted chan struct{}
@@ -23,15 +26,15 @@ type fakeSupervisor struct {
 
 func newFakeSupervisor(t *testing.T) *fakeSupervisor {
 	t.Helper()
-	s := &fakeSupervisor{options: map[string]any{"transmit": true, "serial_port": "/dev/ttyTEST"}, restarted: make(chan struct{}, 4)}
+	s := &fakeSupervisor{options: map[string]any{"transmit": true, "serial_port": "/dev/ttyTEST", "api_token": "!secret freedo_token"}, restarted: make(chan struct{}, 4)}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer supervisor-token" {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"result": "error"})
 			return
 		}
 		switch r.Method + " " + r.URL.Path {
-		case "GET /addons/self/options/config":
-			writeJSON(w, http.StatusOK, map[string]any{"result": "ok", "data": s.options})
+		case "GET /addons/self/info":
+			writeJSON(w, http.StatusOK, map[string]any{"result": "ok", "data": map[string]any{"slug": "freedo", "options": s.options}})
 			return
 		case "POST /addons/self/options":
 			var b struct{ Options map[string]any }
@@ -78,6 +81,11 @@ func TestBridgeMovesToWiFi(t *testing.T) {
 	if w := postBody(d.postBridgeFirmware, `{"wifi":{"ssid":"home","password":"synthetic"}}`); w.Code != http.StatusAccepted {
 		t.Fatalf("status = %d %s", w.Code, w.Body)
 	}
+	for _, v := range os.Environ() {
+		if strings.Contains(v, "synthetic") {
+			t.Errorf("the environment holds the password: %s", v)
+		}
+	}
 	run, network, _ := takeBridgeUpdate()
 	if !run || network == nil || network.SSID != "home" || network.Password != "synthetic" {
 		t.Fatalf("run=%v network=%+v", run, network)
@@ -91,8 +99,64 @@ func TestBridgeMovesToWiFi(t *testing.T) {
 	if s.options["bridge_address"] != "192.0.2.10" || s.options["bridge_key"] != hex.EncodeToString(key) || len(key) != cc1101.BridgeKeyLen {
 		t.Errorf("options = %v", s.options)
 	}
-	if s.options["transmit"] != true || s.options["serial_port"] != "/dev/ttyTEST" {
+	if s.options["transmit"] != true || s.options["api_token"] != "!secret freedo_token" {
 		t.Errorf("the other options changed: %v", s.options)
+	}
+	// The Supervisor does not start an add-on whose serial port is gone.
+	if port, kept := s.options["serial_port"]; kept {
+		t.Errorf("serial_port = %v after the move", port)
+	}
+}
+
+// The network passes a real restart of the process, whose descriptors close otherwise.
+func TestBridgeNetworkPassesTheRestart(t *testing.T) {
+	const step = "FREEDO_TEST_RESTART"
+	switch os.Getenv(step) {
+	case "first":
+		if err := handNetwork(&bridgeWiFi{SSID: "home", Password: "synthetic"}); err != nil {
+			t.Fatal(err)
+		}
+		os.Setenv(bridgeUpdateEnv, bridgeUpdateRun)
+		os.Setenv(step, "second")
+		t.Fatal(reexec())
+	case "second":
+		run, network, result := takeBridgeUpdate()
+		fmt.Printf("run=%v network=%v result=%q\n", run, *network, result)
+		return
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestBridgeNetworkPassesTheRestart$")
+	cmd.Env = append(os.Environ(), step+"=first")
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), `run=true network={home synthetic} result=""`) {
+		t.Fatalf("%v: %s", err, out)
+	}
+}
+
+// Nothing restarts the add-on during a firmware write, and no update starts during a move.
+func TestBridgeLinkAndUpdateExclude(t *testing.T) {
+	s := newFakeSupervisor(t)
+	link := `{"address":"192.0.2.10","key":"` + strings.Repeat("ab", cc1101.BridgeKeyLen) + `"}`
+	d := updateDaemon(t, "CC1101BRIDGE v2.11 (dev)", nil)
+	checkWiFi = func(string, []byte) error {
+		if code := postUpdate(d); code != http.StatusConflict {
+			t.Errorf("an update during the move: %d", code)
+		}
+		if w := postBody(d.postBridgeLink, link); w.Code != http.StatusConflict {
+			t.Errorf("a second move: %d", w.Code)
+		}
+		return errors.New("no route")
+	}
+	if w := postBody(d.postBridgeLink, link); w.Code != http.StatusBadGateway {
+		t.Errorf("no route: %d", w.Code)
+	}
+	if code := postUpdate(d); code != http.StatusAccepted {
+		t.Errorf("an update after a failed move: %d", code)
+	}
+	if w := postBody(d.postBridgeLink, link); w.Code != http.StatusConflict {
+		t.Errorf("a move during the update: %d", w.Code)
+	}
+	if s.options["bridge_address"] != nil || len(s.restarted) != 0 {
+		t.Errorf("options = %v, %d restarts", s.options, len(s.restarted))
 	}
 }
 

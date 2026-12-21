@@ -5251,7 +5251,7 @@ flags:
 	d := newDaemon(in, emu, link, !*doTx || radioFault != "", mode)
 	d.radioFault = radioFault
 	d.bridgeFW.init(*bridgeFirmwarePath, *port, updateResult)
-	d.bridgeFW.network = bridgeNetwork
+	d.bridgeFW.network, d.bridgeFW.running = bridgeNetwork, updating
 	d.lbt = lbtSetting
 	d.debugAPI = *debugAPI
 	if err := d.attachState(store); err != nil {

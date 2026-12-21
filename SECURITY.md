@@ -102,7 +102,8 @@ forgets the receiver calibration and moves the radio register, and the import fr
 whose access token stays in the memory of the daemon for at most 10 minutes. The class also holds the routes
 that write the firmware of the radio bridge, read its image and move the add-on to another bridge
 (`POST /api/bridge/firmware`, `GET /api/bridge/firmware/image`, `POST /api/bridge/link`). The last one writes `bridge_address` and
-`bridge_key` into the options of the add-on itself, which the Supervisor allows every add-on. The daemon serves them without the token only when all of
+`bridge_key` into the options of the add-on itself in place of `serial_port`, which the Supervisor allows
+every add-on. The daemon serves them without the token only when all of
 this holds:
 
 - the TCP connection comes from the gateway address `172.30.32.2`;
