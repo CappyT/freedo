@@ -62,7 +62,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: astral-sh/setup-uv@v10.3.0
-      - run: uv run --no-project --python 3.14 --with pytest-homeassistant-custom-component pytest homeassistant/tests
+      # The plugin installs Home Assistant without its bluetooth pins, and habluetooth 10 dropped an
+      # attribute that the plugin patches. 7.1.2 is the pin of Home Assistant 2026.10.4.
+      - run: uv run --no-project --python 3.14 --with pytest-homeassistant-custom-component==0.13.375 --with habluetooth==7.1.2 pytest homeassistant/tests
 
   # Inside the release (event push) the release builds the firmware and the images itself.
   firmware:
