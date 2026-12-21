@@ -42,6 +42,8 @@
 #include "freertos/task.h"
 #include "mbedtls/aes.h"
 
+#include "crystal.h"
+
 // ---------------------------------------------------------------- board wiring
 
 // The CC1101 wiring. setup() replaces it when it finds an SX1276 board instead.
@@ -3186,6 +3188,7 @@ static void radioStart() {
 }
 
 void setup() {
+  crystal::begin();
   Serial.setRxBufferSize(SERIAL_RX_BUF);
   Serial.setTxBufferSize(SERIAL_TX_BUF);
   // The core clocks a UART at 250000 baud or less from the 1 MHz reference tick. At 230400 the

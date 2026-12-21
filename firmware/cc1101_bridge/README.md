@@ -591,10 +591,18 @@ backend derives the SX1276 settings from it. What differs:
   AFC and no preamble detector, 98 of 98 did. The bridge receives the Enhanced ACK in this way from a peer
   whose last one was at most -40 dBm. After a miss, the next job has the AGC on again.
 
+Some ESP32 boards have a 26 MHz crystal. The bootloader and the core of Arduino take every board for
+one with 40 MHz. All clocks then run slow, and the bridge answers at no baud rate that the host
+tries. The firmware measures the crystal at start and sets the clocks for 26 MHz when it finds one,
+see `crystal.h`. This does not depend on the radio.
+
 Status: tested on one board. The receive path ran against a live plant, with frames of up to 114
 bytes and the automatic calibration. Below about -90 dBm many frames have a bad CRC. The transmit
 path paired one valve (firmware 215.1) and wrote a zone setpoint to it. The output power is not
 measured.
+
+A second board, with a 26 MHz crystal, ran the installation, the receive path, the Wi-Fi link and an
+update over USB and over Wi-Fi. It transmitted nothing.
 
 ## Wi-Fi link
 
