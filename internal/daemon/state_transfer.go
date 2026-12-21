@@ -229,6 +229,10 @@ func (d *daemon) postStateImport(w http.ResponseWriter, r *http.Request) {
 			"the import replaces the installation, the network key, the counters and the programs: add ?confirm=true")
 		return
 	}
+	if d.bridgeFW.busy() { // the restart after the import would stop a firmware write
+		writeErr(w, http.StatusConflict, errBridgeBusy.Error())
+		return
+	}
 	dir, err := os.MkdirTemp(filepath.Dir(d.state.path), ".import-")
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
@@ -434,6 +438,7 @@ func reexec() error {
 		return err
 	}
 	closeFilesOnExec()
+	keepNetworkOnExec()
 	return syscall.Exec(exe, os.Args, os.Environ())
 }
 

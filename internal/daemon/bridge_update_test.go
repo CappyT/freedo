@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -242,6 +243,49 @@ func TestBridgeInstallReplacesAnotherBuild(t *testing.T) {
 		takeBridgeUpdate()
 		if err := d.writeBridge(context.Background(), "/dev/ttyTEST"); err != nil || !installed {
 			t.Fatalf("%s: installed=%v err=%v", mode, installed, err)
+		}
+	}
+}
+
+// After the write over the link the bridge goes back to its previous firmware by itself, so no
+// failure of the update may lead to the installation.
+func TestFailedUpdateKeepsThePreviousFirmware(t *testing.T) {
+	install := installFirmware
+	t.Cleanup(func() { installFirmware = install })
+	installFirmware = func(*cc1101.Firmware, string, func(int)) error {
+		t.Error("the installation ran")
+		return nil
+	}
+	for name, failure := range map[string]error{
+		"silent new image": fmt.Errorf("the bridge did not come back: %w", cc1101.ErrSilent),
+		"too old for this": fmt.Errorf("the bridge did not come back: %w", &cc1101.FirmwareError{Found: "v2.10"}),
+	} {
+		d := updateDaemon(t, "CC1101BRIDGE v2.11 (dev)", failure)
+		d.bridgeFW.init(mergedFirmware(t), "/dev/ttyTEST", "")
+		if err := d.writeBridge(context.Background(), "/dev/ttyTEST"); !errors.Is(err, failure) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// deafBridge has a radio that does not start.
+type deafBridge struct{ fakeFlashBridge }
+
+func (deafBridge) Configure(...cc1101.ConfigureOption) error { return cc1101.ErrNoSynthLock }
+
+// Only an update over the link has a firmware to go back to.
+func TestRadioFaultAfterTheWrite(t *testing.T) {
+	install := installFirmware
+	t.Cleanup(func() { installFirmware = install })
+	installFirmware = func(*cc1101.Firmware, string, func(int)) error { return nil }
+	for flash, back := range map[error]bool{nil: true, cc1101.ErrNoFlash: false} {
+		d := updateDaemon(t, "CC1101BRIDGE v2.11 (dev)", nil)
+		d.bridgeFW.init(mergedFirmware(t), "/dev/ttyTEST", "")
+		live := "CC1101BRIDGE v2.11 (dev)"
+		openFlashBridge = func(string) (flashBridge, error) { return deafBridge{fakeFlashBridge{&live, flash}}, nil }
+		err := d.writeBridge(context.Background(), "/dev/ttyTEST")
+		if !errors.Is(err, cc1101.ErrNoSynthLock) || strings.Contains(err.Error(), "goes back") != back {
+			t.Errorf("flash %v: %v", flash, err)
 		}
 	}
 }

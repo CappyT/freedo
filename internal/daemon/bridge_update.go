@@ -15,15 +15,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"freedo/cc1101"
 )
@@ -31,7 +36,8 @@ import (
 const (
 	bridgeUpdateEnv = "FREEDO_BRIDGE_UPDATE"
 	bridgeUpdateRun = "run"
-	// bridgeWiFiEnv carries the network of the request to the start that runs it.
+	// bridgeWiFiEnv is the descriptor of a pipe with the network of the request, for the start
+	// that runs it. The environment of a process stays readable, so it does not hold the password.
 	bridgeWiFiEnv  = "FREEDO_BRIDGE_WIFI"
 	bridgeUpdateOK = "ok"
 	// bridgeReachWait is how long the update tries to open the bridge.
@@ -42,6 +48,8 @@ const (
 var bridgeReachEvery = 2 * time.Second
 
 var errBridgeUpdating = errors.New("the firmware update of the bridge runs: the radio starts again after it")
+
+var errBridgeBusy = errors.New("an update of the bridge or its move to Wi-Fi runs already")
 
 // liveBanner is the banner of the bridge that the daemon opened last.
 var liveBanner atomic.Pointer[string]
@@ -96,6 +104,7 @@ type bridgeFirmware struct {
 	image   *cc1101.Firmware // nil without a usable one
 	network *bridgeWiFi      // the update also moves the bridge to this network
 	running bool
+	linking bool // postBridgeLink moves the add-on to a Wi-Fi link
 	moved   bool // the options name the Wi-Fi link now, so the whole add-on restarts
 	percent int
 	result  string // of the last update since the start of the process: "", "ok" or the error
@@ -110,12 +119,75 @@ func takeBridgeUpdate() (run bool, network *bridgeWiFi, result string) {
 		return false, nil, v
 	}
 	if raw != "" {
-		network = new(bridgeWiFi)
-		if json.Unmarshal([]byte(raw), network) != nil {
-			network = nil
+		var err error
+		if network, err = receiveNetwork(raw); err != nil {
+			return false, nil, "the Wi-Fi network did not reach the update: " + err.Error()
 		}
 	}
 	return true, network, ""
+}
+
+// handNetwork leaves the network in a pipe for the next start of the process.
+func handNetwork(network *bridgeWiFi) error {
+	raw, err := json.Marshal(network)
+	if err != nil {
+		return err
+	}
+	var fd [2]int
+	if err := syscall.Pipe(fd[:]); err != nil {
+		return err
+	}
+	_, err = syscall.Write(fd[1], raw) // the buffer of a pipe holds far more
+	syscall.Close(fd[1])
+	if err != nil {
+		syscall.Close(fd[0])
+		return err
+	}
+	return os.Setenv(bridgeWiFiEnv, strconv.Itoa(fd[0]))
+}
+
+// keepNetworkOnExec lets the pipe of handNetwork pass to the next start.
+func keepNetworkOnExec() {
+	if fd, err := strconv.Atoi(os.Getenv(bridgeWiFiEnv)); err == nil {
+		_, _ = unix.FcntlInt(uintptr(fd), unix.F_SETFD, 0)
+	}
+}
+
+func receiveNetwork(descriptor string) (*bridgeWiFi, error) {
+	fd, err := strconv.Atoi(descriptor)
+	if err != nil || fd <= 2 {
+		return nil, errors.New("it is not there")
+	}
+	pipe := os.NewFile(uintptr(fd), "network")
+	defer pipe.Close()
+	network := new(bridgeWiFi)
+	if err := json.NewDecoder(io.LimitReader(pipe, 4096)).Decode(network); err != nil {
+		return nil, err
+	}
+	return network, nil
+}
+
+// claim sets one of the flags of f, unless an update or a move runs.
+func (f *bridgeFirmware) claim(flag *bool) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.running || f.linking {
+		return false
+	}
+	*flag = true
+	return true
+}
+
+func (f *bridgeFirmware) busy() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.running || f.linking
+}
+
+func (f *bridgeFirmware) release(flag *bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	*flag = false
 }
 
 func (f *bridgeFirmware) init(path, port, result string) {
@@ -240,7 +312,7 @@ func (d *daemon) postBridgeFirmware(w http.ResponseWriter, r *http.Request) {
 	}
 	view := d.bridgeFirmwareView()
 	if view["state"] == "running" {
-		writeErr(w, http.StatusConflict, "the update of the bridge runs already")
+		writeErr(w, http.StatusConflict, errBridgeBusy.Error())
 		return
 	}
 	if install, _ := view["install"].(bool); !install {
@@ -262,17 +334,20 @@ func (d *daemon) postBridgeFirmware(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusConflict, "only the Home Assistant add-on with the bridge on a serial port can move it to Wi-Fi")
 			return
 		}
-		raw, err := json.Marshal(b.WiFi)
-		if err != nil {
+	}
+	// It runs until the restart too, so that a page does not take the old state for the end.
+	if !d.bridgeFW.claim(&d.bridgeFW.running) {
+		writeErr(w, http.StatusConflict, errBridgeBusy.Error())
+		return
+	}
+	if b.WiFi != nil {
+		if err := handNetwork(b.WiFi); err != nil {
+			d.bridgeFW.release(&d.bridgeFW.running)
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		os.Setenv(bridgeWiFiEnv, string(raw))
 	}
 	os.Setenv(bridgeUpdateEnv, bridgeUpdateRun)
-	d.bridgeFW.mu.Lock()
-	d.bridgeFW.running = true // until the restart too, so that a page does not take the old state for the end
-	d.bridgeFW.mu.Unlock()
 	select {
 	case d.bridgeFW.request <- struct{}{}:
 	default:
@@ -322,14 +397,20 @@ func (d *daemon) writeBridge(ctx context.Context, port string) error {
 		f.percent = percent
 	}
 	br, err := reachBridge(ctx, port)
+	// Only a board that takes no update over the link gets the installation: one with no usable
+	// firmware, or with one that refuses the first request of an update. After a failed update the
+	// bridge goes back to its previous firmware, and an installation would remove that one.
+	install, onTrial := firmwareMissing(err), false
 	if err == nil && (f.network == nil || br.Banner() != f.image.Banner) {
 		log.Printf("bridge: writing %s over %s", f.image.Banner, br.Banner())
 		err = br.Flash(f.image.App, func(done int) { progress(done * 100 / len(f.image.App)) })
+		onTrial = err == nil
 		if err != nil {
 			br.Close()
+			install = errors.Is(err, cc1101.ErrNoFlash)
 		}
 	}
-	if (firmwareMissing(err) || errors.Is(err, cc1101.ErrNoFlash)) && f.canInstall() {
+	if install && f.canInstall() {
 		log.Printf("bridge: writing %s to the board on %s through its ROM loader", f.image.Banner, port)
 		if err := installFirmware(f.image, port, progress); err != nil {
 			return err
@@ -349,6 +430,9 @@ func (d *daemon) writeBridge(ctx context.Context, port string) error {
 	defer closeBridge()
 	// The bridge keeps a new firmware only after this, and runs the previous one again otherwise.
 	if err := br.Configure(); err != nil {
+		if !onTrial {
+			return fmt.Errorf("the radio does not start with the firmware on the bridge: %w", err)
+		}
 		return fmt.Errorf("the radio does not start with the new firmware, so the bridge goes back to the previous one: %w", err)
 	}
 	if f.network == nil {
