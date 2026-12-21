@@ -16,6 +16,7 @@ type fakeCloud struct {
 	token   func() (int, map[string]any)
 	answers map[string]any // by path of the API; a number is the status of a refusal
 	writes  int
+	started chan struct{} // set: the next read of the API closes it and gets no answer
 }
 
 func newFakeCloud(t *testing.T) *fakeCloud {
@@ -65,6 +66,11 @@ func (c *fakeCloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{})
 			return
 		}
+		if c.started != nil {
+			close(c.started)
+			<-r.Context().Done()
+			return
+		}
 		a, ok := c.answers[path]
 		if !ok {
 			a = http.StatusNotFound
@@ -95,7 +101,7 @@ func (c *fakeCloud) login(a *installAPI) {
 	if code, out := a.call(http.MethodPost, "/api/install/import/login", nil); code != http.StatusCreated {
 		c.t.Fatalf("login: %d %v", code, out)
 	}
-	a.d.cloudLogin.asked = time.Time{}
+	a.d.cloudLogin.now.asked = time.Time{}
 	if code, out := a.call(http.MethodGet, "/api/install/import/login", nil); code != http.StatusOK || out["state"] != "ready" {
 		c.t.Fatalf("login: %d %v", code, out)
 	}
@@ -115,7 +121,7 @@ func TestCloudLoginAndRead(t *testing.T) {
 	pending := c.token
 	c.token = func() (int, map[string]any) { asked++; return pending() }
 	for _, at := range []time.Time{time.Now(), {}} {
-		a.d.cloudLogin.asked = at
+		a.d.cloudLogin.now.asked = at
 		if _, out := a.call(http.MethodGet, "/api/install/import/login", nil); out["state"] != "pending" {
 			t.Fatalf("state = %v", out)
 		}
@@ -161,7 +167,7 @@ func TestCloudLoginAndRead(t *testing.T) {
 	if water := zones[1].(map[string]any); len(water["blocks"].([]any)) != 0 {
 		t.Errorf("hot water = %v, want no program", water)
 	}
-	if l := &a.d.cloudLogin; l.token != "" || l.deviceCode != "" || l.homes != nil {
+	if a.d.cloudLogin.now != nil {
 		t.Error("the login outlives the read")
 	}
 	if c.writes != 0 {
@@ -181,7 +187,7 @@ func TestCloudLoginEnds(t *testing.T) {
 	a, c := newInstallAPI(t), newFakeCloud(t)
 	c.token = func() (int, map[string]any) { return 400, map[string]any{"error": "expired_token"} }
 	a.call(http.MethodPost, "/api/install/import/login", nil)
-	a.d.cloudLogin.asked = time.Time{}
+	a.d.cloudLogin.now.asked = time.Time{}
 	if _, out := a.call(http.MethodGet, "/api/install/import/login", nil); out["state"] != "expired" {
 		t.Errorf("state = %v", out)
 	}
@@ -191,18 +197,18 @@ func TestCloudLoginEnds(t *testing.T) {
 
 	c.login(a)
 	a.call(http.MethodDelete, "/api/install/import/login", nil)
-	if a.d.cloudLogin.token != "" {
+	if a.d.cloudLogin.now != nil {
 		t.Error("the token stays after the end")
 	}
 
 	c.login(a)
 	l := &a.d.cloudLogin
 	l.mu.Lock()
-	l.keep(time.Millisecond)
+	l.keep(l.now, time.Millisecond)
 	l.mu.Unlock()
 	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
 		l.mu.Lock()
-		gone := l.token == ""
+		gone := l.now == nil
 		l.mu.Unlock()
 		if gone {
 			return
@@ -211,7 +217,7 @@ func TestCloudLoginEnds(t *testing.T) {
 	t.Error("the token outlives its time")
 }
 
-// A failed read keeps the login, so that the user can try again.
+// A failed read ends the login like a complete one.
 func TestCloudReadFails(t *testing.T) {
 	for status, msg := range map[int]string{http.StatusTooManyRequests: "tomorrow", http.StatusInternalServerError: "HTTP 500"} {
 		a, c := newInstallAPI(t), newFakeCloud(t)
@@ -221,8 +227,28 @@ func TestCloudReadFails(t *testing.T) {
 		if text, _ := out["error"].(string); code != http.StatusBadGateway || !strings.Contains(text, msg) {
 			t.Errorf("%d: %d %v", status, code, out)
 		}
-		if a.d.cloudLogin.token == "" {
-			t.Errorf("%d: the login is gone", status)
+		if a.d.cloudLogin.now != nil {
+			t.Errorf("%d: the login outlives the read", status)
 		}
+	}
+}
+
+// The end of the login does not wait for a request to the cloud, and stops it.
+func TestCloudLoginEndsDuringRead(t *testing.T) {
+	a, c := newInstallAPI(t), newFakeCloud(t)
+	c.login(a)
+	c.started = make(chan struct{})
+	read := make(chan int)
+	go func() {
+		code, _ := a.call(http.MethodPost, "/api/install/import/read", map[string]any{"home": 5})
+		read <- code
+	}()
+	<-c.started
+	// The cloud does not answer until its client goes away, so only the end of the login ends the read.
+	if code, out := a.call(http.MethodDelete, "/api/install/import/login", nil); code != http.StatusOK {
+		t.Errorf("delete: %d %v", code, out)
+	}
+	if code := <-read; code != http.StatusConflict {
+		t.Errorf("read = %d, want 409", code)
 	}
 }

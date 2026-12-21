@@ -115,6 +115,7 @@
       "cloud_pending": "tado non mostra ancora l'accesso come confermato. Confermalo sulla pagina di tado, attendi qualche secondo e invia di nuovo.",
       "cloud_expired": "L'accesso è scaduto o è stato rifiutato. Usa il nuovo link.",
       "cloud_failed": "Il cloud tado non ha risposto come previsto. Il log di Home Assistant mostra il motivo. Invia di nuovo.",
+      "cloud_read_failed": "freedo non ha potuto leggere la casa. Il registro di Home Assistant mostra il motivo. Accedi di nuovo con il nuovo link.",
       "cloud_choose": "Seleziona almeno una stanza."
     },
     "abort": {

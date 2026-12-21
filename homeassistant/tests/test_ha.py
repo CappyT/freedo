@@ -51,7 +51,7 @@ from pytest_homeassistant_custom_component.common import (  # noqa: E402
 
 import custom_components.freedo  # noqa: E402,F401  # the target of the client patch
 from custom_components.freedo.api import FreedoApiError, FreedoConnectionError  # noqa: E402
-from custom_components.freedo.cloud import CloudLoginPending  # noqa: E402
+from custom_components.freedo.cloud import CloudError, CloudLoginPending  # noqa: E402
 from custom_components.freedo.const import CONF_ROOM_TEMP_PAUSED  # noqa: E402
 from custom_components.freedo.model import OFFSET_MODES, ZONE_OVERLAY_RULES  # noqa: E402
 from custom_components.freedo.rooms import async_set_source  # noqa: E402
@@ -4659,6 +4659,32 @@ async def test_cloud_import_previews_and_writes_the_chosen_rooms(hass, client):
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "cloud_done"
     assert client.imported == [{"timezone": "Europe/Rome", "zones": [{"id": 8, "name": "Attic"}]}]
+
+
+async def test_cloud_import_logs_in_again_after_a_failed_read(hass, client):
+    entry = await setup_entry(hass, client)
+    logins = []
+
+    class Failing(FakeCloud):
+        homes_json = {"5": "Home", "6": "Cabin"}
+        pending = 0
+
+        async def start_login(self):
+            logins.append(self)
+            return "https://login.example/device", f"CODE{len(logins)}"
+
+        async def snapshot(self, home):
+            raise CloudError("tado cloud: HTTP 500")
+
+    with patch("custom_components.freedo.config_flow.CloudClient", Failing):
+        result = await open_branch(hass, entry, "cloud")
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {})
+        assert result["step_id"] == "cloud_home"
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {"home": "5"})
+    assert result["step_id"] == "cloud"
+    assert result["errors"] == {"base": "cloud_read_failed"}
+    assert result["description_placeholders"]["code"] == "CODE2"
+    assert len(logins) == 2
 
 
 async def test_cloud_import_shows_the_refusal_of_the_daemon(hass, client):

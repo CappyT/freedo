@@ -115,6 +115,7 @@
       "cloud_pending": "tado meldet die Anmeldung noch nicht als bestätigt. Bestätige sie auf der tado-Seite, warte einige Sekunden und sende erneut ab.",
       "cloud_expired": "Die Anmeldung ist abgelaufen oder wurde abgelehnt. Verwende den neuen Link.",
       "cloud_failed": "Die tado-Cloud hat nicht wie erwartet geantwortet. Das Home Assistant-Protokoll zeigt den Grund. Sende erneut ab.",
+      "cloud_read_failed": "freedo konnte das Zuhause nicht lesen. Das Protokoll von Home Assistant zeigt den Grund. Melde dich mit dem neuen Link erneut an.",
       "cloud_choose": "Wähle mindestens einen Raum."
     },
     "abort": {

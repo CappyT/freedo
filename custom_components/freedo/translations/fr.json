@@ -115,6 +115,7 @@
       "cloud_pending": "tado n'indique pas encore la connexion comme confirmée. Confirmez-la sur la page de tado, attendez quelques secondes et validez à nouveau.",
       "cloud_expired": "La connexion a expiré ou a été refusée. Utilisez le nouveau lien.",
       "cloud_failed": "Le cloud tado n'a pas répondu comme prévu. Le journal de Home Assistant indique la raison. Validez à nouveau.",
+      "cloud_read_failed": "freedo n'a pas pu lire le domicile. Le journal de Home Assistant indique la raison. Reconnectez-vous avec le nouveau lien.",
       "cloud_choose": "Sélectionnez au moins une pièce."
     },
     "abort": {
