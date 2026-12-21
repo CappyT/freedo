@@ -477,6 +477,7 @@ export const it: Record<Key, string> = {
 	'settings.bridgeFw.running': 'Aggiornamento in corso: {percent} %. Lascia acceso il ponte radio. La pagina si ricollega da sola.',
 	'settings.bridgeFw.done': 'L’aggiornamento è installato.',
 	'settings.bridgeFw.failed': 'L’aggiornamento non è riuscito e il firmware precedente funziona ancora: {error}',
+	'settings.bridgeFw.restart': 'Il bridge è sulla rete Wi-Fi, ma l’add-on non si è riavviato. Riavvialo per usare il bridge da lì.',
 	'settings.bridgeFw.confirm.title': 'Aggiornare il ponte radio?',
 	'settings.bridgeFw.confirm.body': 'freedo scrive la versione {version} sul ponte radio. La radio resta spenta per circa un minuto e i dispositivi mantengono l’ultimo valore impostato.',
 	'settings.bridgeFw.replace': 'Installa il firmware di questo freedo',

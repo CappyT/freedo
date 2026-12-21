@@ -617,6 +617,8 @@ export interface BridgeFirmware {
 	state: 'idle' | 'running' | 'done' | 'failed';
 	percent?: number;
 	error?: string;
+	/** The add-on has the Wi-Fi link in its options, but it did not restart by itself. */
+	restart_addon?: boolean;
 }
 
 export interface HistoryInfo {

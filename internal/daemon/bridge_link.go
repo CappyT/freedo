@@ -221,7 +221,11 @@ func (d *daemon) postBridgeLink(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		time.Sleep(500 * time.Millisecond) // the answer leaves first
 		if restartAddon() != nil {
-			d.bridgeFW.release(&d.bridgeFW.linking)
+			// The options name the new link already, so the page tells the user to restart.
+			f := &d.bridgeFW
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.linking, f.result = false, movedNoRestart
 		}
 	}()
 }

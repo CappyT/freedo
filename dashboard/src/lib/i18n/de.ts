@@ -477,6 +477,7 @@ export const de: Record<Key, string> = {
 	'settings.bridgeFw.running': 'Das Update läuft: {percent} %. Lass die Funkbrücke eingeschaltet. Die Seite verbindet sich selbst wieder.',
 	'settings.bridgeFw.done': 'Das Update ist installiert.',
 	'settings.bridgeFw.failed': 'Das Update ist fehlgeschlagen, die bisherige Firmware läuft weiter: {error}',
+	'settings.bridgeFw.restart': 'Die Bridge ist im WLAN, aber das Add-on hat nicht neu gestartet. Starte es neu, um die Bridge dort zu verwenden.',
 	'settings.bridgeFw.confirm.title': 'Funkbrücke aktualisieren?',
 	'settings.bridgeFw.confirm.body': 'freedo schreibt Version {version} auf die Funkbrücke. Der Funk ist etwa eine Minute aus, die Geräte behalten ihren letzten Sollwert.',
 	'settings.bridgeFw.replace': 'Firmware dieses freedo installieren',

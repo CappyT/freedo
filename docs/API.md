@@ -152,10 +152,10 @@ banner.
 | `POST /api/zones/{n}/boost` | Start or stop the boost of a room. |
 | `POST /api/zones/{n}/offset` | Set the temperature correction. |
 | `POST /api/zones/{n}/window` | Open or close the window state from an outside source, or reset it. |
-| `GET /api/bridge/firmware` | The firmware of the radio bridge (`installed`), the one of `--bridge-firmware` (`available`), the serial `port` or `null`, whether an `update` is possible, whether the available build is `newer` by its version, whether the board on the port needs an `install` over USB, whether the browser can write the firmware to a board of its own (`web_flash`), whether freedo can change its own `link`, and the `state` of the last one: `idle`, `running` with `percent`, `done`, or `failed` with `error`. |
-| `POST /api/bridge/firmware` | Write the available firmware to the bridge, or install it on the board when `install` is true. It answers `202`, and the daemon restarts without the radio until the update ends. `409` without an image, without a live radio when `install` is false, or when the bridge runs it already. `{"wifi": {"ssid", "password"}}` also moves a bridge on the serial port to that network and the add-on to its Wi-Fi link, and then the same firmware is no refusal. Through ingress for a Home Assistant administrator only. |
+| `GET /api/bridge/firmware` | The firmware of the radio bridge (`installed`), the one of `--bridge-firmware` (`available`), the serial `port` or `null`, whether an `update` is possible, whether the available build is `newer` by its version, whether the board on the port needs an `install` over USB, whether the browser can write the firmware to a board of its own (`web_flash`), whether freedo can change its own `link`, and the `state` of the last one: `idle`, `running` with `percent`, `done`, or `failed` with `error`. `restart_addon` is true when the options of the add-on name the Wi-Fi link already and only its restart failed. |
+| `POST /api/bridge/firmware` | Write the available firmware to the bridge, or install it on the board when `install` is true. It answers `202`, and the daemon restarts without the radio until the update ends. `409` without an image, without a live radio when `install` is false, when the bridge runs it already, or while an update, a move to Wi-Fi (`POST /api/bridge/link`) or an import of the state runs. `{"wifi": {"ssid", "password"}}` also moves a bridge on the serial port to that network and the add-on to its Wi-Fi link, and then the same firmware is no refusal. Through ingress for a Home Assistant administrator only. |
 | `GET /api/bridge/firmware/image` | The merged image of the bridge firmware, or `404`. Through ingress for a Home Assistant administrator only. |
-| `POST /api/bridge/link` | `{"address", "key"}`: move the add-on to the Wi-Fi link of this bridge. The daemon first opens the link, `502` when it fails, then stores both in the options of the add-on, removes `serial_port` from them and restarts it. `409` while an update of the bridge runs, and outside the add-on. Through ingress for a Home Assistant administrator only. |
+| `POST /api/bridge/link` | `{"address", "key"}`: move the add-on to the Wi-Fi link of this bridge. The daemon first opens the link, `502` when it fails, then stores both in the options of the add-on, removes `serial_port` from them and restarts it. `409` while an update, another move or an import of the state runs, and outside the add-on. Through ingress for a Home Assistant administrator only. |
 | `POST /api/zones/{n}/temperature`, `DELETE ...` | Give or remove an external room temperature. |
 | `GET`, `PUT`, `DELETE /api/zones/{n}/schedule` | Read, write or remove the weekly program of one mode of one preset. |
 | `GET`, `POST /api/presets` | List the program presets, create one. |
@@ -1710,6 +1710,7 @@ database:
 | The body is at most 64 MiB. | `413` |
 | The file is a SQLite database with the freedo schema. | `400` |
 | The schema version is not newer than this daemon reads. | `409`: update the daemon first |
+| No update of the bridge, no move to Wi-Fi and no other import runs. | `409` |
 | `PRAGMA integrity_check` finds no damage. | `400` |
 | The installation loads and validates, as at a start. | `400` |
 
