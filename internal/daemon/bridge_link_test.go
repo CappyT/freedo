@@ -22,6 +22,7 @@ import (
 type fakeSupervisor struct {
 	options   map[string]any
 	restarted chan struct{}
+	stuck     bool // the restart fails
 }
 
 func newFakeSupervisor(t *testing.T) *fakeSupervisor {
@@ -41,6 +42,10 @@ func newFakeSupervisor(t *testing.T) *fakeSupervisor {
 			_ = json.NewDecoder(r.Body).Decode(&b)
 			s.options = b.Options
 		case "POST /addons/self/restart":
+			if s.stuck {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"result": "error", "message": "no"})
+				return
+			}
 			s.restarted <- struct{}{}
 		default:
 			http.NotFound(w, r)
@@ -241,6 +246,26 @@ func TestBridgeLink(t *testing.T) {
 	t.Setenv(supervisorTokenEnv, "")
 	if w := postBody(d.postBridgeLink, body); w.Code != http.StatusConflict {
 		t.Errorf("outside the add-on: %d", w.Code)
+	}
+}
+
+// The options name the new link when the restart fails, so the page has to tell it.
+func TestBridgeLinkWithoutRestart(t *testing.T) {
+	s := newFakeSupervisor(t)
+	s.stuck = true
+	checkWiFi = func(string, []byte) error { return nil }
+	d := updateDaemon(t, testNewBanner, nil)
+	link := `{"address":"192.0.2.10","key":"` + strings.Repeat("ab", cc1101.BridgeKeyLen) + `"}`
+	if w := postBody(d.postBridgeLink, link); w.Code != http.StatusAccepted {
+		t.Fatalf("status = %d %s", w.Code, w.Body)
+	}
+	for end := time.Now().Add(5 * time.Second); d.bridgeFirmwareView()["restart_addon"] != true; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("view = %v", d.bridgeFirmwareView())
+		}
+	}
+	if !d.bridgeFW.claim(&d.bridgeFW.linking) {
+		t.Error("the failed restart blocks a new move")
 	}
 }
 

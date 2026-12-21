@@ -477,6 +477,7 @@ export const en = {
 	'settings.bridgeFw.running': 'The update runs: {percent} %. Leave the radio bridge on. The page reconnects by itself.',
 	'settings.bridgeFw.done': 'The update is installed.',
 	'settings.bridgeFw.failed': 'The update failed, and the previous firmware still runs: {error}',
+	'settings.bridgeFw.restart': 'The bridge is on the Wi-Fi network, but the add-on did not restart. Restart it to use the bridge there.',
 	'settings.bridgeFw.confirm.title': 'Update the radio bridge?',
 	'settings.bridgeFw.confirm.body': 'freedo writes version {version} to the radio bridge. The radio is off for about a minute, and the devices keep their last target.',
 	'settings.bridgeFw.replace': 'Install the firmware of this freedo',

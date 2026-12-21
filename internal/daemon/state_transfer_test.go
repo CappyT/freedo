@@ -311,6 +311,55 @@ func TestStateImportStages(t *testing.T) {
 }
 
 // A file of an older schema is accepted and migrated before it is staged.
+// The import holds its claim from the start of the upload to the restart, and gives it back
+// after a refusal.
+func TestStateImportExcludesBridgeWork(t *testing.T) {
+	a := newInstallAPIOn(t, defaultInstall)
+	path, _ := exportTo(t, a.base, t.TempDir())
+	export, _ := os.ReadFile(path)
+	f, url := &a.d.bridgeFW, a.base+"/api/state/import?confirm=true"
+
+	if !f.claim(&f.running) {
+		t.Fatal("no claim on an idle daemon")
+	}
+	if code, body := importFrom(t, url, export); code != http.StatusConflict {
+		t.Errorf("during an update: %d %v", code, body)
+	}
+	f.release(&f.running)
+
+	body, upload := io.Pipe()
+	refused := make(chan int, 1)
+	go func() {
+		resp, err := http.Post(url, "application/octet-stream", body)
+		if err != nil {
+			t.Error(err)
+			refused <- 0
+			return
+		}
+		resp.Body.Close()
+		refused <- resp.StatusCode
+	}()
+	upload.Write([]byte("not a "))
+	for end := time.Now().Add(5 * time.Second); f.claim(&f.linking); time.Sleep(time.Millisecond) {
+		f.release(&f.linking)
+		if time.Now().After(end) {
+			t.Fatal("a move can start during an upload")
+		}
+	}
+	upload.Write([]byte("database"))
+	upload.Close()
+	if code := <-refused; code != http.StatusBadRequest {
+		t.Errorf("a bad file: %d", code)
+	}
+
+	if code, body := importFrom(t, url, export); code != http.StatusAccepted {
+		t.Fatalf("after a refusal: %d %v", code, body)
+	}
+	if f.claim(&f.running) {
+		t.Error("an update can start before the restart of the import")
+	}
+}
+
 func TestStateImportMigratesAnOlderSchema(t *testing.T) {
 	dir := t.TempDir()
 	older := filepath.Join(dir, "older.db")

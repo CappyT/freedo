@@ -477,6 +477,7 @@ export const fr: Record<Key, string> = {
 	'settings.bridgeFw.running': 'Mise à jour en cours : {percent} %. Laissez le pont radio allumé. La page se reconnecte toute seule.',
 	'settings.bridgeFw.done': 'La mise à jour est installée.',
 	'settings.bridgeFw.failed': 'La mise à jour a échoué, le micrologiciel précédent fonctionne toujours : {error}',
+	'settings.bridgeFw.restart': 'Le pont est sur le réseau Wi-Fi, mais le module complémentaire n’a pas redémarré. Redémarre-le pour y utiliser le pont.',
 	'settings.bridgeFw.confirm.title': 'Mettre à jour le pont radio ?',
 	'settings.bridgeFw.confirm.body': 'freedo écrit la version {version} sur le pont radio. La radio est coupée pendant environ une minute et les appareils gardent leur dernière consigne.',
 	'settings.bridgeFw.replace': 'Installer le micrologiciel de ce freedo',

@@ -413,6 +413,8 @@
 					<p class="notice tone-warning" role="status">
 						<Icon name="refresh" /><span>{t('settings.bridgeFw.running', { percent: bridge.percent ?? 0 })}</span>
 					</p>
+				{:else if bridge.restart_addon}
+					<p class="notice tone-warning" role="alert"><Icon name="warning" /><span>{t('settings.bridgeFw.restart')}</span></p>
 				{:else if bridge.state === 'failed'}
 					<p class="notice tone-fault" role="alert">
 						<Icon name="fault" /><span>
@@ -653,7 +655,7 @@
 />
 
 {#if bridge}
-	<BridgeSetup bind:this={bridgeSetup} {bridge} onhost={(wifi) => void startBridgeUpdate(wifi)} />
+	<BridgeSetup bind:this={bridgeSetup} {bridge} onhost={(wifi) => void startBridgeUpdate(wifi)} onclosed={() => void loadBridge()} />
 {/if}
 
 <ConfirmDialog

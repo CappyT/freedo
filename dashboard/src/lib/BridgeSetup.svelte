@@ -16,9 +16,11 @@
 		bridge: BridgeFirmware;
 		/** Starts the work of the daemon, with the network for the Wi-Fi mode. */
 		onhost: (wifi?: Network) => void;
+		/** The dialog closed, and a move can have changed the state of the bridge. */
+		onclosed: () => void;
 	}
 
-	let { bridge, onhost }: Props = $props();
+	let { bridge, onhost, onclosed }: Props = $props();
 	const uid = $props.id();
 	let dialog: HTMLDialogElement | undefined = $state();
 	let task = $state<Task>('browser');
@@ -112,7 +114,7 @@
 </script>
 
 <!-- A started installation holds the dialog open: closing it would leave half a firmware on the board unseen. -->
-<dialog bind:this={dialog} aria-labelledby="{uid}-title" oncancel={(e) => step && e.preventDefault()} data-testid="bridge-setup">
+<dialog bind:this={dialog} aria-labelledby="{uid}-title" onclose={onclosed} oncancel={(e) => step && e.preventDefault()} data-testid="bridge-setup">
 	<form onsubmit={submit}>
 		<h2 id="{uid}-title">{title}</h2>
 

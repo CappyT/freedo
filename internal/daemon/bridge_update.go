@@ -49,7 +49,10 @@ var bridgeReachEvery = 2 * time.Second
 
 var errBridgeUpdating = errors.New("the firmware update of the bridge runs: the radio starts again after it")
 
-var errBridgeBusy = errors.New("an update of the bridge or its move to Wi-Fi runs already")
+var errBridgeBusy = errors.New("an update of the bridge, its move to Wi-Fi or an import of the state runs already")
+
+// movedNoRestart is the result of a move whose restart of the add-on failed.
+const movedNoRestart = "the bridge is on the Wi-Fi network now: restart the add-on to use it there"
 
 // liveBanner is the banner of the bridge that the daemon opened last.
 var liveBanner atomic.Pointer[string]
@@ -105,9 +108,11 @@ type bridgeFirmware struct {
 	network *bridgeWiFi      // the update also moves the bridge to this network
 	running bool
 	linking bool // postBridgeLink moves the add-on to a Wi-Fi link
-	moved   bool // the options name the Wi-Fi link now, so the whole add-on restarts
-	percent int
-	result  string // of the last update since the start of the process: "", "ok" or the error
+	// importing is true while an import of the state runs, which ends in a restart like the others.
+	importing bool
+	moved     bool // the options name the Wi-Fi link now, so the whole add-on restarts
+	percent   int
+	result    string // of the last update since the start of the process: "", "ok" or the error
 }
 
 // takeBridgeUpdate reads and clears what the previous start left in the environment.
@@ -167,21 +172,16 @@ func receiveNetwork(descriptor string) (*bridgeWiFi, error) {
 	return network, nil
 }
 
-// claim sets one of the flags of f, unless an update or a move runs.
+// claim sets one of the flags of f, unless an update, a move or an import runs. Each of them restarts the
+// daemon and would cut the others.
 func (f *bridgeFirmware) claim(flag *bool) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.running || f.linking {
+	if f.running || f.linking || f.importing {
 		return false
 	}
 	*flag = true
 	return true
-}
-
-func (f *bridgeFirmware) busy() bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.running || f.linking
 }
 
 func (f *bridgeFirmware) release(flag *bool) {
@@ -283,7 +283,7 @@ func (d *daemon) bridgeFirmwareView() map[string]any {
 	case f.result == bridgeUpdateOK:
 		view["state"] = "done"
 	case f.result != "":
-		view["state"], view["error"] = "failed", f.result
+		view["state"], view["error"], view["restart_addon"] = "failed", f.result, f.result == movedNoRestart
 	}
 	return view
 }
@@ -377,7 +377,7 @@ func (d *daemon) updateBridge(ctx context.Context, port string) {
 		if err := restartAddon(); err == nil {
 			return
 		}
-		result = "the bridge is on the Wi-Fi network now: restart the add-on to use it there"
+		result = movedNoRestart
 	}
 	os.Setenv(bridgeUpdateEnv, result)
 	select {
