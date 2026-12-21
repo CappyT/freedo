@@ -70,7 +70,10 @@ class FakeBoard implements SerialPortLike {
 			const word = (i: number) => new DataView(Uint8Array.from(f).buffer).getUint32(8 + i * 4, true);
 			let value = 0;
 			let data: number[] = [];
-			if (f[1] === 0x0a) value = this.chip;
+			if (f[1] === 0x0a) {
+				value = this.chip;
+				this.send([0xc0, 0x31]); // noise that looks like the start of a frame
+			}
 			if (f[1] === 0x10) this.region = { at: word(3), size: word(0), packed: [] };
 			if (f[1] === 0x11) {
 				const block = f.slice(24);
