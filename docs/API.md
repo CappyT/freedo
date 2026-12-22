@@ -190,7 +190,8 @@ does not change the installation or device state.
 | `POST /api/nodes/{id}/openwindow`, `.../ow` | Low-level window write (`ow` is an alias). |
 | `POST /api/nodes/{id}/boost` | Low-level boost. |
 | `POST /api/nodes/{id}/childlock` | Lock or unlock the controls of a valve. |
-| `GET`, `PUT /api/nodes/{id}/display` | Read or write the display settings of a valve. |
+| `GET`, `PUT /api/nodes/{id}/display` | Read or write the display settings of a valve, or the experimental notification setting of a wall thermostat. |
+| `PUT /api/nodes/{id}/ru02-notification` | Experimentally enable or disable notification for one wall thermostat. |
 | `POST /api/nodes/{id}/identify`, `.../beep` | Make a valve, wall thermostat or wireless temperature sensor signal itself (`beep` is an alias). |
 | `POST /api/nodes/{id}/calibrate` | Start the motor calibration of a valve. |
 | `POST /api/nodes/{id}/reboot` | Restart a device. The body is `{}` or `{"id": N}`. The device keeps its key and joins again. |
@@ -1106,7 +1107,16 @@ field stays as it is. The defaults are the captured values: horizontal, notice o
   `via` selects the full write.
 - `notification` changes only bits 9 and 10 of `0158`. A change that leaves the document
   unchanged writes nothing.
-- The wall thermostat has no display settings and gets `400`.
+- A wall thermostat has no orientation. Its experimental `notification` controls only bit 9
+  of `0158`, preserving the other bits. Its initial value is off. Freedo must already have
+  its served configuration and a valid, non-cleared interface module ID. The device ignores the PUT payload:
+  the daemon changes its served document and queues an empty `d/config` PUT to request a
+  re-read. `served` and `reread` describe the daemon, not device confirmation. `dbg2`
+  and orientation are refused. Actual RU02 behavior and heating impact are unverified.
+
+`PUT /api/nodes/{id}/ru02-notification` with `{"notification": true}` or `false` exposes
+only this thermostat operation to the dashboard. It returns `served`, `reread`, and the
+served `display`; a response does not confirm the device applied the configuration.
 
 ### Node configuration
 

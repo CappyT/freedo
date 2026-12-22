@@ -155,3 +155,167 @@ func TestThermostatConfigWriteNeedsDocument(t *testing.T) {
 		t.Error("the refused write created a document")
 	}
 }
+
+func TestThermostatNotificationOptIn(t *testing.T) {
+	for name, install := range map[string]func(*testing.T) *Install{
+		"with boiler":    synthInstall,
+		"without boiler": func(t *testing.T) *Install { return noBoilerInstall(t, true) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			in := install(t)
+			ru, va := synthDevices(t, in)
+			key, valveKey := hexEUI(ru), hexEUI(va)
+			e := NewEmu(in.EmuConfig(), nil)
+			if err := e.EnqueueDisplaySettings(key, 0, DisplaySettingsWrite{Notification: boolPtr(true)}); err == nil {
+				t.Fatal("notification accepted before module id was known")
+			}
+			e.OnFrame(moduleReport(t, in, ru, 71, 0x7601))
+			drainQueue(t, e, ru)
+			old := e.cfgDoc[key]
+			valve := e.cfgDoc[valveKey]
+			if got, err := e.DisplaySettings(key); err != nil || got.Notification || got.Orientation != "" {
+				t.Fatalf("default display = %+v, %v", got, err)
+			}
+			if err := e.EnqueueDisplaySettings(key, 0, DisplaySettingsWrite{Notification: boolPtr(true)}); err != nil {
+				t.Fatal(err)
+			}
+			enabled := e.cfgDoc[key]
+			if bytes.Equal(old.etag, enabled.etag) || e.Pending(key) != 1 || !e.ConfigRereadQueued(key) {
+				t.Fatal("enable did not change the ETag and queue one reread")
+			}
+			trigger := headRequest(t, e, ru)
+			if trigger.Code != "0.03" || trigger.URI() != "d/config" || len(trigger.Payload) != 0 {
+				t.Fatalf("unexpected reread trigger: %s %s %x", trigger.Code, trigger.URI(), trigger.Payload)
+			}
+			strip := func(s cfgSnapshot) []byte {
+				return encodeTLVs(withoutTag(withoutConfigETag(parseTLVList(s.body)), changeNotifyTag))
+			}
+			if !bytes.Equal(strip(old), strip(enabled)) {
+				t.Fatal("enable changed another configuration field")
+			}
+			if got, _ := tlvU16(parseTLVList(enabled.body), changeNotifyTag); got != 0x0200 {
+				t.Fatalf("enabled state bits = %04x", got)
+			}
+			answer := thermostatConfigGET(t, in, e, ru, 0x7602, old.etag)
+			if answer.Code != "2.05" || !bytes.Contains(answer.Payload, mustHex("0158020200")) {
+				t.Fatalf("old ETag received %s %x", answer.Code, answer.Payload)
+			}
+			if got := e.cfgDoc[valveKey]; !bytes.Equal(got.body, valve.body) || e.Pending(valveKey) != 0 {
+				t.Fatal("enable changed or queued the valve")
+			}
+			restarted := NewEmu(in.EmuConfig(), nil)
+			if err := restarted.RestoreDesiredState(e.ExportDesiredState()); err != nil {
+				t.Fatal(err)
+			}
+			if got := restarted.cfgDoc[key]; !bytes.Equal(got.body, enabled.body) {
+				t.Fatal("enabled configuration did not survive restart")
+			}
+			if _, _, err := restarted.SetInstall(in); err != nil {
+				t.Fatal(err)
+			}
+			if got := restarted.cfgDoc[key]; !bytes.Equal(got.body, enabled.body) {
+				t.Fatal("enabled configuration did not survive installation reload")
+			}
+			drainQueue(t, restarted, ru)
+			if err := restarted.EnqueueDisplaySettings(key, 0, DisplaySettingsWrite{Notification: boolPtr(false)}); err != nil {
+				t.Fatal(err)
+			}
+			disabled := restarted.cfgDoc[key]
+			if got, _ := tlvU16(parseTLVList(disabled.body), changeNotifyTag); got != 0 || !bytes.Equal(strip(old), strip(disabled)) {
+				t.Fatalf("disabled configuration changed unrelated fields: %04x", got)
+			}
+			if restarted.Pending(key) != 1 {
+				t.Fatal("disable did not queue a reread")
+			}
+			again := NewEmu(in.EmuConfig(), nil)
+			if err := again.RestoreDesiredState(restarted.ExportDesiredState()); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := again.DisplaySettings(key); err != nil || got.Notification {
+				t.Fatalf("disabled setting after restart: %+v, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestThermostatNotificationDoesNotEnableSensorWrites(t *testing.T) {
+	in := electedInstall(t, "  - {number: 1, name: room, kind: heating, members: [SU0000000001]}\n", "")
+	e := NewEmu(in.EmuConfig(), nil)
+	sensor, err := in.Resolve("SU0000000001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := hexEUI(sensor.WireEUI())
+	e.DropQueue(key)
+	before := e.cfgDoc[key]
+	bits := uint16(0)
+	if err := e.EnqueueConfig(key, 0, ConfigWrite{ChangeNotify: &bits}); err == nil {
+		t.Fatal("sensor accepted a notification write")
+	}
+	if got := e.cfgDoc[key]; !bytes.Equal(got.body, before.body) || e.Pending(key) != 0 {
+		t.Fatal("refused sensor write changed the document or queue")
+	}
+}
+
+func TestThermostatNotificationIsolation(t *testing.T) {
+	in := twoBoilerInstall(t)
+	e := NewEmu(in.EmuConfig(), nil)
+	ru1, ru2 := mustHex("2000000000c51b00"), mustHex("2100000000c51b00")
+	e.OnFrame(moduleReport(t, in, ru1, 71, 0x7610))
+	e.OnFrame(moduleReport(t, in, ru2, 71, 0x7611))
+	drainQueue(t, e, ru1)
+	drainQueue(t, e, ru2)
+	other := e.cfgDoc[hexEUI(ru2)]
+	// Other 0158 bits must survive the experimental switch.
+	bits := uint16(0x0441)
+	if err := e.EnqueueConfig(hexEUI(ru1), 0, ConfigWrite{ChangeNotify: &bits}); err != nil {
+		t.Fatal(err)
+	}
+	drainQueue(t, e, ru1)
+	for _, step := range []struct {
+		on   bool
+		want uint16
+	}{{true, 0x0641}, {false, 0x0441}} {
+		if err := e.EnqueueDisplaySettings(hexEUI(ru1), 0, DisplaySettingsWrite{Notification: &step.on}); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := tlvU16(parseTLVList(e.cfgDoc[hexEUI(ru1)].body), changeNotifyTag); got != step.want {
+			t.Errorf("on=%v bits=%04x want %04x", step.on, got, step.want)
+		}
+	}
+	if got := e.cfgDoc[hexEUI(ru2)]; !bytes.Equal(got.body, other.body) || e.Pending(hexEUI(ru2)) != 0 {
+		t.Fatal("the other thermostat changed")
+	}
+	offset := 90
+	if err := e.EnqueueConfig(hexEUI(ru1), 0, ConfigWrite{ChangeNotify: &bits, UTCOffsetMin: &offset}); err == nil {
+		t.Fatal("notification write with an unrelated field was accepted")
+	}
+	if err := e.EnqueueDisplaySettings(hexEUI(ru1), 0, DisplaySettingsWrite{Orientation: strPtr(OrientationVertical)}); err == nil {
+		t.Fatal("thermostat accepted valve orientation")
+	}
+	if err := e.EnqueueDisplaySettings(hexEUI(ru1), 0, DisplaySettingsWrite{Notification: boolPtr(true), Via: OffsetModeDbg2}); err == nil {
+		t.Fatal("thermostat accepted dbg2")
+	}
+}
+
+func TestThermostatNotificationRequiresModule(t *testing.T) {
+	in := noBoilerInstall(t, true)
+	e, dev, ru := relayThermostat(t, in)
+	one := uint16(1)
+	if err := e.ClearInterfaceModule(dev, &one); err != nil {
+		t.Fatal(err)
+	}
+	drainQueue(t, e, ru)
+	key := hexEUI(ru)
+	before := e.cfgDoc[key]
+	bits := uint16(0x0200)
+	if err := e.EnqueueConfig(key, 0, ConfigWrite{ChangeNotify: &bits}); err == nil {
+		t.Fatal("notification accepted with a cleared interface module")
+	}
+	if _, err := e.DisplaySettings(key); err == nil {
+		t.Fatal("notification offered with a cleared interface module")
+	}
+	if got := e.cfgDoc[key]; !bytes.Equal(got.body, before.body) || e.Pending(key) != 0 {
+		t.Fatal("refusal changed the document or queue")
+	}
+}

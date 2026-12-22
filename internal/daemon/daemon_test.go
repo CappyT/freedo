@@ -2779,6 +2779,37 @@ func TestDaemonDisplayEndpoint(t *testing.T) {
 	t.Fatal("the valve is missing from /api/nodes")
 }
 
+func TestDaemonRUNotificationEndpoint(t *testing.T) {
+	emu := tado.NewEmu(defaultInstall.EmuConfig(), tado.NewUnhandledLogger(io.Discard))
+	setThermostatModule(t, emu, "RU1000000001", 71)
+	emu.DropQueue("RU1000000001")
+	d := newDaemon(defaultInstall, emu, radio.NewMock(nil), true, "mock")
+	ctx, cancel := context.WithCancel(context.Background())
+	go d.run(ctx)
+	srv := httptest.NewServer(d.mux())
+	t.Cleanup(func() { srv.Close(); cancel() })
+
+	url := srv.URL + "/api/nodes/RU1000000001/ru02-notification"
+	var answer struct {
+		Served  bool            `json:"served"`
+		Reread  bool            `json:"reread"`
+		Display json.RawMessage `json:"display"`
+	}
+	if code := postJSON(t, http.MethodPut, url, map[string]any{"notification": true}, &answer); code != http.StatusOK || !answer.Served || !answer.Reread {
+		t.Fatalf("enable: code=%d answer=%+v", code, answer)
+	}
+	if string(answer.Display) != `{"notification":true}` {
+		t.Fatalf("thermostat display = %s", answer.Display)
+	}
+	var refused map[string]any
+	if code := postJSON(t, http.MethodPut, srv.URL+"/api/nodes/VA1000000005/ru02-notification", map[string]any{"notification": true}, &refused); code != http.StatusBadRequest {
+		t.Fatalf("valve accepted: %d", code)
+	}
+	if code := postJSON(t, http.MethodPut, url, map[string]any{}, &refused); code != http.StatusBadRequest {
+		t.Fatalf("missing notification accepted: %d", code)
+	}
+}
+
 func TestDaemonAPI(t *testing.T) {
 	frames := loadFrames(t, "../../tado/testdata/frames_69ec.txt", 10)
 	if len(frames) == 0 {

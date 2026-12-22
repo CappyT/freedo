@@ -22,6 +22,7 @@ export interface DeviceRow {
 	warnings: string[];
 	/** Null on a device with no child lock. */
 	childLock: boolean | null;
+	ru02Notification: boolean | null;
 	canIdentify: boolean;
 }
 
@@ -82,6 +83,7 @@ export function buildDevices(nodes: NodeView[], health: Health | null, models: Z
 			faults,
 			warnings: [...(h.deviceWarnings ?? []), ...(h.commsWarnings ?? [])],
 			childLock: node?.ChildLock ?? null,
+			ru02Notification: h.kind === 'thermostat' ? (node?.Display?.notification ?? null) : null,
 			canIdentify: (h.kind === 'valve' || h.kind === 'thermostat' || h.kind === 'sensor') && zones.length > 0
 		};
 	});

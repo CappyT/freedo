@@ -128,6 +128,13 @@ func (s *stateStore) Save(ctx context.Context, state tado.DesiredState, seq uint
 	if err := saveBoostRules(ctx, tx, state.Boost); err != nil {
 		return err
 	}
+	ruNotify, err := json.Marshal(state.RUNotificationWritten)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO meta (key, value) VALUES ('ru_notification_written', ?)`, string(ruNotify)); err != nil {
+		return err
+	}
 	if err := saveSessions(ctx, tx, state.Session); err != nil {
 		return err
 	}
@@ -1059,17 +1066,21 @@ func (s *stateStore) Load() (tado.DesiredState, error) {
 		return tado.DesiredState{}, err
 	}
 	out := tado.DesiredState{
-		Version:         version,
-		ChildLock:       map[string]bool{},
-		TempUnitF:       map[string]bool{},
-		FlowC:           map[string]float64{},
-		Config:          map[string]tado.DesiredConfigDocument{},
-		Schedule:        map[string]tado.DesiredScheduleDocument{},
-		ZoneState:       map[string][]byte{},
-		UTCSettled:      map[string]int{},
-		Boost:           map[string]tado.DesiredBoostTimer{},
-		OfflineSchedule: map[string]bool{},
-		InterfaceModule: map[string]uint16{},
+		Version:               version,
+		ChildLock:             map[string]bool{},
+		TempUnitF:             map[string]bool{},
+		FlowC:                 map[string]float64{},
+		Config:                map[string]tado.DesiredConfigDocument{},
+		Schedule:              map[string]tado.DesiredScheduleDocument{},
+		ZoneState:             map[string][]byte{},
+		UTCSettled:            map[string]int{},
+		Boost:                 map[string]tado.DesiredBoostTimer{},
+		OfflineSchedule:       map[string]bool{},
+		RUNotificationWritten: map[string]bool{},
+		InterfaceModule:       map[string]uint16{},
+	}
+	if err := s.metaJSON(context.Background(), "ru_notification_written", &out.RUNotificationWritten); err != nil {
+		return tado.DesiredState{}, err
 	}
 	if out.Session, err = s.loadSessions(); err != nil {
 		return tado.DesiredState{}, err

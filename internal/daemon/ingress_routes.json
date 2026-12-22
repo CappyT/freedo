@@ -33,6 +33,7 @@
 	"GET /api/history/energy",
 	"GET /api/history/advice",
 	"POST /api/nodes/{id}/childlock",
+	"PUT /api/nodes/{id}/ru02-notification",
 	"POST /api/nodes/{id}/identify",
 	"POST /api/nodes/{id}/reboot",
 	"GET /api/nodes/{id}/dbg/stats",

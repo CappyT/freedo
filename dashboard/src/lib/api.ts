@@ -214,6 +214,8 @@ export function createClient(options: ClientOptions = {}) {
 		historyAdvice: (days: 7 | 28 | 90 = 28) => request<HistoryAdvice>('GET', 'history/advice?days=' + days),
 		childLock: (device: string, on: boolean) =>
 			request<Command>('POST', 'nodes/' + encodeURIComponent(device) + '/childlock', { on }),
+		ru02Notification: (device: string, notification: boolean) =>
+			request<{ served: boolean; reread: boolean }>('PUT', 'nodes/' + encodeURIComponent(device) + '/ru02-notification', { notification }),
 		identify: (device: string) => request<Command>('POST', 'nodes/' + encodeURIComponent(device) + '/identify', {}),
 		/** Queues the restart of a valve or of the wall thermostat. The device keeps its key and joins again. */
 		reboot: (device: string) => request<Command>('POST', 'nodes/' + encodeURIComponent(device) + '/reboot', {}),

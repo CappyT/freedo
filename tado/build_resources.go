@@ -215,8 +215,7 @@ func configDocDefaults() []TLV {
 // thermostatConfigDocDefaults are the always-present tags of the wall
 // thermostat's document. Its captured document carries no 021a and no 0149,
 // and 0158 = 0000 (the app capture and the long watch captures). The
-// thermostat refuses every d/config
-// write, so no operator value replaces them.
+// thermostat reads operator changes from the served document.
 func thermostatConfigDocDefaults() []TLV {
 	return []TLV{
 		{Tag: "0143", Val: []byte{0x00}},
@@ -240,14 +239,14 @@ func sensorConfigDocDefaults() []TLV {
 // puts on the wire: every always-present tag filled from the captured defaults,
 // every tag in the captured order. A tag the order does not name keeps its
 // position after the named ones. The 015a ETag is the caller's to append.
-// kind selects the device's document shape: the wall thermostat drops 021a,
-// 0149 and 0158, and the wireless sensor drops 021a, 0149 and 015d.
+// kind selects the device's document shape: the wall thermostat drops 021a
+// and 0149, and the wireless sensor drops 021a, 0149 and 015d.
 func configDocument(merged []TLV, kind DeviceKind) []TLV {
 	defaults := configDocDefaults()
 	switch kind {
 	case KindThermostat:
 		defaults = thermostatConfigDocDefaults()
-		merged = withoutTag(withoutTag(withoutTag(merged, configConst021a.Tag), orientationTag), changeNotifyTag)
+		merged = withoutTag(withoutTag(merged, configConst021a.Tag), orientationTag)
 	case KindSensor:
 		defaults = sensorConfigDocDefaults()
 		merged = withoutTag(withoutTag(withoutTag(merged, configConst021a.Tag), orientationTag), interfaceModuleTag)

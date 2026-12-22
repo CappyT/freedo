@@ -662,6 +662,8 @@ type EmuState struct {
 	// conditional GET of d/config against this: matching ETag -> 2.03 Valid,
 	// otherwise it resends the document with its ETag.
 	cfgDoc map[string]cfgSnapshot
+	// ruNotify identifies thermostats explicitly configured by the operator.
+	ruNotify map[string]bool
 	// moduleID holds, per wall thermostat (wire EUI hex), the interface module
 	// id (tag 015d) it reported itself, and moduleLearned a value the owner has
 	// not persisted yet. moduleCleared marks the thermostats whose id the
@@ -879,6 +881,7 @@ func NewEmu(cfg EmuConfig, log *UnhandledLogger) *EmuState {
 		tempUnitF:      map[string]bool{},
 		offlineSched:   map[string]bool{},
 		cfgDoc:         map[string]cfgSnapshot{},
+		ruNotify:       map[string]bool{},
 		moduleID:       map[string]uint16{},
 		moduleCleared:  map[string]bool{},
 		moduleSource:   map[string]string{},
@@ -4560,6 +4563,12 @@ func (e *EmuState) mergeDeviceConfigOn(base cfgSnapshot, key string, w ConfigWri
 	var etagInput []byte
 	kind := e.deviceKind(key)
 	if kind == KindThermostat {
+		if !e.ruNotify[key] && w.ChangeNotify == nil {
+			tlvs := parseTLVList(base.body)
+			if bits, ok := tlvU16(tlvs, changeNotifyTag); ok && bits != 0 {
+				base.body = encodeTLVs(withoutTag(tlvs, changeNotifyTag))
+			}
+		}
 		etagInput = append(e.flowETagInput(), e.measureETagInput(key)...)
 	}
 	return mergeConfigDocument(base, w, etagInput, kind)
@@ -4854,17 +4863,18 @@ func (e *EmuState) ServesConfigOnRead(target string) bool {
 // wall thermostat. Its d/config client (config_request_build@0x1e64c) GETs with
 // the stored ETag, and config_report_response_handle@0x1e4b4 parses a 2.05 body
 // through the per-tag callback at 0x1e2e8, which hands 0140 to
-// cfg_set_and_report. The other tags stay with the installation.
+// cfg_set_and_report. Thermostat 0158 is additionally allowed only on an
+// explicit experimental write; the other tags stay with the installation.
 var servedConfigTags = map[string]bool{"0140": true}
 
 var errThermostatConfig = errors.New("tado: this device ignores a d/config write payload; " +
-	"its served d/config document takes only calibOffset (tag 0140)")
+	"its served d/config document takes only calibOffset (tag 0140) and, for thermostats, experimental stateBits (tag 0158)")
 
 // serveConfig merges a write to a read-served device (wall thermostat or
 // wireless sensor) into the document it is served, under a new ETag. The device
 // takes the document on its next d/config GET, answered 2.05, which the re-read
 // trigger brings at once (setConfigDocument). A write that moves a tag outside
-// servedConfigTags is refused whole; a write that sets only tags stripped for
+// servedConfigTags or an explicit thermostat 0158 is refused whole; a write that sets only tags stripped for
 // that device kind (such as 0149 on a thermostat or sensor) leaves the served
 // document unchanged and reports success.
 func (e *EmuState) serveConfig(wire []byte, w ConfigWrite) error {
@@ -4876,12 +4886,26 @@ func (e *EmuState) serveConfig(wire []byte, w ConfigWrite) error {
 	if len(w.Etag) > 0 || w.Resend {
 		return errThermostatConfig
 	}
+	if e.isThermostat(key) && w.ChangeNotify != nil {
+		if _, err := e.thermostatNotificationConfig(key); err != nil {
+			return err
+		}
+	}
 	_, snap, err := e.mergeDeviceConfig(key, w)
 	if err != nil {
 		return err
 	}
-	if !bytes.Equal(configTagsKept(base), configTagsKept(snap)) {
+	allowNotify := e.isThermostat(key) && w.ChangeNotify != nil
+	if !bytes.Equal(configTagsKept(base, allowNotify), configTagsKept(snap, allowNotify)) {
 		return errThermostatConfig
+	}
+	if allowNotify && !bytes.Equal(base.etag, snap.etag) && !e.ConfigRereadQueued(key) {
+		if err := e.queueConfigReread(key); err != nil {
+			return err
+		}
+	}
+	if allowNotify {
+		e.ruNotify[key] = true
 	}
 	e.setConfigDocument(key, snap)
 	return nil
@@ -4961,10 +4985,10 @@ func (e *EmuState) ConfigRereadQueued(target string) bool {
 }
 
 // configTagsKept encodes the document without its ETag and servedConfigTags.
-func configTagsKept(doc cfgSnapshot) []byte {
+func configTagsKept(doc cfgSnapshot, allowNotify bool) []byte {
 	var kept []TLV
 	for _, tlv := range withoutConfigETag(parseTLVList(doc.body)) {
-		if !servedConfigTags[tlv.Tag] {
+		if !servedConfigTags[tlv.Tag] && !(allowNotify && tlv.Tag == changeNotifyTag) {
 			kept = append(kept, tlv)
 		}
 	}

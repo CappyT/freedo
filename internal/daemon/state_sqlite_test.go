@@ -149,6 +149,52 @@ func TestStateStoreRoundTripEmptyState(t *testing.T) {
 	}
 }
 
+func TestRUNotificationSQLitePersistence(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.db")
+	emu := tado.NewEmu(defaultInstall.EmuConfig(), tado.NewUnhandledLogger(io.Discard))
+	setThermostatModule(t, emu, "RU1000000001", 71)
+	on := true
+	if err := emu.EnqueueDisplaySettings("RU1000000001", 0, tado.DisplaySettingsWrite{Notification: &on}); err != nil {
+		t.Fatal(err)
+	}
+	store := newTestStore(t, path)
+	if err := store.Save(context.Background(), emu.ExportDesiredState(), 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store = newTestStore(t, path)
+	state, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted := tado.NewEmu(defaultInstall.EmuConfig(), tado.NewUnhandledLogger(io.Discard))
+	if err := restarted.RestoreDesiredState(state); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := restarted.DisplaySettings("RU1000000001"); err != nil || !got.Notification {
+		t.Fatalf("enabled setting after database restart: %+v, %v", got, err)
+	}
+	off := false
+	if err := restarted.EnqueueDisplaySettings("RU1000000001", 0, tado.DisplaySettingsWrite{Notification: &off}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Save(context.Background(), restarted.ExportDesiredState(), 2); err != nil {
+		t.Fatal(err)
+	}
+	state, err = store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := emu.RestoreDesiredState(state); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := emu.DisplaySettings("RU1000000001"); err != nil || got.Notification {
+		t.Fatalf("disabled setting after database reload: %+v, %v", got, err)
+	}
+}
+
 // A save replaces the whole state, so a key the new snapshot leaves out is gone
 // from the database.
 func TestStateStoreSaveReplacesEverything(t *testing.T) {

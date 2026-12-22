@@ -27,17 +27,17 @@ const (
 	changeNotifyUnset  uint16 = 0x7fff
 )
 
-// DisplaySettings is the display part of a valve's d/config document: the
+// DisplaySettings is the display part of a device's d/config document: the
 // values freedo serves and writes, not a readback from the device.
 type DisplaySettings struct {
 	// Orientation is tag 0149: "horizontal" (0) or "vertical" (1).
-	Orientation string `json:"orientation"`
-	// Notification says the valve shows the change notification: bit 9 or
-	// bit 10 of tag 0158.
+	Orientation string `json:"orientation,omitempty"`
+	// Notification reports the served notification setting. For a thermostat
+	// this is the experimental bit 9, not a confirmation from the device.
 	Notification bool `json:"notification"`
 }
 
-// DisplaySettingsWrite changes the display part of a valve's d/config. A nil
+// DisplaySettingsWrite changes the display part of a device's d/config. A nil
 // field keeps its value. Via picks the write: OffsetModeConfig (or "") for the
 // whole d/config write, OffsetModeDbg2 for PUT d/dbg2/tlvs.
 type DisplaySettingsWrite struct {
@@ -47,8 +47,19 @@ type DisplaySettingsWrite struct {
 }
 
 // DisplaySettings reads the display part of target's d/config document, the
-// captured defaults when freedo holds no document for it yet.
+// captured defaults for a valve without a document. A thermostat requires a document.
 func (e *EmuState) DisplaySettings(target string) (DisplaySettings, error) {
+	if key, ok := e.displayThermostat(target); ok {
+		doc, err := e.thermostatNotificationConfig(key)
+		if err != nil {
+			return DisplaySettings{}, err
+		}
+		notify, ok := tlvU16(parseTLVList(doc.body), changeNotifyTag)
+		if !ok {
+			return DisplaySettings{}, errors.New("tado: thermostat configuration has no valid notification setting")
+		}
+		return DisplaySettings{Notification: notify != changeNotifyUnset && notify&changeNotifyRemote != 0}, nil
+	}
 	key, err := e.displayValve(target)
 	if err != nil {
 		return DisplaySettings{}, err
@@ -81,6 +92,28 @@ func (e *EmuState) EnqueueDisplaySettings(target string, id int, w DisplaySettin
 	case "", OffsetModeConfig, OffsetModeDbg2:
 	default:
 		return errors.New("tado: bad display write via " + strconv.Quote(w.Via) + ": want config or dbg2")
+	}
+	if key, ok := e.displayThermostat(target); ok {
+		if w.Orientation != nil || w.Via == OffsetModeDbg2 {
+			return errors.New("tado: thermostat supports only experimental notification via config")
+		}
+		doc, err := e.thermostatNotificationConfig(key)
+		if err != nil {
+			return err
+		}
+		notify, ok := tlvU16(parseTLVList(doc.body), changeNotifyTag)
+		if !ok {
+			return errors.New("tado: thermostat configuration has no valid notification setting")
+		}
+		if notify == changeNotifyUnset {
+			return errors.New("tado: thermostat notification setting is unset; refusing to overwrite other bits")
+		}
+		if *w.Notification {
+			notify |= changeNotifyRemote
+		} else {
+			notify &^= changeNotifyRemote
+		}
+		return e.EnqueueConfig(key, id, ConfigWrite{ChangeNotify: &notify})
 	}
 	key, err := e.displayValve(target)
 	if err != nil {
@@ -127,6 +160,26 @@ func (e *EmuState) EnqueueDisplaySettings(target string, id int, w DisplaySettin
 	}
 	desc += " id=" + strconv.Itoa(id) + " via d/dbg2/tlvs"
 	return e.enqueueDbg2(key, desc, tlvs)
+}
+
+func (e *EmuState) displayThermostat(target string) (string, bool) {
+	if e.inst == nil {
+		return "", false
+	}
+	dev, err := e.inst.Resolve(target)
+	if err != nil || dev.Kind != KindThermostat || len(dev.WireEUI()) != 8 {
+		return "", false
+	}
+	return hexEUI(dev.WireEUI()), true
+}
+
+func (e *EmuState) thermostatNotificationConfig(key string) (cfgSnapshot, error) {
+	doc, exists := e.cfgDoc[key]
+	module, ok := tlvU16(parseTLVList(doc.body), interfaceModuleTag)
+	if !exists || !ok || e.moduleCleared[key] || validThermostatModule(module) != nil {
+		return cfgSnapshot{}, errors.New("tado: thermostat notification requires a configuration with a known interface module id")
+	}
+	return doc, nil
 }
 
 func parseOrientation(s string) (uint8, error) {

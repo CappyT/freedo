@@ -64,8 +64,8 @@ type ValveView struct {
 	DeviceWarnings []string `json:"DeviceWarnings"`
 	CommsWarnings  []string `json:"CommsWarnings"`
 	Offline        bool     `json:"Offline"`
-	// Display is the display part of a valve's served d/config, set by the
-	// daemon; null on any other device.
+	// Display is the display part of a valve's or thermostat's served d/config,
+	// set by the daemon; null when unavailable or on any other device.
 	Display *DisplaySettings `json:"Display"`
 	// ChildLock is the d/lock state freedo serves to a valve, set by the daemon:
 	// what the valve took on its last confirmed write, false with none. Null on
