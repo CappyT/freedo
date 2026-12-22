@@ -529,7 +529,8 @@ setup shows the same count. The count stays at 0 until a device is paired and ta
 0 after that, the bridge hears nothing: check the board and the antenna.
 
 The database holds one value, and it belongs to one board. A value from a CC1101 board does not fit
-an SX1276 board or the other way round, because the two count from another crystal offset. Measure
+an SX1276 or SX1262 board or the other way round, because they count from another crystal offset.
+An SX1262 reports no frequency error, so its calibration always keeps the starting value. Measure
 again after each change of the board: the daemon does not see the change by itself.
 
 To measure again, press Calibrate again on the page First
@@ -580,13 +581,14 @@ bridge firmware v2.10 found, v2.11 or later required: flash firmware/cc1101_brid
 
 A bridge with the command `FLASH` takes a new firmware from the daemon: see
 [Update over the link](../firmware/cc1101_bridge/README.md#update-over-the-link).
-`--bridge-firmware <image>` names the image. The dashboard then shows the installed and
-the available build under Settings. An update restarts the daemon twice, and the radio is off
+`--bridge-firmware <image>` names the image, or one image for each chip separated by commas
+(ESP32 and ESP32-S3). The dashboard then shows the installed and the available build under
+Settings. An update restarts the daemon twice, and the radio is off
 between the two restarts. The API answers in that time.
 
 With the merged image, the dashboard also installs the first firmware on a board at a serial port:
-an empty ESP32, one with other software, or a bridge whose firmware is too old for the update over
-the link. The daemon then writes the bootloader, the partition table and the application through the
+an empty ESP32 or ESP32-S3, one with other software, or a bridge whose firmware is too old for the
+update over the link. The daemon reads the chip from its ROM loader and then writes the bootloader, the partition table and the application through the
 ROM loader of the chip and checks them in the flash. The stored Wi-Fi settings stay. The add-on
 brings the merged image: set `serial_port`, then open Settings in the dashboard.
 

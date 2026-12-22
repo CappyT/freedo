@@ -503,6 +503,13 @@ arduino-cli compile --fqbn esp32:esp32:esp32 \
   firmware/cc1101_bridge
 ```
 
+The image for an ESP32-S3 with an SX1262 (see [SX1262 boards](#sx1262-boards)) takes the
+board `esp32:esp32:esp32s3` with its default settings, which have the flash layout of the ESP32:
+
+```
+arduino-cli compile --fqbn esp32:esp32:esp32s3 firmware/cc1101_bridge
+```
+
 Flash, with the port of the bridge:
 
 ```
@@ -516,8 +523,9 @@ Stop the daemon before you flash. One coordinator unit transmits at a time.
 
 Each release has the files `freedo-cc1101-bridge-<version>.bin` (the application),
 `freedo-cc1101-bridge-<version>-merged.bin` (bootloader, partition table and
-application in one image) and `SHA256SUMS`. Check the image against `SHA256SUMS`, then
-write the merged image at offset 0 with esptool 5:
+application in one image) and `SHA256SUMS`. The files with `-esp32s3` in the name are the same for an
+ESP32-S3. Check the image against `SHA256SUMS`, then write the merged image at offset 0 with
+esptool 5:
 
 ```
 esptool --chip esp32 --port /dev/ttyUSB0 write-flash 0x0 \
@@ -535,9 +543,15 @@ write `boot_app0.bin` of the core at `0xE000` too. The merged image erases the W
 
 freedo can write the first firmware itself when the board is on USB at the host of the daemon. Set the
 serial port, then open Settings in the dashboard and select "Install firmware". This needs the merged
-image in `--bridge-firmware`, which the add-on brings. `freedo-dev install -p <port> <merged image>`
+image in `--bridge-firmware`, which the add-on brings. `freedo-dev install -p <port> <merged image>...`
 does the same. It uses the ROM loader of the ESP32, so the software on the board does not matter, and it
 does not touch the Wi-Fi settings at `0x9000`.
+
+`--bridge-firmware` takes one merged image for each chip, separated by commas, and so does
+`freedo-dev install`. The installation reads the chip from the ROM loader and writes its image. The
+update over the link takes the image of the chip in the PING banner: a build for the ESP32-S3 ends its
+banner with ` esp32s3`, after the parenthesis. An image for another chip is refused before the
+transfer.
 
 "Set up a board at this computer" in the same place does it from the browser, for a board that is not at
 the host of the daemon. Both ways offer USB or Wi-Fi: it is one firmware, and Wi-Fi is a setting of it.
@@ -591,10 +605,57 @@ backend derives the SX1276 settings from it. What differs:
   AFC and no preamble detector, 98 of 98 did. The bridge receives the Enhanced ACK in this way from a peer
   whose last one was at most -40 dBm. After a miss, the next job has the AGC on again.
 
+Some ESP32 boards have a 26 MHz crystal. The bootloader and the core of Arduino take every board for
+one with 40 MHz. All clocks then run slow, and the bridge answers at no baud rate that the host
+tries. The firmware measures the crystal at start and sets the clocks for 26 MHz when it finds one,
+see `crystal.h`. This does not depend on the radio.
+
 Status: tested on one board. The receive path ran against a live plant, with frames of up to 114
 bytes and the automatic calibration. Below about -90 dBm many frames have a bad CRC. The transmit
 path paired one valve (firmware 215.1) and wrote a zone setpoint to it. The output power is not
 measured.
+
+A second board, with a 26 MHz crystal, ran the installation, the receive path, the Wi-Fi link and an
+update over USB and over Wi-Fi. It transmitted nothing.
+
+## SX1262 boards
+
+The image for the ESP32-S3 runs on a Heltec WiFi LoRa 32 V3, an ESP32-S3 with an SX1262 (868 MHz).
+It looks for that board alone, on these pins:
+
+| SX1262 | ESP32-S3 |
+| --- | --- |
+| NSS | GPIO8 |
+| SCK | GPIO9 |
+| MOSI | GPIO10 |
+| MISO | GPIO11 |
+| RESET | GPIO12 |
+| BUSY | GPIO13 |
+| DIO1 | GPIO14 |
+
+DIO1 takes the place of GDO0 and of GDO2. The board drives its TCXO from DIO3 at 1.8 V and its
+antenna switch from DIO2. The firmware takes the board for an SX1262 when BUSY falls after a reset,
+a register takes a value and the next reset clears it.
+
+`sx1262.h` answers the CC1101 SPI protocol like the SX1276 backend. What differs:
+
+- The SX1262 takes commands and holds a whole frame in its 256-byte buffer. A received frame
+  reaches the queue in one piece at RxDone, and a frame to send goes to the chip in one piece
+  before SetTx. The sketch writes the first 64 bytes, strobes STX and writes the rest, so the
+  backend starts the transmission when the last byte is there.
+- The receive bandwidth is 156 kHz, the next one of the chip above the 135 kHz of the host.
+- There is no frequency error to read. FREQEST is always 0, so the calibration keeps the starting
+  FSCTRL0 of `0x34`. The board has a TCXO.
+- LQI is always 0. VERSION reads `0x62`.
+- The SX1262 has no clear channel assessment in hardware either: the backend checks the RSSI and
+  the sync word before an STX from RX.
+- The output power is about 10 dBm for PATABLE `0xC0`, near the 11 dBm of a CC1101.
+
+Status: tested on one board, receive only. The installation through the ROM loader, from the
+daemon and with `freedo-dev install`, the update over USB and over Wi-Fi, and the Wi-Fi link work.
+Beside an SX1276 bridge, 1252 frames with a good CRC were the same on both in 5 minutes. The
+SX1262 board heard every device 15 to 30 dB weaker than the SX1276 board next to it, which points
+to its antenna, so the frames that it missed say nothing about the chip. The transmit path, the Enhanced ACK after a CSL job and the output power are not tested.
 
 ## Wi-Fi link
 

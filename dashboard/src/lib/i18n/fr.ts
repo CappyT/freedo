@@ -520,7 +520,7 @@ export const fr: Record<Key, string> = {
 	'settings.bridgeFw.key': 'Clé',
 	'settings.bridgeFw.linkFailed': 'La carte est sur le réseau, mais freedo n’a pas pu l’utiliser : {error}',
 	'settings.bridgeFw.err.silent': 'Aucun ESP32 ne répond sur ce port. Vérifie le port et le câble, ou maintiens le bouton BOOT de la carte en relançant.',
-	'settings.bridgeFw.err.chip': 'La puce sur ce port n’est pas un ESP32 classique : le micrologiciel n’y fonctionne pas.',
+	'settings.bridgeFw.err.chip': 'La puce sur ce port n’est ni un ESP32 classique ni un ESP32-S3 : le micrologiciel n’y fonctionne pas.',
 	'settings.bridgeFw.err.noStart': 'Le micrologiciel est écrit, mais la carte ne répond pas. Débranche-la, rebranche-la et relance.',
 	'settings.bridgeFw.err.noJoin': 'Le micrologiciel est installé, mais la carte n’a pas rejoint le réseau. Vérifie le nom, le mot de passe et que le réseau est en 2,4 GHz, puis relance.',
 	'settings.bridgeFw.err.other': 'La configuration a échoué. Tu peux la relancer : {error}',

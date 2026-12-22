@@ -84,7 +84,7 @@ describe('the backup calls', () => {
 		await importState(new Blob(['x']), { base: 'http://daemon/', fetch: fetchStub });
 		await recalibrate({ base: 'http://daemon/', fetch: fetchStub });
 		await updateBridge({ base: 'http://daemon/', fetch: fetchStub });
-		await bridgeImage({ base: 'http://daemon/', fetch: fetchStub });
+		await bridgeImage('esp32', { base: 'http://daemon/', fetch: fetchStub });
 		await linkBridge({ address: '192.0.2.10', key: '00' }, { base: 'http://daemon/', fetch: fetchStub });
 		await setInterfaceModule('entry', 80, { base: 'http://daemon/', fetch: fetchStub });
 		const options = { base: 'http://daemon/', fetch: fetchStub };

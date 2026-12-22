@@ -520,7 +520,7 @@ export const en = {
 	'settings.bridgeFw.key': 'Key',
 	'settings.bridgeFw.linkFailed': 'The board is on the network, but freedo did not move to it: {error}',
 	'settings.bridgeFw.err.silent': 'No ESP32 answers on this port. Check the port and the cable, or hold the BOOT button of the board while you start again.',
-	'settings.bridgeFw.err.chip': 'The chip on this port is not a classic ESP32, so the firmware does not run on it.',
+	'settings.bridgeFw.err.chip': 'The chip on this port is neither a classic ESP32 nor an ESP32-S3, so the firmware does not run on it.',
 	'settings.bridgeFw.err.noStart': 'The firmware is written, but the board does not answer. Unplug it, plug it in again and start again.',
 	'settings.bridgeFw.err.noJoin': 'The firmware is installed, but the board did not join the network. Check the name, the password and that the network has 2.4 GHz, then start again.',
 	'settings.bridgeFw.err.other': 'The setup failed. You can start it again: {error}',

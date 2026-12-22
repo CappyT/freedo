@@ -31,9 +31,20 @@ const BRIDGE_BAUD = 230400;
 const BLOCK = 0x400;
 const APP_AT = 0x10000;
 const IMAGE_MAGIC = 0xe9;
-/** The ROM holds this word at this address on an ESP32. Another chip of the family has its own. */
+/** The ROM holds a word at this address that names the chip. */
 const CHIP_REG = 0x40001000;
-const CHIP_WORD = 0x00f01d83;
+
+/** The chips that the bridge firmware runs on, as the daemon names them. */
+export type Esp32Chip = 'esp32' | 'esp32s3';
+
+/**
+ * The word of the ROM of each chip, where its bootloader starts, and whether its ROM loader takes the
+ * flag for an encrypted write as a fifth word of the begin command.
+ */
+const CHIPS: { chip: Esp32Chip; word: number; bootAt: number; encrypted: boolean }[] = [
+	{ chip: 'esp32', word: 0x00f01d83, bootAt: 0x1000, encrypted: false },
+	{ chip: 'esp32s3', word: 0x00000009, bootAt: 0, encrypted: true }
+];
 
 const ROM = { sync: 0x08, readReg: 0x0a, spiParams: 0x0b, spiAttach: 0x0d, deflBegin: 0x10, deflData: 0x11, md5: 0x13 } as const;
 const PING = 0x01;
@@ -270,17 +281,24 @@ class RomLoader {
 		throw new Esp32Error('silent');
 	}
 
-	async setup() {
-		const chip = await this.command(ROM.readReg, words(CHIP_REG), 3000);
-		if (chip.value !== CHIP_WORD) throw new Esp32Error('chip');
+	private encrypted = false;
+
+	/** Reads the chip and prepares the flash. */
+	async setup(): Promise<(typeof CHIPS)[number]> {
+		const word = await this.command(ROM.readReg, words(CHIP_REG), 3000);
+		const chip = CHIPS.find((c) => c.word === word.value);
+		if (!chip) throw new Esp32Error('chip');
+		this.encrypted = chip.encrypted;
 		await this.command(ROM.spiAttach, words(0, 0), 3000);
 		await this.command(ROM.spiParams, words(0, 4 << 20, 0x10000, 0x1000, 0x100, 0xffff), 3000);
+		return chip;
 	}
 
 	async write(part: Part, progress: (blocks: number) => void) {
 		const size = part.data.length;
 		const blocks = Math.ceil(part.packed.length / BLOCK);
-		await this.command(ROM.deflBegin, words(Math.ceil(size / BLOCK) * BLOCK, blocks, BLOCK, part.at), 30_000);
+		const begin = [Math.ceil(size / BLOCK) * BLOCK, blocks, BLOCK, part.at];
+		await this.command(ROM.deflBegin, words(...(this.encrypted ? [...begin, 0] : begin)), 30_000);
 		for (let seq = 0; seq < blocks; seq++) {
 			const block = part.packed.slice(seq * BLOCK, (seq + 1) * BLOCK);
 			const sum = block.reduce((x, b) => x ^ b, 0xef);
@@ -298,14 +316,21 @@ interface Part {
 	packed: Uint8Array;
 }
 
+/** The chip id of the header of an image at an offset. */
+const imageChip = (image: Uint8Array, at: number) => (image[at + 12] ?? 0) | ((image[at + 13] ?? 0) << 8);
+const CHIP_IDS: Record<Esp32Chip, number> = { esp32: 0, esp32s3: 9 };
+
 /**
- * The parts of a merged image. The stored settings of the bridge are at 0x9000, between the partition
- * table and the boot selection, and no part covers them.
+ * The parts of a merged image for a chip. The stored settings of the bridge are at 0x9000, between the
+ * partition table and the boot selection, and no part covers them.
  */
-async function parts(image: Uint8Array): Promise<Part[]> {
-	if (image.length <= APP_AT || image[0x1000] !== IMAGE_MAGIC || image[APP_AT] !== IMAGE_MAGIC) throw new Esp32Error('image');
+async function parts(image: Uint8Array, chip: (typeof CHIPS)[number]): Promise<Part[]> {
+	const boot = chip.bootAt;
+	if (image.length <= APP_AT || image[boot] !== IMAGE_MAGIC || image[APP_AT] !== IMAGE_MAGIC) throw new Esp32Error('image');
+	// The image of another chip does not start on this one.
+	if (imageChip(image, APP_AT) !== CHIP_IDS[chip.chip]) throw new Esp32Error('image');
 	const ranges: [number, number][] = [
-		[0x1000, 0x8000],
+		[boot, 0x8000],
 		[0x8000, 0x9000],
 		[0xe000, APP_AT],
 		[APP_AT, image.length]
@@ -318,15 +343,22 @@ async function parts(image: Uint8Array): Promise<Part[]> {
 	);
 }
 
-/** Writes the merged image to the board, whatever runs on it, and starts it. progress gets the percent. */
-export async function flashBoard(port: SerialPortLike, image: Uint8Array, progress: (percent: number) => void): Promise<void> {
-	const all = await parts(image);
-	const total = all.reduce((n, p) => n + Math.ceil(p.packed.length / BLOCK), 0);
+/**
+ * Writes the merged image of the chip of the board to it, whatever runs on it, and starts it. image reads
+ * the image for the chip that the ROM loader names. progress gets the percent.
+ */
+export async function flashBoard(
+	port: SerialPortLike,
+	image: (chip: Esp32Chip) => Promise<Uint8Array>,
+	progress: (percent: number) => void
+): Promise<void> {
 	const line = await Line.open(port, ROM_BAUD);
 	try {
 		const rom = new RomLoader(line);
 		await rom.enter();
-		await rom.setup();
+		const chip = await rom.setup();
+		const all = await parts(await image(chip.chip), chip);
+		const total = all.reduce((n, p) => n + Math.ceil(p.packed.length / BLOCK), 0);
 		let done = 0;
 		for (const part of all) {
 			await rom.write(part, (n) => progress(Math.floor(((done += n) * 100) / total)));
@@ -426,8 +458,8 @@ export type SetupStep = { step: 'connect' } | { step: 'flash'; percent: number }
 
 export interface BoardSetup {
 	port: SerialPortLike;
-	/** Reads the merged image. A board that runs the wanted build already does not need it. */
-	image: () => Promise<Uint8Array>;
+	/** Reads the merged image for a chip. A board that runs the wanted build already does not need it. */
+	image: (chip: Esp32Chip) => Promise<Uint8Array>;
 	/** The build in the brackets of the banner. */
 	build: string | null;
 	/** Without a network the bridge works on USB. */
@@ -453,10 +485,10 @@ export async function setupBoard(setup: BoardSetup): Promise<BridgeLink | null> 
 	const { port, network, onstep } = setup;
 	onstep({ step: 'connect' });
 	const running = await withBridge(port, (b) => b.banner(3000));
-	if (setup.build === null || !running?.endsWith(`(${setup.build})`)) {
-		const image = await setup.image();
+	// A build for another chip than the ESP32 names it after the parenthesis.
+	if (setup.build === null || !running?.includes(`(${setup.build})`)) {
 		onstep({ step: 'flash', percent: 0 });
-		await flashBoard(port, image, (percent) => onstep({ step: 'flash', percent }));
+		await flashBoard(port, setup.image, (percent) => onstep({ step: 'flash', percent }));
 	}
 	onstep({ step: 'start' });
 	return withBridge(port, async (bridge) => {

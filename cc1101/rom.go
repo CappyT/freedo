@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,15 +31,16 @@ const (
 	romFastBaud  = 460800
 	romBlock     = 0x400
 
-	// The ROM holds this word at this address on an ESP32. Another chip of the family has its own.
+	// The ROM holds a word at this address that names the chip, see chips.
 	romChipReg  = 0x40001000
-	romChipWord = 0x00F01D83
+	romChipWord = 0x00F01D83 // an ESP32
 
 	slipEnd, slipEsc, slipEscEnd, slipEscEsc = 0xC0, 0xDB, 0xDC, 0xDD
 )
 
 // The layout of the flash that the Arduino core writes. The settings of the bridge lie between
 // the partition table and the boot selection, at 0x9000, and an installation leaves them alone.
+// The bootloader of an ESP32-S3 starts at 0, see chips.
 const (
 	flashSize      = 4 << 20
 	bootloaderAt   = 0x1000
@@ -57,6 +59,59 @@ var (
 	romBootWait  = 2 * time.Second
 )
 
+// The chips that the bridge firmware runs on.
+const (
+	ChipESP32   = "esp32"
+	ChipESP32S3 = "esp32s3"
+)
+
+// chips names each chip by the word of its ROM and by the chip id of its image header. The ROM
+// loader of an ESP32-S3 takes a fifth word in FLASH_BEGIN, the flag for an encrypted write.
+type chipInfo struct {
+	name      string
+	romWord   uint32
+	imageID   uint16
+	bootAt    int
+	encrypted bool
+}
+
+var chips = []chipInfo{
+	{ChipESP32, romChipWord, 0x0000, bootloaderAt, false},
+	{ChipESP32S3, 0x00000009, 0x0009, 0, true},
+}
+
+// chipLabel is the name of a chip in a message.
+func chipLabel(name string) string {
+	if name == ChipESP32S3 {
+		return "an ESP32-S3"
+	}
+	return "an ESP32"
+}
+
+// BannerChip names the chip of a PING banner. A build for another chip than the ESP32 names it
+// after the parenthesis.
+func BannerChip(banner string) string {
+	if _, rest, ok := strings.Cut(banner, ")"); ok {
+		if c := strings.TrimSpace(rest); c != "" {
+			return c
+		}
+	}
+	return ChipESP32
+}
+
+// imageChip names the chip of an image by the chip id of its header.
+func imageChip(image []byte) (string, error) {
+	if len(image) >= imageHeaderLen {
+		id := binary.LittleEndian.Uint16(image[12:])
+		for _, c := range chips {
+			if c.imageID == id {
+				return c.name, nil
+			}
+		}
+	}
+	return "", errors.New("the bridge firmware image is for a chip that freedo does not know")
+}
+
 // ErrSilent means that the board on the port does not speak the bridge protocol.
 var ErrSilent = errSilent
 
@@ -67,6 +122,8 @@ var ErrNoBootloader = errors.New("the image has no bootloader: the first install
 // also holds the bootloader and the partition table.
 type Firmware struct {
 	Banner string
+	// Chip is the chip that the image runs on, ChipESP32 or ChipESP32S3.
+	Chip string
 	// App is the application, for the update over the link.
 	App []byte
 
@@ -88,7 +145,7 @@ func (f *Firmware) CanInstall() bool { return f.boot != nil }
 // ReadFirmware takes an application image or a merged image apart.
 func ReadFirmware(file []byte) (*Firmware, error) {
 	f := &Firmware{App: file}
-	if len(file) > applicationAt && file[0] != flashMagic && file[bootloaderAt] == flashMagic {
+	if at, ok := mergedBoot(file); ok {
 		n, err := imageLen(file[applicationAt:])
 		if err != nil {
 			return nil, err
@@ -96,14 +153,49 @@ func ReadFirmware(file []byte) (*Firmware, error) {
 		f.App = file[applicationAt : applicationAt+n]
 		f.image = file[:applicationAt+n]
 		f.boot = []romPart{
-			{bootloaderAt, file[bootloaderAt:partitionsAt]},
+			{uint32(at), file[at:partitionsAt]},
 			{partitionsAt, file[partitionsAt:partitionsEnd]},
 			{bootSelectAt, file[bootSelectAt:applicationAt]},
 		}
 	}
 	var err error
-	f.Banner, err = ImageBanner(f.App)
-	return f, err
+	if f.Banner, err = ImageBanner(f.App); err != nil {
+		return f, err
+	}
+	if f.Chip, err = imageChip(f.App); err != nil {
+		return nil, err
+	}
+	if c := BannerChip(f.Banner); c != f.Chip {
+		return nil, fmt.Errorf("the bridge firmware image is for %s, but its banner names %s", chipLabel(f.Chip), chipLabel(c))
+	}
+	return f, nil
+}
+
+// mergedBoot finds the bootloader of a merged image. On an ESP32 it starts at 0x1000, after
+// empty flash. On an ESP32-S3 it starts at 0, where an application image starts too: a
+// bootloader is the one that ends before the partition table.
+func mergedBoot(file []byte) (int, bool) {
+	if len(file) <= applicationAt || file[applicationAt] != flashMagic {
+		return 0, false
+	}
+	for _, c := range chips {
+		if file[c.bootAt] != flashMagic {
+			continue
+		}
+		if c.bootAt != 0 && file[0] == flashMagic {
+			continue
+		}
+		if c.bootAt != 0 {
+			return c.bootAt, true
+		}
+		if n, err := imageLen(file); err != nil || n > partitionsAt {
+			continue
+		}
+		if chip, err := imageChip(file); err == nil && chip == c.name {
+			return 0, true
+		}
+	}
+	return 0, false
 }
 
 // imageLen is the length of the application image at the start of b. The merged image fills
@@ -142,31 +234,45 @@ func SerialPort(portName string) bool {
 // Install writes the whole firmware to the ESP32 on a serial port, whatever runs on it, and
 // starts it. It keeps the stored settings of the bridge. progress gets the percent written.
 func (f *Firmware) Install(portName string, progress func(percent int)) error {
-	if !SerialPort(portName) {
-		return errors.New("an installation needs the board on a serial port")
-	}
 	if !f.CanInstall() {
 		return ErrNoBootloader
+	}
+	_, err := Install(portName, []*Firmware{f}, progress)
+	return err
+}
+
+// Install writes the image of the chip on a serial port, one of images, and returns it.
+func Install(portName string, images []*Firmware, progress func(percent int)) (*Firmware, error) {
+	if !SerialPort(portName) {
+		return nil, errors.New("an installation needs the board on a serial port")
+	}
+	if !slices.ContainsFunc(images, (*Firmware).CanInstall) {
+		return nil, ErrNoBootloader
 	}
 	// This one opens first: the serial library locks the port against another open.
 	lines, err := openModemLines(portName)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer lines.Close()
 	p, err := serial.Open(portName, &serial.Mode{BaudRate: romStartBaud})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer p.Close()
-	return f.install(p, func(dtr, rts bool) error { return lines.Set(p, dtr, rts) }, progress)
+	return install(p, func(dtr, rts bool) error { return lines.Set(p, dtr, rts) }, images, progress)
 }
 
 // install works on an open port. lines sets DTR and RTS.
 func (f *Firmware) install(p serial.Port, lines func(dtr, rts bool) error, progress func(percent int)) error {
+	_, err := install(p, lines, []*Firmware{f}, progress)
+	return err
+}
+
+func install(p serial.Port, lines func(dtr, rts bool) error, images []*Firmware, progress func(percent int)) (*Firmware, error) {
 	l := &romLoader{port: p, lines: lines}
 	if err := l.enter(); err != nil {
-		return err
+		return nil, err
 	}
 	// The board starts what it holds, also after a failure.
 	defer func() {
@@ -175,13 +281,20 @@ func (f *Firmware) install(p serial.Port, lines func(dtr, rts bool) error, progr
 	}()
 	word, err := l.readReg(romChipReg)
 	if err != nil {
-		return fmt.Errorf("read the chip type: %w", err)
+		return nil, fmt.Errorf("read the chip type: %w", err)
 	}
-	if word != romChipWord {
-		return errors.New("the chip on this port is not an ESP32: the bridge firmware does not run on it")
+	chip := slices.IndexFunc(chips, func(c chipInfo) bool { return c.romWord == word })
+	if chip < 0 {
+		return nil, errors.New("the chip on this port is not an ESP32 or an ESP32-S3: the bridge firmware does not run on it")
 	}
+	l.encrypted = chips[chip].encrypted
+	i := slices.IndexFunc(images, func(f *Firmware) bool { return f.Chip == chips[chip].name && f.CanInstall() })
+	if i < 0 {
+		return nil, fmt.Errorf("the chip on this port is %s, and this freedo has no bridge firmware for it", chipLabel(chips[chip].name))
+	}
+	f := images[i]
 	if err := l.setup(); err != nil {
-		return err
+		return nil, err
 	}
 	// The application goes last, and the boot parts before it are small.
 	parts := append(append([]romPart{}, f.boot...), romPart{applicationAt, f.App})
@@ -196,18 +309,19 @@ func (f *Firmware) install(p serial.Port, lines func(dtr, rts bool) error, progr
 			}
 		})
 		if err != nil {
-			return fmt.Errorf("write the flash at 0x%x: %w", part.at, err)
+			return nil, fmt.Errorf("write the flash at 0x%x: %w", part.at, err)
 		}
 		done += len(part.data)
 	}
-	return nil
+	return f, nil
 }
 
 // romLoader speaks the protocol of the ROM loader: SLIP frames with a command and its reply.
 type romLoader struct {
-	port  serial.Port
-	lines func(dtr, rts bool) error
-	in    []byte
+	encrypted bool // FLASH_BEGIN takes the flag for an encrypted write
+	port      serial.Port
+	lines     func(dtr, rts bool) error
+	in        []byte
 }
 
 // enter starts the ROM loader: the chip reads IO0 low when EN rises. The auto-reset circuit
@@ -284,7 +398,11 @@ func (l *romLoader) readReg(addr uint32) (uint32, error) {
 func (l *romLoader) write(part romPart, progress func(done int)) error {
 	size := uint32(len(part.data))
 	blocks := (size + romBlock - 1) / romBlock
-	if _, _, err := l.command(romFlashBegin, words(size, blocks, romBlock, part.at), 0, romEraseWait); err != nil {
+	begin := words(size, blocks, romBlock, part.at)
+	if l.encrypted {
+		begin = append(begin, words(0)...)
+	}
+	if _, _, err := l.command(romFlashBegin, begin, 0, romEraseWait); err != nil {
 		return fmt.Errorf("erase: %w", err)
 	}
 	for seq := range blocks {

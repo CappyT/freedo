@@ -276,7 +276,7 @@ func (b *Bridge) configured(req func(byte, []byte, replyCheck) (byte, []byte, er
 }
 
 // PartVersion returns PARTNUM and VERSION (VERSION 0x04/0x14 = a live CC1101, 0x12 = an
-// SX1276 behind the CC1101 registers of the firmware).
+// SX1276 and 0x62 = an SX1262 behind the CC1101 registers of the firmware).
 func (b *Bridge) PartVersion() (part, ver byte, err error) {
 	if part, err = b.ReadStatus(PARTNUM); err != nil {
 		return

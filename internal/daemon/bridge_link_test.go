@@ -180,12 +180,12 @@ func TestBridgeStaysOnUSB(t *testing.T) {
 	d.bridgeFW.network = &bridgeWiFi{SSID: "home", Password: "synthetic"}
 	live, cleared := testNewBanner, false
 	openFlashBridge = func(string) (flashBridge, error) { return offlineBridge{fakeFlashBridge{&live, nil}, &cleared}, nil }
-	if err := d.writeBridge(context.Background(), "/dev/ttyTEST"); err == nil || !cleared {
+	if _, err := d.writeBridge(context.Background(), "/dev/ttyTEST"); err == nil || !cleared {
 		t.Errorf("no network: err=%v cleared=%v", err, cleared)
 	}
 	openFlashBridge = func(string) (flashBridge, error) { return fakeFlashBridge{&live, nil}, nil }
 	checkWiFi = func(string, []byte) error { return errors.New("no route") }
-	if err := d.writeBridge(context.Background(), "/dev/ttyTEST"); err == nil || !strings.Contains(err.Error(), "no route") {
+	if _, err := d.writeBridge(context.Background(), "/dev/ttyTEST"); err == nil || !strings.Contains(err.Error(), "no route") {
 		t.Errorf("no route: %v", err)
 	}
 	if s.options["bridge_address"] != nil || d.bridgeFW.moved {
@@ -271,18 +271,51 @@ func TestBridgeLinkWithoutRestart(t *testing.T) {
 
 func TestBridgeImage(t *testing.T) {
 	d := updateDaemon(t, testNewBanner, nil)
+	get := httptest.NewRequest(http.MethodGet, "/api/bridge/firmware/image", nil)
 	w := httptest.NewRecorder()
-	d.getBridgeImage(w, nil)
+	d.getBridgeImage(w, get)
 	if w.Code != http.StatusNotFound || d.bridgeFirmwareView()["web_flash"] != false {
 		t.Errorf("application image: %d", w.Code)
 	}
 	d.bridgeFW.init(mergedFirmware(t), "", "")
 	w = httptest.NewRecorder()
-	d.getBridgeImage(w, nil)
+	d.getBridgeImage(w, get)
 	if w.Code != http.StatusOK || w.Body.Len() != 0x10000+112 || !bytes.Contains(w.Body.Bytes(), []byte(testNewBanner)) {
 		t.Errorf("merged image: %d, %d bytes", w.Code, w.Body.Len())
 	}
 	if d.bridgeFirmwareView()["web_flash"] != true {
 		t.Error("the view offers no installation in the browser")
+	}
+	w = httptest.NewRecorder()
+	d.getBridgeImage(w, httptest.NewRequest(http.MethodGet, "/api/bridge/firmware/image?chip=esp32s3", nil))
+	if w.Code != http.StatusNotFound {
+		t.Errorf("an ESP32-S3 with no image for it: %d", w.Code)
+	}
+	d.bridgeFW.init(mergedFirmware(t)+","+mergedFirmwareS3(t), "", "")
+	for chip, banner := range map[string]string{"esp32s3": testS3Banner, "esp32": testNewBanner, "": testNewBanner} {
+		w = httptest.NewRecorder()
+		d.getBridgeImage(w, httptest.NewRequest(http.MethodGet, "/api/bridge/firmware/image?chip="+chip, nil))
+		if w.Code != http.StatusOK || !bytes.Contains(w.Body.Bytes(), []byte(banner+"\x00")) {
+			t.Errorf("chip %q: %d", chip, w.Code)
+		}
+	}
+}
+
+// The update takes the image of the chip of the bridge, and the view shows it.
+func TestBridgeUpdatePicksTheChip(t *testing.T) {
+	d := updateDaemon(t, "CC1101BRIDGE v2.11 (1.0.0) esp32s3", nil)
+	d.bridgeFW.init(mergedFirmware(t)+","+mergedFirmwareS3(t), "/dev/ttyTEST", "")
+	liveBanner.Store(new("CC1101BRIDGE v2.11 (1.0.0) esp32s3"))
+	if v := d.bridgeFirmwareView(); v["available"] != "9.9.9" || v["installed"] != "1.0.0" || v["update"] != true {
+		t.Fatalf("view = %v", v)
+	}
+	if got, err := d.writeBridge(context.Background(), "/dev/ttyTEST"); err != nil || got != testS3Banner {
+		t.Fatalf("wrote %q: %v", got, err)
+	}
+	d.bridgeFW.init(mergedFirmware(t), "/dev/ttyTEST", "")
+	live := "CC1101BRIDGE v2.11 (1.0.0) esp32s3"
+	openFlashBridge = func(string) (flashBridge, error) { return fakeFlashBridge{&live, nil}, nil }
+	if _, err := d.writeBridge(context.Background(), "/dev/ttyTEST"); err == nil || !strings.Contains(err.Error(), "no bridge firmware for the chip") {
+		t.Fatalf("an ESP32-S3 with no image for it: %v", err)
 	}
 }

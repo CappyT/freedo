@@ -80,9 +80,9 @@ export async function importState(file: Blob, options: BackupOptions = {}): Prom
 	return (await response.json()) as ImportResult;
 }
 
-/** The bridge firmware for a board at a USB port of this computer. It has the access rules of the backup. */
-export async function bridgeImage(options: BackupOptions = {}): Promise<Uint8Array> {
-	const response = await call('bridge/firmware/image', { method: 'GET' }, options);
+/** The bridge firmware for a board at a USB port of this computer, for its chip. It has the access rules of the backup. */
+export async function bridgeImage(chip: string, options: BackupOptions = {}): Promise<Uint8Array> {
+	const response = await call(`bridge/firmware/image?chip=${encodeURIComponent(chip)}`, { method: 'GET' }, options);
 	return new Uint8Array(await response.arrayBuffer());
 }
 

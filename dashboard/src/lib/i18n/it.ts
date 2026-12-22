@@ -520,7 +520,7 @@ export const it: Record<Key, string> = {
 	'settings.bridgeFw.key': 'Chiave',
 	'settings.bridgeFw.linkFailed': 'La scheda è in rete, ma freedo non è passato a usarla: {error}',
 	'settings.bridgeFw.err.silent': 'Nessun ESP32 risponde su questa porta. Controlla porta e cavo, oppure tieni premuto il pulsante BOOT della scheda mentre riavvii.',
-	'settings.bridgeFw.err.chip': 'Il chip su questa porta non è un ESP32 classico: il firmware non vi funziona.',
+	'settings.bridgeFw.err.chip': 'Il chip su questa porta non è né un ESP32 classico né un ESP32-S3: il firmware non vi funziona.',
 	'settings.bridgeFw.err.noStart': 'Il firmware è scritto, ma la scheda non risponde. Scollegala, ricollegala e riavvia.',
 	'settings.bridgeFw.err.noJoin': 'Il firmware è installato, ma la scheda non si è collegata alla rete. Controlla nome, password e che la rete sia a 2,4 GHz, poi riavvia.',
 	'settings.bridgeFw.err.other': 'La configurazione non è riuscita. Puoi avviarla di nuovo: {error}',

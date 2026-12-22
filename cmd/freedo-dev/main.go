@@ -87,8 +87,10 @@ offline (no hardware):
 radio (ESP32<->CC1101 bridge, -p /dev/ttyUSB0):
   ping                   ping the bridge firmware
   flash <image>          write a firmware image to a bridge over USB or Wi-Fi
-  install <merged image> write the whole firmware to any ESP32 over USB; the stored
-                         settings of a bridge stay
+  install <merged image>...
+                         write the whole firmware to an ESP32 or ESP32-S3 over USB,
+                         the image of its chip of those given; the stored settings
+                         of a bridge stay
   wifi                   show the Wi-Fi link of the bridge; --ssid <name> stores a
                          network (password from FREEDO_WIFI_PASSWORD or stdin) and
                          prints a new key, --setup opens the access point with the
@@ -488,16 +490,20 @@ func cmdInstall(args []string) {
 	fs := flag.NewFlagSet("install", flag.ExitOnError)
 	portFlag(fs)
 	fs.Parse(args)
-	if fs.NArg() != 1 {
-		die("usage: freedo-dev install -p <serial port> <merged image>")
+	if fs.NArg() < 1 {
+		die("usage: freedo-dev install -p <serial port> <merged image>...")
 	}
-	fw := readFirmware(fs.Arg(0))
+	var images []*cc1101.Firmware
+	for _, path := range fs.Args() {
+		images = append(images, readFirmware(path))
+	}
 	port := fs.Lookup("p").Value.String()
-	fmt.Printf("writing %s to the board on %s\n", fw.Banner, port)
+	fmt.Printf("writing the bridge firmware to the board on %s\n", port)
 	start := time.Now()
-	err := fw.Install(port, func(percent int) { fmt.Printf("\r%3d %%", percent) })
+	fw, err := cc1101.Install(port, images, func(percent int) { fmt.Printf("\r%3d %%", percent) })
 	fmt.Println()
 	check(err)
+	fmt.Printf("wrote %s\n", fw.Banner)
 	br := openBridge(fs)
 	defer br.Close()
 	fmt.Printf("%s is installed, %s\n", br.Banner(), time.Since(start).Round(time.Second))
@@ -518,6 +524,8 @@ func cmdConfig(args []string) {
 		status = "CC1101 ok"
 	case 0x12:
 		status = "SX1276 ok"
+	case 0x62:
+		status = "SX1262 ok"
 	}
 	fmt.Printf("configured. PARTNUM=%#02x VERSION=%#02x (%s)\n", part, ver, status)
 }
