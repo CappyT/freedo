@@ -618,3 +618,26 @@ pre-release has its notes here.
 - Bridge firmware: changed since beta.16. The CC1101 path ran on the owner's plant.
 - Not run on a real plant yet: the release of the bridge image with the add-on. This pre-release
   is the first run.
+
+## 0.12.1-beta.6
+
+- Import from tado: rooms, their active schedule, window detection, early start, the end rule of a
+  change on a device and the away temperature come from the tado cloud. Start it in Settings or First
+  setup of the dashboard, or in Configure of the integration. You log in on the website of tado, and
+  freedo stores no password and no token. Devices are not part of it: each one still pairs. See issue
+  #5.
+- Radio bridge setup: Settings installs the bridge firmware on a new board, with no esptool. The
+  board is on USB at Home Assistant, or at the computer with the browser (Chrome, Edge or Firefox,
+  over HTTPS). The setup can also move the bridge and the add-on to Wi-Fi.
+- A bridge on an image before beta.5 gets the new one over USB from Settings too.
+- A room with no device takes a schedule and a temperature. A device that joins receives them.
+- Bridge firmware: a job waits for the next sample of a device when the periodic broadcast of a
+  device with no coordinator would cover it. This helps while you move a plant to freedo.
+- Bridge firmware: boards with a 26 MHz crystal work. Before, they answered at no baud rate.
+- API: `POST /api/nodes/{id}/config/resend` has a device read its configuration again. A config
+  write that changes nothing answers `"queued": false`. See issue #44.
+- Bridge firmware: changed since beta.5. The broadcast change ran on the owner's plant. The crystal
+  check has not run on a 40 MHz board yet. After an update from Settings, a bridge that does not
+  answer goes back to its previous image after 3 minutes.
+- Not run on a real plant yet: an import from a real tado account, and the installation on a board
+  with a CC1101. This pre-release is the first run.
