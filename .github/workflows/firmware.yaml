@@ -17,7 +17,6 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      FQBN: esp32:esp32:esp32
       ESP32_CORE: 3.3.11
       ESP32_INDEX: https://espressif.github.io/arduino-esp32/package_esp32_index.json
     steps:
@@ -43,18 +42,26 @@ jobs:
           arduino-cli core update-index --additional-urls "$ESP32_INDEX"
           arduino-cli core install "esp32:esp32@${ESP32_CORE}" --additional-urls "$ESP32_INDEX"
           rm -rf ~/.arduino15/staging
+      # One image for the ESP32 with a CC1101 or an SX1276, and one for the ESP32-S3 with an SX1262.
+      # The default board settings of the ESP32-S3 have the flash layout of the ESP32.
       - name: Compile
         run: |
-          arduino-cli compile --fqbn "$FQBN" --output-dir out \
-            --build-property "compiler.cpp.extra_flags=-DFIRMWARE_BUILD=${VERSION}" \
-            firmware/cc1101_bridge
-      - name: The banner carries the version
-        run: strings -a out/cc1101_bridge.ino.bin | grep -Fx "CC1101BRIDGE v2.11 (${VERSION})"
+          for fqbn in esp32:esp32:esp32 esp32:esp32:esp32s3; do
+            arduino-cli compile --fqbn "$fqbn" --output-dir "out/${fqbn##*:}" \
+              --build-property "compiler.cpp.extra_flags=-DFIRMWARE_BUILD=${VERSION}" \
+              firmware/cc1101_bridge
+          done
+      - name: The banner carries the version and the chip
+        run: |
+          strings -a out/esp32/cc1101_bridge.ino.bin | grep -Fx "CC1101BRIDGE v2.11 (${VERSION})"
+          strings -a out/esp32s3/cc1101_bridge.ino.bin | grep -Fx "CC1101BRIDGE v2.11 (${VERSION}) esp32s3"
       - name: Name the files
         run: |
           mkdir dist
-          cp out/cc1101_bridge.ino.bin "dist/freedo-cc1101-bridge-${VERSION}.bin"
-          cp out/cc1101_bridge.ino.merged.bin "dist/freedo-cc1101-bridge-${VERSION}-merged.bin"
+          cp out/esp32/cc1101_bridge.ino.bin "dist/freedo-cc1101-bridge-${VERSION}.bin"
+          cp out/esp32/cc1101_bridge.ino.merged.bin "dist/freedo-cc1101-bridge-${VERSION}-merged.bin"
+          cp out/esp32s3/cc1101_bridge.ino.bin "dist/freedo-cc1101-bridge-${VERSION}-esp32s3.bin"
+          cp out/esp32s3/cc1101_bridge.ino.merged.bin "dist/freedo-cc1101-bridge-${VERSION}-esp32s3-merged.bin"
           cd dist
           sha256sum -- *.bin > SHA256SUMS
       - uses: actions/upload-artifact@v7.0.2

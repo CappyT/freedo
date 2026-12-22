@@ -25,6 +25,8 @@ type romPort struct {
 	at, end  uint32
 	damage   bool
 	lastBaud int
+	// beginWords counts the words of the last FLASH_BEGIN.
+	beginWords int
 }
 
 func newROMPort() *romPort {
@@ -87,6 +89,7 @@ func (p *romPort) Write(raw []byte) (int, error) {
 	case romReadReg:
 		p.answer(op, p.chip, nil)
 	case romFlashBegin:
+		p.beginWords = len(d) / 4
 		p.at, p.end = u(3), u(3)+u(0)
 		for i := p.at; i < (p.end+0xFFF)&^0xFFF; i++ {
 			p.flash[i] = 0xFF
@@ -109,9 +112,18 @@ func (p *romPort) Write(raw []byte) (int, error) {
 
 // mergedImage is a 4 MB image with an application of two segments and a SHA-256.
 func mergedImage() (file, app []byte) {
-	text := append(bytes.Repeat([]byte{slipEnd, slipEsc, 3}, 700), "CC1101BRIDGE v2.11 (1.2.3)\x00"...)
+	return mergedImageFor("CC1101BRIDGE v2.11 (1.2.3)", 0, bootloaderAt)
+}
+
+// mergedImageS3 is the merged image of an ESP32-S3: its bootloader starts at 0.
+func mergedImageS3() (file, app []byte) {
+	return mergedImageFor("CC1101BRIDGE v2.11 (1.2.3) esp32s3", 9, 0)
+}
+
+func mergedImageFor(banner string, chip byte, bootAt int) (file, app []byte) {
+	text := append(bytes.Repeat([]byte{slipEnd, slipEsc, 3}, 700), banner+"\x00"...)
 	app = make([]byte, imageHeaderLen)
-	app[0], app[1], app[23] = flashMagic, 2, 1
+	app[0], app[1], app[12], app[23] = flashMagic, 2, chip, 1
 	for _, seg := range [][]byte{text, bytes.Repeat([]byte{9}, 100)} {
 		app = binary.LittleEndian.AppendUint32(app, 0x3F400020)
 		app = binary.LittleEndian.AppendUint32(app, uint32(len(seg)))
@@ -120,7 +132,18 @@ func mergedImage() (file, app []byte) {
 	app = append(app, make([]byte, 16-len(app)%16)...)
 	app = append(app, bytes.Repeat([]byte{0xAB}, 32)...)
 	file = bytes.Repeat([]byte{0xFF}, flashSize)
-	file[bootloaderAt], file[partitionsAt], file[bootSelectAt] = flashMagic, 0xAA, 1
+	if bootAt == 0 {
+		// A bootloader of one segment that ends long before the partition table.
+		boot := make([]byte, imageHeaderLen)
+		boot[0], boot[1], boot[12] = flashMagic, 1, chip
+		boot = binary.LittleEndian.AppendUint32(boot, 0x403C8000)
+		boot = binary.LittleEndian.AppendUint32(boot, 64)
+		boot = append(boot, make([]byte, 64+16)...)
+		copy(file, boot)
+	} else {
+		file[bootAt] = flashMagic
+	}
+	file[partitionsAt], file[bootSelectAt] = 0xAA, 1
 	copy(file[applicationAt:], app)
 	return file, app
 }
@@ -180,8 +203,9 @@ func TestInstallFailures(t *testing.T) {
 	file, _ := mergedImage()
 	f, _ := ReadFirmware(file)
 	for want, p := range map[string]*romPort{
-		"not an ESP32":     func() *romPort { p := newROMPort(); p.chip = 9; return p }(),
-		"what was written": func() *romPort { p := newROMPort(); p.damage = true; return p }(),
+		"not an ESP32 or an ESP32-S3": func() *romPort { p := newROMPort(); p.chip = 0x1234; return p }(),
+		"no bridge firmware for it":   func() *romPort { p := newROMPort(); p.chip = 9; return p }(),
+		"what was written":            func() *romPort { p := newROMPort(); p.damage = true; return p }(),
 	} {
 		if err := f.install(p, p.lines, nil); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("err = %v, want %q", err, want)
@@ -192,6 +216,62 @@ func TestInstallFailures(t *testing.T) {
 	}
 	if err := f.install(&linkPort{}, func(bool, bool) error { return nil }, nil); err == nil || !strings.Contains(err.Error(), "no ESP32 answers") {
 		t.Errorf("a silent port: %v", err)
+	}
+}
+
+func TestReadFirmwareS3(t *testing.T) {
+	file, app := mergedImageS3()
+	f, err := ReadFirmware(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.CanInstall() || f.Chip != ChipESP32S3 || !bytes.Equal(f.App, app) || f.boot[0].at != 0 {
+		t.Fatalf("install=%v chip=%s app=%d of %d bytes, boot at %#x", f.CanInstall(), f.Chip, len(f.App), len(app), f.boot[0].at)
+	}
+	// The application alone starts with the magic byte too, and it is no merged image.
+	if f, err = ReadFirmware(app); err != nil || f.CanInstall() || f.Chip != ChipESP32S3 {
+		t.Fatalf("the application image: err=%v", err)
+	}
+	// A banner that names another chip than the header.
+	file, _ = mergedImageFor("CC1101BRIDGE v2.11 (1.2.3)", 9, 0)
+	if _, err := ReadFirmware(file); err == nil || !strings.Contains(err.Error(), "banner names an ESP32") {
+		t.Fatalf("a banner of another chip: %v", err)
+	}
+}
+
+func TestInstallPicksTheChip(t *testing.T) {
+	shortROMWaits(t)
+	file, _ := mergedImage()
+	esp32, _ := ReadFirmware(file)
+	file, app := mergedImageS3()
+	s3, _ := ReadFirmware(file)
+	p := newROMPort()
+	p.chip = 9
+	got, err := install(p, p.lines, []*Firmware{esp32, s3}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != s3 || p.flash[0] != flashMagic || !bytes.Equal(p.flash[applicationAt:applicationAt+len(app)], app) {
+		t.Fatal("the ESP32-S3 did not get its image")
+	}
+	if p.beginWords != 5 {
+		t.Fatalf("FLASH_BEGIN of an ESP32-S3 has %d words, want 5", p.beginWords)
+	}
+	p = newROMPort()
+	if got, err = install(p, p.lines, []*Firmware{s3, esp32}, nil); err != nil || got != esp32 || p.beginWords != 4 {
+		t.Fatalf("an ESP32: %v, %d words", err, p.beginWords)
+	}
+}
+
+func TestBannerChip(t *testing.T) {
+	for banner, want := range map[string]string{
+		"CC1101BRIDGE v2.11 (1.2.3)":         ChipESP32,
+		"CC1101BRIDGE v2.11 (1.2.3) esp32s3": ChipESP32S3,
+		"CC1101BRIDGE v2.10":                 ChipESP32,
+	} {
+		if got := BannerChip(banner); got != want {
+			t.Errorf("%q: %s, want %s", banner, got, want)
+		}
 	}
 }
 

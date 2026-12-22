@@ -520,7 +520,7 @@ export const de: Record<Key, string> = {
 	'settings.bridgeFw.key': 'Schlüssel',
 	'settings.bridgeFw.linkFailed': 'Das Board ist im Netzwerk, aber freedo konnte nicht darauf umstellen: {error}',
 	'settings.bridgeFw.err.silent': 'An diesem Anschluss antwortet kein ESP32. Prüfe Anschluss und Kabel oder halte beim erneuten Start die BOOT-Taste des Boards gedrückt.',
-	'settings.bridgeFw.err.chip': 'Der Chip an diesem Anschluss ist kein klassischer ESP32, die Firmware läuft darauf nicht.',
+	'settings.bridgeFw.err.chip': 'Der Chip an diesem Anschluss ist weder ein klassischer ESP32 noch ein ESP32-S3, die Firmware läuft darauf nicht.',
 	'settings.bridgeFw.err.noStart': 'Die Firmware ist geschrieben, aber das Board antwortet nicht. Stecke es ab und wieder an und starte erneut.',
 	'settings.bridgeFw.err.noJoin': 'Die Firmware ist installiert, aber das Board kam nicht ins WLAN. Prüfe Name, Passwort und ob das Netz 2,4 GHz hat, und starte erneut.',
 	'settings.bridgeFw.err.other': 'Die Einrichtung ist fehlgeschlagen. Du kannst sie erneut starten: {error}',

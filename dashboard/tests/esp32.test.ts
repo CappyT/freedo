@@ -18,6 +18,8 @@ class FakeBoard implements SerialPortLike {
 	private out: ReadableStreamDefaultController<Uint8Array> | null = null;
 	private input: number[] = [];
 	private region = { at: 0, size: 0, packed: [] as number[] };
+	/** The words of each begin command. */
+	beginWords: number[] = [];
 
 	async open({ baudRate }: { baudRate: number }) {
 		this.baud = baudRate;
@@ -74,7 +76,10 @@ class FakeBoard implements SerialPortLike {
 				value = this.chip;
 				this.send([0xc0, 0x31]); // noise that looks like the start of a frame
 			}
-			if (f[1] === 0x10) this.region = { at: word(3), size: word(0), packed: [] };
+			if (f[1] === 0x10) {
+				this.region = { at: word(3), size: word(0), packed: [] };
+				this.beginWords.push(((f[2]! | (f[3]! << 8)) / 4) | 0);
+			}
 			if (f[1] === 0x11) {
 				const block = f.slice(24);
 				if (block.length !== word(0) || block.reduce((x, b) => x ^ b, 0xef) !== f[4]) throw new Error('bad block');
@@ -113,8 +118,19 @@ function image(build: string): Uint8Array {
 	const out = new Uint8Array(0x10000 + 5000).fill(0xff);
 	for (let i = 0; i < 4000; i++) out[0x10400 + i] = (i * i * 31) >> 3;
 	out[0x1000] = out[0x10000] = 0xe9;
+	out[0x1000c] = out[0x1000d] = 0;
 	out[0x9000] = 1;
 	out.set(new TextEncoder().encode(`CC1101BRIDGE v2.11 (${build})\0`), 0x10020);
+	return out;
+}
+
+/** The merged image of an ESP32-S3: its bootloader starts at 0, and the chip id of its header is 9. */
+function imageS3(build: string): Uint8Array {
+	const out = image(build);
+	out.fill(0xff, 0, 0x8000);
+	out[0] = 0xe9;
+	out[12] = out[0x1000c] = 9;
+	out.set(new TextEncoder().encode(`CC1101BRIDGE v2.11 (${build}) esp32s3\0`), 0x10020);
 	return out;
 }
 
@@ -150,15 +166,18 @@ describe('the setup of a board', () => {
 		board.flash[0x9000] = 0x42;
 		const steps: SetupStep[] = [];
 		const wanted = image('9.9.9');
+		const asked: string[] = [];
 		const link = await setupBoard({
 			port: board,
-			image: async () => wanted,
+			image: async (chip) => (asked.push(chip), wanted),
 			build: '9.9.9',
 			network: { ssid: 'home', password: 'synthetic' },
 			onstep: (s) => steps.push(s)
 		});
 		expect(board.flash.slice(0x10000, wanted.length)).toEqual(wanted.slice(0x10000));
 		expect(board.flash[0x9000]).toBe(0x42);
+		expect(asked).toEqual(['esp32']);
+		expect(board.beginWords.every((n) => n === 4)).toBe(true);
 		expect(link?.address).toBe('192.0.2.10');
 		expect(link?.key).toMatch(/^[0-9a-f]{64}$/);
 		const stored = board.wifi[0]!;
@@ -168,6 +187,26 @@ describe('the setup of a board', () => {
 		expect(steps.at(-1)).toEqual({ step: 'join' });
 		expect(steps).toContainEqual({ step: 'flash', percent: 100 });
 		expect(board.readable).toBeNull();
+	}, 20_000);
+
+	it('writes the image of an ESP32-S3 to one', async () => {
+		const board = new FakeBoard();
+		board.chip = 9;
+		const wanted = imageS3('9.9.9');
+		const asked: string[] = [];
+		await setupBoard({
+			port: board,
+			image: async (chip) => (asked.push(chip), wanted),
+			build: '9.9.9',
+			network: null,
+			onstep: () => {}
+		});
+		expect(asked).toEqual(['esp32s3']);
+		expect(board.flash[0]).toBe(0xe9);
+		expect(board.flash.slice(0x10000, wanted.length)).toEqual(wanted.slice(0x10000));
+		expect(board.beginWords.every((n) => n === 5)).toBe(true);
+		// The image of the ESP32 does not start on it.
+		await expect(flashBoard(board, async () => image('x'), () => {})).rejects.toMatchObject({ reason: 'image' });
 	}, 20_000);
 
 	it('leaves the firmware alone when the board runs it', async () => {
@@ -203,10 +242,10 @@ describe('the setup of a board', () => {
 	it('refuses another chip, another file and a flash that lost data', async () => {
 		const other = new FakeBoard();
 		other.chip = 1;
-		await expect(flashBoard(other, image('x'), () => {})).rejects.toMatchObject({ reason: 'chip' });
-		await expect(flashBoard(new FakeBoard(), new Uint8Array(0x10001), () => {})).rejects.toMatchObject({ reason: 'image' });
+		await expect(flashBoard(other, async () => image('x'), () => {})).rejects.toMatchObject({ reason: 'chip' });
+		await expect(flashBoard(new FakeBoard(), async () => new Uint8Array(0x10001), () => {})).rejects.toMatchObject({ reason: 'image' });
 		const bad = new FakeBoard();
 		bad.corrupt = true;
-		await expect(flashBoard(bad, image('x'), () => {})).rejects.toMatchObject({ reason: 'verify' });
+		await expect(flashBoard(bad, async () => image('x'), () => {})).rejects.toMatchObject({ reason: 'verify' });
 	}, 20_000);
 });

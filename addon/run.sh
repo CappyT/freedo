@@ -41,9 +41,15 @@ else
   echo "no serial port selected: the daemon runs without a radio"
 fi
 
-# The firmware of the radio bridge that comes with this add-on.
-if [ -s /usr/local/share/freedo/bridge.bin ]; then
-  set -- "$@" --bridge-firmware /usr/local/share/freedo/bridge.bin
+# The firmware of the radio bridge that comes with this add-on, one image for each chip.
+images=""
+for image in /usr/local/share/freedo/bridge.bin /usr/local/share/freedo/bridge-esp32s3.bin; do
+  if [ -s "$image" ]; then
+    images="${images:+$images,}$image"
+  fi
+done
+if [ -n "$images" ]; then
+  set -- "$@" --bridge-firmware "$images"
 fi
 
 transmit=$(jq -r '.transmit' "$options")

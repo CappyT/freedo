@@ -46,6 +46,19 @@
 
 // ---------------------------------------------------------------- board wiring
 
+#if CONFIG_IDF_TARGET_ESP32S3
+// Heltec WiFi LoRa 32 V3 with an SX1262. DIO1 takes the place of GDO0 and of GDO2. The ESP32-S3
+// build looks for this board alone.
+static int PIN_SCK = 9;
+static int PIN_MISO = 11;
+static int PIN_MOSI = 10;
+static int PIN_CS = 8;
+static int PIN_GDO0 = 14;
+static int PIN_GDO2 = 14;
+static const int SX1262_PIN_RESET = 12;
+static const int SX1262_PIN_BUSY = 13;
+#define CHIP_SUFFIX " esp32s3"
+#else
 // The CC1101 wiring. setup() replaces it when it finds an SX1276 board instead.
 static int PIN_SCK = 18;
 static int PIN_MISO = 21;  // moved off GPIO19 (suspected dead input)
@@ -53,6 +66,8 @@ static int PIN_MOSI = 23;
 static int PIN_CS = 5;
 static int PIN_GDO0 = 25;
 static int PIN_GDO2 = 26;
+#define CHIP_SUFFIX ""
+#endif
 
 // LILYGO LoRa32 with an SX1276. DIO0 and DIO1 take the place of GDO0 and GDO2. The reset
 // line is GPIO23 on V2.1 and GPIO14 on V1.
@@ -83,7 +98,9 @@ static const size_t SERIAL_TX_BUF = 2048;
 #endif
 #define BANNER_STR_(x) #x
 #define BANNER_STR(x) BANNER_STR_(x)
-static const char BANNER[] = "CC1101BRIDGE v2.11 (" BANNER_STR(FIRMWARE_BUILD) ")";
+// The build for another chip than the ESP32 names it after the parenthesis, so that the host
+// picks the image of the right chip.
+static const char BANNER[] = "CC1101BRIDGE v2.11 (" BANNER_STR(FIRMWARE_BUILD) ")" CHIP_SUFFIX;
 
 static const uint8_t REQ_MAGIC = 0xA5;
 static const uint8_t RSP_MAGIC = 0x5A;
@@ -763,6 +780,7 @@ static void IRAM_ATTR gdo2Isr() {
 }
 
 #include "sx1276.h"
+#include "sx1262.h"
 
 static uint32_t rxAssembleTickMs() {
   return sx1276::active ? RX_ASSEMBLE_TICK_SX_MS : RX_ASSEMBLE_TICK_MS;
@@ -780,6 +798,10 @@ static void spiUseFast(bool fast) {
 static bool spiXfer(uint8_t *p, size_t n) {
   if (sx1276::active) {
     sx1276::xfer(p, n);
+    return true;
+  }
+  if (sx1262::active) {
+    sx1262::xfer(p, n);
     return true;
   }
   SPI.beginTransaction(*spiActive);
@@ -834,6 +856,10 @@ static void ccReadFifo(uint8_t *dst, uint8_t n) {
     for (uint8_t i = 0; i < n; i++) dst[i] = sx1276::rxPop();
     return;
   }
+  if (sx1262::active) {
+    for (uint8_t i = 0; i < n; i++) dst[i] = sx1262::rxPop();
+    return;
+  }
   uint32_t words[FIFO_SIZE / 4] = {0};
   SPI.beginTransaction(*spiActive);
   csLow();
@@ -879,6 +905,8 @@ static void manualReset() {
   spiUseFast(false);
   if (sx1276::active) {
     sx1276::reset();
+  } else if (sx1262::active) {
+    sx1262::reset();
   } else {
     csHigh();
     delayMicroseconds(5);
@@ -3179,6 +3207,14 @@ static bool sx1276Present() {
 // Find the radio. A board that answers as neither stays on the CC1101 wiring, and the host
 // reports the fault.
 static void radioStart() {
+#if CONFIG_IDF_TARGET_ESP32S3
+  spiStart();
+  if (sx1262::present(SX1262_PIN_RESET, SX1262_PIN_BUSY)) {
+    sx1262::active = true;
+    manualReset();
+  }
+  return;
+#endif
   spiStart();
   if (cc1101Present()) return;
   spiStop();
@@ -3213,7 +3249,8 @@ void setup() {
                           SERIAL_CORE);
 
   attachInterrupt(digitalPinToInterrupt(PIN_GDO0), gdo0Isr, CHANGE);
-  attachInterrupt(digitalPinToInterrupt(PIN_GDO2), gdo2Isr, CHANGE);
+  // One pin carries both on an SX1262 board, and a second handler would replace the first.
+  if (PIN_GDO2 != PIN_GDO0) attachInterrupt(digitalPinToInterrupt(PIN_GDO2), gdo2Isr, CHANGE);
 }
 
 void loop() {

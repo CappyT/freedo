@@ -23,5 +23,5 @@ export const setModule = (ref: string, module: number | null, current?: number) 
 export const updateBridgeFirmware = (wifi?: Network) => updateBridge({ token: () => auth.token }, wifi);
 
 /** The firmware for a board at this computer, and the move of the add-on to its Wi-Fi link. */
-export const readBridgeImage = () => bridgeImage({ token: () => auth.token });
+export const readBridgeImage = (chip: string) => bridgeImage(chip, { token: () => auth.token });
 export const moveToBridge = (link: BridgeLink) => linkBridge(link, { token: () => auth.token });

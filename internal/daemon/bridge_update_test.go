@@ -27,7 +27,7 @@ type fakeFlashBridge struct {
 func (b fakeFlashBridge) Banner() string { return *b.banner }
 func (b fakeFlashBridge) Close() error   { return nil }
 func (b fakeFlashBridge) Configure(...cc1101.ConfigureOption) error {
-	if *b.banner != testNewBanner {
+	if bannerBuild(*b.banner) != bannerBuild(testNewBanner) {
 		return errors.New("configured before the update")
 	}
 	return nil
@@ -37,7 +37,11 @@ func (b fakeFlashBridge) Flash(image []byte, progress func(int)) error {
 		return b.err
 	}
 	progress(len(image))
-	*b.banner = testNewBanner
+	banner, err := cc1101.ImageBanner(image)
+	if err != nil {
+		return err
+	}
+	*b.banner = banner
 	return nil
 }
 
@@ -50,7 +54,7 @@ func (b fakeFlashBridge) WiFi() (cc1101.WiFiStatus, error) {
 func updateDaemon(t *testing.T, live string, flashErr error) *daemon {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "bridge.bin")
-	if err := os.WriteFile(path, []byte("\xe9....."+testNewBanner+"\x00...."), 0o600); err != nil {
+	if err := os.WriteFile(path, append(append([]byte{0xE9}, make([]byte, 23)...), testNewBanner+"\x00...."...), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(bridgeUpdateEnv, "")
@@ -118,7 +122,7 @@ func TestBridgeUpdateRefusals(t *testing.T) {
 		t.Errorf("no live radio: %d", code)
 	}
 	d = updateDaemon(t, "CC1101BRIDGE v2.11 (dev)", nil)
-	d.bridgeFW.image = nil
+	d.bridgeFW.images = nil
 	if code := postUpdate(d); code != http.StatusConflict {
 		t.Errorf("no image: %d", code)
 	}
@@ -129,8 +133,8 @@ func TestBridgeFirmwareIgnoresAnotherFile(t *testing.T) {
 	os.WriteFile(path, []byte(strings.Repeat("x", 100)), 0o600)
 	var f bridgeFirmware
 	f.init(path, "", "")
-	if f.image != nil {
-		t.Fatalf("image = %+v", f.image)
+	if len(f.images) != 0 {
+		t.Fatalf("images = %+v", f.images)
 	}
 }
 
@@ -143,6 +147,28 @@ func mergedFirmware(t *testing.T) string {
 	copy(app[32:], testNewBanner+"\x00")
 	file[0x1000] = 0xE9
 	copy(file[0x10000:], app)
+	return writeImage(t, file)
+}
+
+// testS3Banner is the banner of mergedFirmwareS3.
+const testS3Banner = "CC1101BRIDGE v2.11 (9.9.9) esp32s3"
+
+// mergedFirmwareS3 is the merged image of an ESP32-S3, with its bootloader at 0.
+func mergedFirmwareS3(t *testing.T) string {
+	t.Helper()
+	file := bytes.Repeat([]byte{0xFF}, 0x11000)
+	boot := make([]byte, 64)
+	boot[0], boot[1], boot[12], boot[28] = 0xE9, 1, 9, 16
+	app := make([]byte, 112)
+	app[0], app[1], app[12], app[28] = 0xE9, 1, 9, 64
+	copy(app[32:], testS3Banner+"\x00")
+	copy(file, boot)
+	copy(file[0x10000:], app)
+	return writeImage(t, file)
+}
+
+func writeImage(t *testing.T, file []byte) string {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "merged.bin")
 	if err := os.WriteFile(path, file, 0o600); err != nil {
 		t.Fatal(err)
@@ -170,13 +196,13 @@ func TestBridgeInstall(t *testing.T) {
 				}
 				return fakeFlashBridge{&running, nil}, nil
 			}
-			installFirmware = func(fw *cc1101.Firmware, port string, progress func(int)) error {
+			installFirmware = func(images []*cc1101.Firmware, port string, progress func(int)) (*cc1101.Firmware, error) {
 				if port != "/dev/ttyTEST" {
 					t.Errorf("port = %s", port)
 				}
 				progress(100)
-				running = fw.Banner
-				return nil
+				running = images[0].Banner
+				return images[0], nil
 			}
 			v := d.bridgeFirmwareView()
 			if v["install"] != true || v["update"] != false || v["available"] != "9.9.9" || v["port"] != "/dev/ttyTEST" {
@@ -231,17 +257,17 @@ func TestBridgeInstallReplacesAnotherBuild(t *testing.T) {
 		d.mode = mode
 		d.bridgeFW.init(mergedFirmware(t), "/dev/ttyTEST", "")
 		install, installed := installFirmware, false
-		installFirmware = func(fw *cc1101.Firmware, _ string, _ func(int)) error {
+		installFirmware = func(images []*cc1101.Firmware, _ string, _ func(int)) (*cc1101.Firmware, error) {
 			installed = true
-			openFlashBridge = func(string) (flashBridge, error) { return fakeFlashBridge{&fw.Banner, nil}, nil }
-			return nil
+			openFlashBridge = func(string) (flashBridge, error) { return fakeFlashBridge{&images[0].Banner, nil}, nil }
+			return images[0], nil
 		}
 		t.Cleanup(func() { installFirmware = install })
 		if code := postUpdate(d); code != http.StatusAccepted {
 			t.Fatalf("%s: status = %d", mode, code)
 		}
 		takeBridgeUpdate()
-		if err := d.writeBridge(context.Background(), "/dev/ttyTEST"); err != nil || !installed {
+		if _, err := d.writeBridge(context.Background(), "/dev/ttyTEST"); err != nil || !installed {
 			t.Fatalf("%s: installed=%v err=%v", mode, installed, err)
 		}
 	}
@@ -252,9 +278,9 @@ func TestBridgeInstallReplacesAnotherBuild(t *testing.T) {
 func TestFailedUpdateKeepsThePreviousFirmware(t *testing.T) {
 	install := installFirmware
 	t.Cleanup(func() { installFirmware = install })
-	installFirmware = func(*cc1101.Firmware, string, func(int)) error {
+	installFirmware = func([]*cc1101.Firmware, string, func(int)) (*cc1101.Firmware, error) {
 		t.Error("the installation ran")
-		return nil
+		return nil, nil
 	}
 	for name, failure := range map[string]error{
 		"silent new image": fmt.Errorf("the bridge did not come back: %w", cc1101.ErrSilent),
@@ -262,7 +288,7 @@ func TestFailedUpdateKeepsThePreviousFirmware(t *testing.T) {
 	} {
 		d := updateDaemon(t, "CC1101BRIDGE v2.11 (dev)", failure)
 		d.bridgeFW.init(mergedFirmware(t), "/dev/ttyTEST", "")
-		if err := d.writeBridge(context.Background(), "/dev/ttyTEST"); !errors.Is(err, failure) {
+		if _, err := d.writeBridge(context.Background(), "/dev/ttyTEST"); !errors.Is(err, failure) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -277,13 +303,15 @@ func (deafBridge) Configure(...cc1101.ConfigureOption) error { return cc1101.Err
 func TestRadioFaultAfterTheWrite(t *testing.T) {
 	install := installFirmware
 	t.Cleanup(func() { installFirmware = install })
-	installFirmware = func(*cc1101.Firmware, string, func(int)) error { return nil }
+	installFirmware = func(images []*cc1101.Firmware, _ string, _ func(int)) (*cc1101.Firmware, error) {
+		return images[0], nil
+	}
 	for flash, back := range map[error]bool{nil: true, cc1101.ErrNoFlash: false} {
 		d := updateDaemon(t, "CC1101BRIDGE v2.11 (dev)", nil)
 		d.bridgeFW.init(mergedFirmware(t), "/dev/ttyTEST", "")
 		live := "CC1101BRIDGE v2.11 (dev)"
 		openFlashBridge = func(string) (flashBridge, error) { return deafBridge{fakeFlashBridge{&live, flash}}, nil }
-		err := d.writeBridge(context.Background(), "/dev/ttyTEST")
+		_, err := d.writeBridge(context.Background(), "/dev/ttyTEST")
 		if !errors.Is(err, cc1101.ErrNoSynthLock) || strings.Contains(err.Error(), "goes back") != back {
 			t.Errorf("flash %v: %v", flash, err)
 		}

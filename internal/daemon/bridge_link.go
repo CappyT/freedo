@@ -7,6 +7,7 @@ package daemon
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -230,13 +231,15 @@ func (d *daemon) postBridgeLink(w http.ResponseWriter, r *http.Request) {
 	}()
 }
 
-// getBridgeImage serves the firmware image to the browser that flashes a board.
-func (d *daemon) getBridgeImage(w http.ResponseWriter, _ *http.Request) {
-	if f := d.bridgeFW.image; f != nil && f.CanInstall() {
+// getBridgeImage serves the firmware image to the browser that flashes a board. The query chip
+// names the chip that the browser found, esp32 when it is not there.
+func (d *daemon) getBridgeImage(w http.ResponseWriter, r *http.Request) {
+	chip := cmp.Or(r.URL.Query().Get("chip"), cc1101.ChipESP32)
+	if f := d.bridgeFW.imageFor(chip); f != nil && f.CanInstall() {
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Write(f.Image())
 		return
 	}
-	writeErr(w, http.StatusNotFound, "this freedo comes with no bridge firmware for an empty board")
+	writeErr(w, http.StatusNotFound, "this freedo comes with no bridge firmware for an empty board with this chip")
 }

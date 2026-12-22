@@ -55,6 +55,10 @@ func (b *Bridge) Flash(image []byte, progress func(done int)) error {
 	if err != nil {
 		return err
 	}
+	// The bridge would refuse the image of another chip only after the whole transfer.
+	if want, got := BannerChip(b.banner), BannerChip(banner); want != got {
+		return fmt.Errorf("the image is for %s, and the bridge runs on %s", chipLabel(got), chipLabel(want))
+	}
 	sum := sha256.Sum256(image)
 	begin := binary.BigEndian.AppendUint32([]byte{flashBegin}, uint32(len(image)))
 	if err := b.flashStep(append(begin, sum[:]...), 0); err != nil {
