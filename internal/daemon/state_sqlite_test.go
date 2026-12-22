@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"io"
@@ -151,8 +152,7 @@ func TestStateStoreRoundTripEmptyState(t *testing.T) {
 
 func TestRUNotificationSQLitePersistence(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.db")
-	emu := tado.NewEmu(defaultInstall.EmuConfig(), tado.NewUnhandledLogger(io.Discard))
-	setThermostatModule(t, emu, "RU1000000001", 71)
+	in, emu := ruNotificationEmu(t)
 	on := true
 	if err := emu.EnqueueDisplaySettings("RU1000000001", 0, tado.DisplaySettingsWrite{Notification: &on}); err != nil {
 		t.Fatal(err)
@@ -169,12 +169,28 @@ func TestRUNotificationSQLitePersistence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	restarted := tado.NewEmu(defaultInstall.EmuConfig(), tado.NewUnhandledLogger(io.Discard))
+	restarted := tado.NewEmu(in.EmuConfig(), tado.NewUnhandledLogger(io.Discard))
 	if err := restarted.RestoreDesiredState(state); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := restarted.DisplaySettings("RU1000000001"); err != nil || !got.Notification {
 		t.Fatalf("enabled setting after database restart: %+v, %v", got, err)
+	}
+	withBoiler := *in
+	withBoiler.Options = in.Options
+	noBoiler := false
+	withBoiler.Options.NoBoiler = &noBoiler
+	restricted := tado.NewEmu(withBoiler.EmuConfig(), tado.NewUnhandledLogger(io.Discard))
+	if err := restricted.RestoreDesiredState(state); err != nil {
+		t.Fatal(err)
+	}
+	dev, err := in.Resolve("RU1000000001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := hex.EncodeToString(dev.WireEUI())
+	if doc := restricted.ExportDesiredState().Config[key]; !bytes.Contains(doc.Body, []byte{0x01, 0x58, 0x02, 0x00, 0x00}) || !restricted.ConfigRereadQueued(key) {
+		t.Fatal("restoring with a boiler did not reset the stored notification and request a reread")
 	}
 	off := false
 	if err := restarted.EnqueueDisplaySettings("RU1000000001", 0, tado.DisplaySettingsWrite{Notification: &off}); err != nil {

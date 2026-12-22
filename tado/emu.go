@@ -4563,7 +4563,7 @@ func (e *EmuState) mergeDeviceConfigOn(base cfgSnapshot, key string, w ConfigWri
 	var etagInput []byte
 	kind := e.deviceKind(key)
 	if kind == KindThermostat {
-		if !e.ruNotify[key] && w.ChangeNotify == nil {
+		if (!e.ruNotify[key] || !e.thermostatNotificationEligible(key)) && w.ChangeNotify == nil {
 			tlvs := parseTLVList(base.body)
 			if bits, ok := tlvU16(tlvs, changeNotifyTag); ok && bits != 0 {
 				base.body = encodeTLVs(withoutTag(tlvs, changeNotifyTag))

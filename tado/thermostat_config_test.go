@@ -158,7 +158,6 @@ func TestThermostatConfigWriteNeedsDocument(t *testing.T) {
 
 func TestThermostatNotificationOptIn(t *testing.T) {
 	for name, install := range map[string]func(*testing.T) *Install{
-		"with boiler":    synthInstall,
 		"without boiler": func(t *testing.T) *Install { return noBoilerInstall(t, true) },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -171,7 +170,19 @@ func TestThermostatNotificationOptIn(t *testing.T) {
 			}
 			e.OnFrame(moduleReport(t, in, ru, 71, 0x7601))
 			drainQueue(t, e, ru)
+			dev, err := in.Resolve(key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			module := uint16(71)
+			if err := e.ClearInterfaceModule(dev, &module); err != nil {
+				t.Fatal(err)
+			}
+			drainQueue(t, e, ru)
 			old := e.cfgDoc[key]
+			if doc := parseTLVList(old.body); hasTag(doc, interfaceModuleTag) || !zoneRecordSet(doc) {
+				t.Fatal("cleared configuration must omit the interface id and retain a room record")
+			}
 			valve := e.cfgDoc[valveKey]
 			if got, err := e.DisplaySettings(key); err != nil || got.Notification || got.Orientation != "" {
 				t.Fatalf("default display = %+v, %v", got, err)
@@ -192,6 +203,9 @@ func TestThermostatNotificationOptIn(t *testing.T) {
 			}
 			if !bytes.Equal(strip(old), strip(enabled)) {
 				t.Fatal("enable changed another configuration field")
+			}
+			if doc := parseTLVList(enabled.body); hasTag(doc, interfaceModuleTag) || !zoneRecordSet(doc) {
+				t.Fatal("enable changed the cleared interface or room record")
 			}
 			if got, _ := tlvU16(parseTLVList(enabled.body), changeNotifyTag); got != 0x0200 {
 				t.Fatalf("enabled state bits = %04x", got)
@@ -259,10 +273,22 @@ func TestThermostatNotificationDoesNotEnableSensorWrites(t *testing.T) {
 
 func TestThermostatNotificationIsolation(t *testing.T) {
 	in := twoBoilerInstall(t)
+	noBoiler := true
+	in.Options.NoBoiler = &noBoiler
 	e := NewEmu(in.EmuConfig(), nil)
 	ru1, ru2 := mustHex("2000000000c51b00"), mustHex("2100000000c51b00")
 	e.OnFrame(moduleReport(t, in, ru1, 71, 0x7610))
 	e.OnFrame(moduleReport(t, in, ru2, 71, 0x7611))
+	for _, wire := range [][]byte{ru1, ru2} {
+		dev, err := in.Resolve(hexEUI(wire))
+		if err != nil {
+			t.Fatal(err)
+		}
+		module := uint16(71)
+		if err := e.ClearInterfaceModule(dev, &module); err != nil {
+			t.Fatal(err)
+		}
+	}
 	drainQueue(t, e, ru1)
 	drainQueue(t, e, ru2)
 	other := e.cfgDoc[hexEUI(ru2)]
@@ -298,7 +324,130 @@ func TestThermostatNotificationIsolation(t *testing.T) {
 	}
 }
 
-func TestThermostatNotificationRequiresModule(t *testing.T) {
+func TestThermostatNotificationRequiresClearedModule(t *testing.T) {
+	in := noBoilerInstall(t, true)
+	e, dev, ru := relayThermostat(t, in)
+	key := hexEUI(ru)
+	before := e.cfgDoc[key]
+	bits := uint16(0x0200)
+	if err := e.EnqueueConfig(key, 0, ConfigWrite{ChangeNotify: &bits}); err == nil {
+		t.Fatal("notification accepted with a configured interface module")
+	}
+	if _, err := e.DisplaySettings(key); err == nil {
+		t.Fatal("notification offered with a configured interface module")
+	}
+	if got := e.cfgDoc[key]; !bytes.Equal(got.body, before.body) || e.Pending(key) != 0 {
+		t.Fatal("refusal changed the document or queue")
+	}
+	one := uint16(1)
+	if err := e.ClearInterfaceModule(dev, &one); err != nil {
+		t.Fatal(err)
+	}
+	drainQueue(t, e, ru)
+	if err := e.EnqueueConfig(key, 0, ConfigWrite{ChangeNotify: &bits}); err != nil {
+		t.Fatalf("notification refused with explicitly cleared interface: %v", err)
+	}
+}
+
+func TestThermostatNotificationRequiresSafeClearedDocument(t *testing.T) {
+	for _, invalid := range []string{"missing home", "missing room", "interface id"} {
+		t.Run(invalid, func(t *testing.T) {
+			in := noBoilerInstall(t, true)
+			e, dev, ru := relayThermostat(t, in)
+			one := uint16(1)
+			if err := e.ClearInterfaceModule(dev, &one); err != nil {
+				t.Fatal(err)
+			}
+			drainQueue(t, e, ru)
+			key := hexEUI(ru)
+			doc := e.cfgDoc[key]
+			tlvs := parseTLVList(doc.body)
+			switch invalid {
+			case "missing home":
+				tlvs = withoutTag(tlvs, "015c")
+			case "missing room":
+				tlvs = withoutTag(tlvs, "015e")
+			case "interface id":
+				tlvs = append(tlvs, TLV{Tag: interfaceModuleTag, Val: []byte{0, 1}})
+			}
+			doc.body = encodeTLVs(tlvs)
+			e.cfgDoc[key] = doc
+			if err := e.EnqueueDisplaySettings(key, 0, DisplaySettingsWrite{Notification: boolPtr(true)}); err == nil {
+				t.Fatal("notification accepted an unsafe cleared document")
+			}
+			if !bytes.Equal(e.cfgDoc[key].body, doc.body) || e.ConfigRereadQueued(key) {
+				t.Fatal("refusal changed the document or queued a reread")
+			}
+		})
+	}
+}
+
+func TestThermostatNotificationResetsOnModuleOrBoiler(t *testing.T) {
+	for _, change := range []string{"module", "boiler"} {
+		t.Run(change, func(t *testing.T) {
+			in := noBoilerInstall(t, true)
+			e, dev, ru := relayThermostat(t, in)
+			one := uint16(1)
+			if err := e.ClearInterfaceModule(dev, &one); err != nil {
+				t.Fatal(err)
+			}
+			drainQueue(t, e, ru)
+			key := hexEUI(ru)
+			bits := uint16(0x0241)
+			if err := e.EnqueueConfig(key, 0, ConfigWrite{ChangeNotify: &bits}); err != nil {
+				t.Fatal(err)
+			}
+			drainQueue(t, e, ru)
+			old := e.cfgDoc[key]
+			stored := e.ExportDesiredState()
+			if change == "module" {
+				if err := e.SetInterfaceModule(dev, 71, nil); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				next := *in
+				next.Options = in.Options
+				noBoiler := false
+				next.Options.NoBoiler = &noBoiler
+				if _, _, err := e.SetInstall(&next); err != nil {
+					t.Fatal(err)
+				}
+			}
+			doc := e.cfgDoc[key]
+			if got, _ := tlvU16(parseTLVList(doc.body), changeNotifyTag); got != 0 {
+				t.Fatalf("state bits after %s = %04x, want 0000", change, got)
+			}
+			if bytes.Equal(old.etag, doc.etag) || !e.ConfigRereadQueued(key) {
+				t.Fatal("reset did not change ETag and queue a reread")
+			}
+			answer := thermostatConfigGET(t, e.inst, e, ru, 0x7603, old.etag)
+			if answer.Code != "2.05" {
+				t.Fatalf("reset GET = %s, want 2.05", answer.Code)
+			}
+			if got, ok := tlvU16(parseTLVList(answer.Payload), changeNotifyTag); !ok || got != 0 {
+				t.Fatalf("reset GET state bits = %04x, present %t", got, ok)
+			}
+			if err := e.EnqueueDisplaySettings(key, 0, DisplaySettingsWrite{Notification: boolPtr(true)}); err == nil {
+				t.Fatal("notification accepted after the prerequisites were lost")
+			}
+			if change == "boiler" {
+				next := *in
+				next.Options = in.Options
+				noBoiler := false
+				next.Options.NoBoiler = &noBoiler
+				restarted := NewEmu(next.EmuConfig(), nil)
+				if err := restarted.RestoreDesiredState(stored); err != nil {
+					t.Fatal(err)
+				}
+				if got, _ := tlvU16(parseTLVList(restarted.cfgDoc[key].body), changeNotifyTag); got != 0 {
+					t.Fatalf("restore with boiler left state bits %04x", got)
+				}
+			}
+		})
+	}
+}
+
+func TestThermostatNotificationNoRoomAvoidsUnsafeReread(t *testing.T) {
 	in := noBoilerInstall(t, true)
 	e, dev, ru := relayThermostat(t, in)
 	one := uint16(1)
@@ -307,15 +456,21 @@ func TestThermostatNotificationRequiresModule(t *testing.T) {
 	}
 	drainQueue(t, e, ru)
 	key := hexEUI(ru)
-	before := e.cfgDoc[key]
-	bits := uint16(0x0200)
-	if err := e.EnqueueConfig(key, 0, ConfigWrite{ChangeNotify: &bits}); err == nil {
-		t.Fatal("notification accepted with a cleared interface module")
+	if err := e.EnqueueDisplaySettings(key, 0, DisplaySettingsWrite{Notification: boolPtr(true)}); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := e.DisplaySettings(key); err == nil {
-		t.Fatal("notification offered with a cleared interface module")
+	drainQueue(t, e, ru)
+	previous := e.cfgDoc[key]
+	next := noBoilerInstall(t, false)
+	noBoiler := false
+	next.Options.NoBoiler = &noBoiler
+	if _, _, err := e.SetInstall(next); err != nil {
+		t.Fatal(err)
 	}
-	if got := e.cfgDoc[key]; !bytes.Equal(got.body, before.body) || e.Pending(key) != 0 {
-		t.Fatal("refusal changed the document or queue")
+	if got := e.cfgDoc[key]; !bytes.Equal(got.body, previous.body) || e.ConfigRereadQueued(key) {
+		t.Fatal("a thermostat without a room received a changed document or unsafe reread")
+	}
+	if err := e.EnqueueDisplaySettings(key, 0, DisplaySettingsWrite{Notification: boolPtr(true)}); err == nil {
+		t.Fatal("notification accepted for a thermostat without a room")
 	}
 }

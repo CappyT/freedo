@@ -1108,8 +1108,13 @@ field stays as it is. The defaults are the captured values: horizontal, notice o
 - `notification` changes only bits 9 and 10 of `0158`. A change that leaves the document
   unchanged writes nothing.
 - A wall thermostat has no orientation. Its experimental `notification` controls only bit 9
-  of `0158`, preserving the other bits. Its initial value is off. Freedo must already have
-  its served configuration and a valid, non-cleared interface module ID. The device ignores the PUT payload:
+  of `0158`, preserving the other bits. Its initial value is off. It is available only when
+  `no_boiler` is set, the interface module ID was explicitly cleared, the thermostat belongs
+  to a room, and the served document contains a home and room record but no interface ID.
+  Setting an interface ID resets its served `0158` to `0000` and requests a re-read.
+  Disabling `no_boiler` also does so while a safe refresh is possible. If the cleared
+  thermostat has no room, its existing document is held instead of requesting an unsafe
+  re-read. The device ignores the PUT payload:
   the daemon changes its served document and queues an empty `d/config` PUT to request a
   re-read. `served` and `reread` describe the daemon, not device confirmation. `dbg2`
   and orientation are refused. Actual RU02 behavior and heating impact are unverified.

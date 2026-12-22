@@ -173,11 +173,34 @@ func (e *EmuState) displayThermostat(target string) (string, bool) {
 	return hexEUI(dev.WireEUI()), true
 }
 
+func (e *EmuState) thermostatNotificationEligible(key string) bool {
+	if e.inst == nil || !e.inst.Options.NoBoilerSet() || !e.moduleCleared[key] {
+		return false
+	}
+	dev, err := e.inst.Resolve(key)
+	return err == nil && dev.Kind == KindThermostat && inZone(e.inst, dev)
+}
+
 func (e *EmuState) thermostatNotificationConfig(key string) (cfgSnapshot, error) {
 	doc, exists := e.cfgDoc[key]
-	module, ok := tlvU16(parseTLVList(doc.body), interfaceModuleTag)
-	if !exists || !ok || e.moduleCleared[key] || validThermostatModule(module) != nil {
-		return cfgSnapshot{}, errors.New("tado: thermostat notification requires a configuration with a known interface module id")
+	if !exists || !e.thermostatNotificationEligible(key) {
+		return cfgSnapshot{}, errors.New("tado: thermostat notification requires no_boiler, a cleared interface module, and a thermostat in a room")
+	}
+	tlvs := parseTLVList(doc.body)
+	home, zone := false, false
+	for _, tlv := range tlvs {
+		if tlv.Tag == interfaceModuleTag {
+			return cfgSnapshot{}, errors.New("tado: cleared thermostat configuration still contains an interface module id")
+		}
+		if tlv.Tag == "015e" && len(tlv.Val) == 2 && tlv.Val[1] != 0 && tlv.Val[1] != 0x7f {
+			zone = true
+		}
+		if tlv.Tag == "015c" && len(tlv.Val) == 4 {
+			home = true
+		}
+	}
+	if !home || !zone {
+		return cfgSnapshot{}, errors.New("tado: cleared thermostat configuration needs a home id and a room record")
 	}
 	return doc, nil
 }

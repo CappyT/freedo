@@ -2779,11 +2779,28 @@ func TestDaemonDisplayEndpoint(t *testing.T) {
 	t.Fatal("the valve is missing from /api/nodes")
 }
 
-func TestDaemonRUNotificationEndpoint(t *testing.T) {
-	emu := tado.NewEmu(defaultInstall.EmuConfig(), tado.NewUnhandledLogger(io.Discard))
+func ruNotificationEmu(t *testing.T) (*tado.Install, *tado.EmuState) {
+	t.Helper()
+	in := *defaultInstall
+	noBoiler := true
+	in.Options.NoBoiler = &noBoiler
+	emu := tado.NewEmu(in.EmuConfig(), tado.NewUnhandledLogger(io.Discard))
 	setThermostatModule(t, emu, "RU1000000001", 71)
+	dev, err := in.Resolve("RU1000000001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	module := uint16(71)
+	if err := emu.ClearInterfaceModule(dev, &module); err != nil {
+		t.Fatal(err)
+	}
 	emu.DropQueue("RU1000000001")
-	d := newDaemon(defaultInstall, emu, radio.NewMock(nil), true, "mock")
+	return &in, emu
+}
+
+func TestDaemonRUNotificationEndpoint(t *testing.T) {
+	in, emu := ruNotificationEmu(t)
+	d := newDaemon(in, emu, radio.NewMock(nil), true, "mock")
 	ctx, cancel := context.WithCancel(context.Background())
 	go d.run(ctx)
 	srv := httptest.NewServer(d.mux())
