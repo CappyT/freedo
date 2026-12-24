@@ -193,6 +193,9 @@ static void rxClear() {
   popLeft = 0;
 }
 
+// What the AFC leaves of the offset of a frame, on each side of the receive filter.
+static const double RX_MARGIN_HZ = 10000.0;
+
 // RxBw is single sided, MDMCFG4 is double sided. Take the next setting above half of it.
 static uint8_t bandwidthReg(double hz) {
   static const uint8_t mant[] = {24, 20, 16};
@@ -219,9 +222,13 @@ static void apply() {
   double dev = CC_XTAL_HZ / 131072.0 * (8 + (shadow[0x15] & 0x07)) * (1 << ((shadow[0x15] >> 4) & 0x07));
   writeN(REG_FDEV, (uint32_t)(dev / SX_STEP_HZ + 0.5), 2);
   double bw = CC_XTAL_HZ / (8.0 * (4 + ((shadow[0x10] >> 4) & 0x03)) * (1 << (shadow[0x10] >> 6)));
-  uint8_t bwReg = bandwidthReg(bw / 2);
-  write(REG_RXBW, bwReg);
-  write(REG_AFCBW, bwReg);
+  // The AFC looks at the preamble with the filter of the host, so it catches the carrier of a
+  // device that is off by a calibration's worth. The receiver then needs no more than the band of
+  // the signal (Carson: deviation plus half the rate, on each side) and some kHz for what the AFC
+  // leaves. On the Tado PHY that is 62.5 kHz against 83.3: about 1 dB less noise.
+  double carson = dev + rate / 2 + RX_MARGIN_HZ;
+  write(REG_RXBW, bandwidthReg(carson < bw / 2 ? carson : bw / 2));
+  write(REG_AFCBW, bandwidthReg(bw / 2));
 
   write(REG_LNA, LNA_MAX);
   write(REG_RXCONFIG, rxConfig = RXCONFIG_AUTO);
@@ -238,8 +245,9 @@ static void apply() {
   write(REG_DIOMAP1, 0x00);            // DIO0 PayloadReady, DIO1 FifoLevel
   write(REG_PARAMP, 0x49);             // Gaussian shaping BT 0.5, 40 us ramp
   // PA_BOOST: 2 to 17 dBm in steps of 1 dB. 0xC0 is the only PATABLE value of the host, about
-  // 11 dBm on a CC1101. Any other value gets the minimum.
-  write(REG_PACONFIG, 0x80 | (paTable == 0xC0 ? 9 : 0));
+  // 11 dBm on a CC1101. It gets 14 dBm here, the 25 mW that the band at 868.3 MHz allows. Any
+  // other value gets the minimum.
+  write(REG_PACONFIG, 0x80 | (paTable == 0xC0 ? 12 : 0));
   write(REG_PADAC, 0x84);
   loaded = true;
 }
