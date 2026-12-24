@@ -585,6 +585,12 @@ backend derives the SX1276 settings from it. What differs:
   stored with another board does not fit: measure again after a change of the board, see
   [Radio calibration](../../docs/OPERATION.md#radio-calibration).
 - LQI is always 0. The SX1276 has none.
+- PATABLE `0xC0` sends at 14 dBm on PA_BOOST, the 25 mW that the band at 868.3 MHz allows. A
+  CC1101 module gives about 11 dBm at that setting.
+- The receive filter takes the band of the signal: deviation plus half the rate, and 10 kHz for what
+  the AFC leaves, on each side. On the Tado PHY that is 62.5 kHz single sided instead of 83.3 kHz,
+  about 1 dB less noise. The AFC keeps the wider filter of the host, so it still catches a carrier
+  that is off by a calibration.
 - The receiver starts right after the Data frame of a CSL job, and the Enhanced ACK follows within
   0.5 ms. Its preamble lasts 0.64 ms, and the AGC, the preamble detector and the AFC need most of it. With
   them on, 92 of 101 Enhanced ACKs of one valve at -48 dBm came in. At a fixed maximum gain, with no
@@ -602,7 +608,11 @@ path paired one valve (firmware 215.1) and wrote a zone setpoint to it. The outp
 measured.
 
 A second board, with a 26 MHz crystal, ran the installation, the receive path, the Wi-Fi link and an
-update over USB and over Wi-Fi. It transmitted nothing.
+update over USB and over Wi-Fi. It also ran a live plant for some minutes. A valve reported the
+level of the bridge in its radio counters (`dbg/stats?f=11`): 3 dB higher at 14 dBm than at 11 dBm,
+as set. That board heard the valves about 20 dB weaker than another bridge at the same place, and
+they heard it about 20 dB weaker too, so its antenna path loses that much: it reached only the
+nearest valves.
 
 ## Wi-Fi link
 
