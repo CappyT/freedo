@@ -63,7 +63,7 @@
         },
         "data_description": {
           "area": "Il dispositivo della stanza passa all'area. Le sue valvole e i suoi termostati passano anche loro, se non li hai messi in un'altra area. Puoi impostare l'area anche nella pagina del dispositivo.",
-          "temperature_source": "Ciò che misura la temperatura della stanza: un dispositivo della stanza oppure un sensore di Home Assistant. Con un sensore, freedo legge la sua misura e dice alle valvole quanto aprire, e la stanza torna al dispositivo di misura mentre il sensore tace. L'elenco mostra prima i dispositivi della stanza, poi i sensori dell'area che la stanza ha ora, poi gli altri sensori con la loro area. Dopo aver cambiato l'area, invia e riapri la stanza per vedere prima i sensori della nuova area.",
+          "temperature_source": "Ciò che misura la temperatura della stanza: un dispositivo della stanza oppure un sensore di Home Assistant. Con un sensore, freedo legge la sua misura e dice alle valvole quanto aprire. Mentre il sensore tace, la stanza usa il suo dispositivo di misura. L'elenco mostra prima i dispositivi della stanza, poi i sensori della sua area attuale, poi gli altri sensori con la loro area. Dopo aver cambiato l'area, invia e riapri la stanza per vedere prima i sensori della nuova area.",
           "windows": "Il riscaldamento della stanza si ferma finché uno di questi sensori è aperto. Un sensore serve una sola stanza: un sensore usato da un'altra stanza la mostra tra parentesi quadre, e passa a questa stanza."
         }
       },
@@ -405,15 +405,15 @@
         },
         "temperature": {
           "name": "Temperatura",
-          "description": "Temperatura desiderata. Obbligatoria con la modalità Riscaldamento, non consentita con la modalità Spento."
+          "description": "Temperatura desiderata. La modalità Riscaldamento la richiede. La modalità Spento non la accetta."
         },
         "end_rule": {
           "name": "Regola di fine",
-          "description": "Manuale dura fino al comando successivo, Timer dura per la durata indicata, Fino al blocco orario successivo dura fino al prossimo blocco del programma settimanale, Fino al prossimo cambio automatico dura fino al prossimo blocco del programma settimanale o al prossimo passaggio tra casa e fuori casa, quello che avviene per primo."
+          "description": "Manuale: fino al comando successivo. Timer: per la durata indicata. Fino al blocco orario successivo: fino al prossimo blocco del programma settimanale. Fino al prossimo cambio automatico: fino al prossimo blocco o al prossimo passaggio tra casa e fuori casa, quello che avviene per primo."
         },
         "duration": {
           "name": "Durata",
-          "description": "Durata del timer, fino a 7 giorni. Obbligatoria con la regola di fine Timer, non consentita con le altre regole di fine."
+          "description": "Durata del timer, fino a 7 giorni. La regola di fine Timer la richiede. Le altre regole di fine non la accettano."
         }
       }
     },
@@ -455,7 +455,7 @@
         },
         "at": {
           "name": "Ora della lettura",
-          "description": "L'ora in cui è stata effettuata la lettura, non nel futuro. Predefinita a ora."
+          "description": "L'ora in cui è stata effettuata la lettura. freedo rifiuta un'ora nel futuro. Predefinita a ora."
         },
         "replaced": {
           "name": "Contatore sostituito",

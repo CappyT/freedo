@@ -63,7 +63,7 @@
         },
         "data_description": {
           "area": "L'appareil de la pièce passe dans cette pièce Home Assistant. Ses vannes et ses thermostats y passent aussi, sauf si vous les avez placés dans une autre pièce. Vous pouvez aussi la définir sur la page de l'appareil.",
-          "temperature_source": "Ce qui mesure la température de la pièce : un appareil de la pièce ou un capteur Home Assistant. Avec un capteur, freedo lit sa mesure et dit aux vannes de combien ouvrir, et la pièce revient à l'appareil de mesure tant que le capteur se tait. La liste affiche d'abord les appareils de la pièce, puis les capteurs de sa pièce Home Assistant actuelle, puis les autres capteurs avec leur pièce Home Assistant. Après un changement de pièce Home Assistant, validez et rouvrez la pièce pour voir d'abord les capteurs de la nouvelle.",
+          "temperature_source": "Ce qui mesure la température de la pièce : un appareil de la pièce ou un capteur Home Assistant. Avec un capteur, freedo lit sa mesure et dit aux vannes de combien ouvrir. Tant que le capteur se tait, la pièce utilise son appareil de mesure. La liste affiche d'abord les appareils de la pièce, puis les capteurs de sa pièce Home Assistant actuelle, puis les autres capteurs avec leur pièce Home Assistant. Après un changement de pièce Home Assistant, validez et rouvrez la pièce pour voir d'abord les capteurs de la nouvelle.",
           "windows": "Le chauffage de la pièce s'arrête tant que l'un de ces capteurs est ouvert. Un capteur sert une seule pièce : un capteur utilisé par une autre pièce l'affiche entre crochets, et il passe à cette pièce."
         }
       },
@@ -405,15 +405,15 @@
         },
         "temperature": {
           "name": "Température",
-          "description": "Température cible. Obligatoire avec le mode Chauffage, interdite avec le mode Éteint."
+          "description": "Température cible. Le mode Chauffage l'exige. Le mode Éteint ne l'accepte pas."
         },
         "end_rule": {
           "name": "Règle de fin",
-          "description": "Manuel dure jusqu'à la commande suivante, Minuteur dure pendant la durée indiquée, Jusqu'au prochain bloc horaire dure jusqu'au prochain bloc du programme hebdomadaire, Jusqu'au prochain changement automatique dure jusqu'au prochain bloc du programme hebdomadaire ou jusqu'au prochain passage entre présence et absence, selon ce qui arrive en premier."
+          "description": "Manuel : jusqu'à la commande suivante. Minuteur : pendant la durée indiquée. Jusqu'au prochain bloc horaire : jusqu'au prochain bloc du programme hebdomadaire. Jusqu'au prochain changement automatique : jusqu'au prochain bloc ou au prochain passage entre présence et absence, selon ce qui arrive en premier."
         },
         "duration": {
           "name": "Durée",
-          "description": "Durée du minuteur, jusqu'à 7 jours. Obligatoire avec la règle de fin Minuteur, interdite avec les autres règles de fin."
+          "description": "Durée du minuteur, jusqu'à 7 jours. La règle de fin Minuteur l'exige. Les autres règles de fin ne l'acceptent pas."
         }
       }
     },
@@ -455,7 +455,7 @@
         },
         "at": {
           "name": "Heure du relevé",
-          "description": "L'heure à laquelle le relevé a été effectué, pas dans le futur. Par défaut, maintenant."
+          "description": "L'heure à laquelle le relevé a été effectué. freedo refuse une heure dans le futur. Par défaut, maintenant."
         },
         "replaced": {
           "name": "Compteur remplacé",

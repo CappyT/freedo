@@ -25,7 +25,7 @@ configuration:
   airtime_limit:
     name: Limite di airtime (alpha)
     description: >-
-      Alpha, non verificato su un impianto. Mantiene l'airtime orario sotto il
+      Alpha: aspetta ancora una prova su un impianto. Mantiene l'airtime orario sotto il
       budget ETSI di 36 s. Il
       bridge rifiuta oltre il limite e la radio rinvia parte del traffico
       vicino al limite, quindi un impianto carico è più lento. Richiede il

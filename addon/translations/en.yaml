@@ -25,7 +25,7 @@ configuration:
   airtime_limit:
     name: Airtime limit (alpha)
     description: >-
-      Alpha, not verified on a plant. Keep the hourly airtime under the ETSI
+      Alpha: it still needs a test on a plant. Keep the hourly airtime under the ETSI
       budget of 36 s. The bridge refuses above
       it and the radio defers some traffic near it, so a busy plant is slower.
       Needs the current bridge firmware. Status and help wanted:

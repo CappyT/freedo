@@ -63,7 +63,7 @@
         },
         "data_description": {
           "area": "Das Gerät des Raums kommt in den Bereich. Seine Ventile und Thermostate kommen auch dorthin, außer du hast sie in einen anderen Bereich gesetzt. Du kannst den Bereich auch auf der Geräteseite setzen.",
-          "temperature_source": "Was die Temperatur des Raums misst: ein Gerät des Raums oder ein Home Assistant-Sensor. Mit einem Sensor liest freedo dessen Messwert und sagt den Ventilen, wie weit sie öffnen, und der Raum fällt auf das Messgerät zurück, solange der Sensor schweigt. Die Liste zeigt zuerst die Geräte des Raums, dann die Sensoren des Bereichs, den der Raum jetzt hat, dann die anderen Sensoren mit ihrem Bereich. Nach einer Änderung des Bereichs: absenden und den Raum erneut öffnen, um die Sensoren des neuen Bereichs zuerst zu sehen.",
+          "temperature_source": "Was die Temperatur des Raums misst: ein Gerät des Raums oder ein Home Assistant-Sensor. Mit einem Sensor liest freedo dessen Messwert und sagt den Ventilen, wie weit sie öffnen. Solange der Sensor schweigt, nutzt der Raum sein Messgerät. Die Liste zeigt zuerst die Geräte des Raums, dann die Sensoren seines aktuellen Bereichs, dann die anderen Sensoren mit ihrem Bereich. Nach einer Änderung des Bereichs: absenden und den Raum erneut öffnen, um die Sensoren des neuen Bereichs zuerst zu sehen.",
           "windows": "Die Heizung des Raums stoppt, solange einer dieser Sensoren offen ist. Ein Sensor dient einem Raum: Ein Sensor, den ein anderer Raum verwendet, zeigt diesen Raum in eckigen Klammern und wechselt zu diesem Raum."
         }
       },
@@ -405,15 +405,15 @@
         },
         "temperature": {
           "name": "Temperatur",
-          "description": "Solltemperatur. Erforderlich im Modus Heizen, nicht erlaubt im Modus Aus."
+          "description": "Solltemperatur. Der Modus Heizen braucht sie. Der Modus Aus nimmt sie nicht an."
         },
         "end_rule": {
           "name": "Endregel",
-          "description": "Manuell gilt bis zum nächsten Befehl, Timer gilt für die angegebene Dauer, Bis zum nächsten Zeitblock gilt bis zum nächsten Block des Wochenprogramms, Bis zur nächsten automatischen Änderung gilt bis zum nächsten Block des Wochenprogramms oder bis zum nächsten Wechsel zwischen Zuhause und Abwesend, je nachdem, was zuerst eintritt."
+          "description": "Manuell: bis zum nächsten Befehl. Timer: für die angegebene Dauer. Bis zum nächsten Zeitblock: bis zum nächsten Block des Wochenprogramms. Bis zur nächsten automatischen Änderung: bis zum nächsten Block oder zum nächsten Wechsel zwischen Zuhause und Abwesend, je nachdem, was zuerst eintritt."
         },
         "duration": {
           "name": "Dauer",
-          "description": "Dauer des Timers, bis zu 7 Tage. Erforderlich bei der Endregel Timer, nicht erlaubt bei den anderen Endregeln."
+          "description": "Dauer des Timers, bis zu 7 Tage. Die Endregel Timer braucht sie. Die anderen Endregeln nehmen sie nicht an."
         }
       }
     },
@@ -455,11 +455,11 @@
         },
         "at": {
           "name": "Zeitpunkt der Ablesung",
-          "description": "Der Zeitpunkt der Ablesung, nicht in der Zukunft. Standardmäßig jetzt."
+          "description": "Der Zeitpunkt der Ablesung. freedo lehnt einen Zeitpunkt in der Zukunft ab. Standardmäßig jetzt."
         },
         "replaced": {
           "name": "Zähler ersetzt",
-          "description": "Setzen Sie dies, wenn der physische Zähler ersetzt wurde: freedo verwirft die gespeicherten Ablesungen und beginnt mit diesem Wert."
+          "description": "Aktiviere dies, wenn der physische Zähler ersetzt wurde: freedo verwirft die gespeicherten Ablesungen und beginnt mit diesem Wert."
         },
         "config_entry_id": {
           "name": "Hub",
@@ -571,7 +571,7 @@
       "message": "Es ist kein freedo-Hub geladen."
     },
     "several_hubs": {
-      "message": "Es sind mehrere freedo-Hubs geladen. Benennen Sie den Hub mit dem Feld config_entry_id."
+      "message": "Es sind mehrere freedo-Hubs geladen. Nenne den Hub mit dem Feld config_entry_id."
     },
     "unknown_hub": {
       "message": "Kein geladener freedo-Hub hat diese config_entry_id."

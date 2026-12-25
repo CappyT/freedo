@@ -63,7 +63,7 @@
         },
         "data_description": {
           "area": "The room device moves to the area. Its valves and thermostats move too, unless you placed them in another area. You can also set the area on the device page.",
-          "temperature_source": "What measures the room temperature: a device of the room or a Home Assistant sensor. With a sensor, freedo reads its measure and tells the valves how far to open, and the room falls back to the measuring device while the sensor is silent. The list shows the devices of the room first, then the sensors of the area that the room has now, then the other sensors with their area. After you change the area, submit and open the room again to see the sensors of the new area first.",
+          "temperature_source": "What measures the room temperature: a device of the room or a Home Assistant sensor. With a sensor, freedo reads its measure and tells the valves how far to open. While the sensor is silent, the room uses its measuring device. The list shows the devices of the room first, then the sensors of its current area, then the other sensors with their area. After you change the area, submit and open the room again to see the sensors of the new area first.",
           "windows": "The heating of the room stops while one of these sensors is open. A sensor serves one room: a sensor that another room uses shows that room in square brackets, and it moves to this room."
         }
       },
@@ -313,15 +313,15 @@
         },
         "temperature": {
           "name": "Temperature",
-          "description": "Target temperature. Required with mode heat, not allowed with mode off."
+          "description": "Target temperature. Mode heat requires it. Mode off does not accept it."
         },
         "end_rule": {
           "name": "End rule",
-          "description": "Manual lasts until the next command, timer lasts for the duration, until next time block lasts until the next block of the weekly program, until next automatic change lasts until the next block of the weekly program or the next switch between home and away, whichever comes first."
+          "description": "Manual: until the next command. Timer: for the duration. Until next time block: until the next block of the weekly program. Until next automatic change: until the next block or the next switch between home and away, whichever comes first."
         },
         "duration": {
           "name": "Duration",
-          "description": "Length of the timer, up to 7 days. Required with end rule timer, not allowed with the other end rules."
+          "description": "Length of the timer, up to 7 days. End rule timer requires it. The other end rules do not accept it."
         }
       }
     },
@@ -363,7 +363,7 @@
         },
         "at": {
           "name": "Reading time",
-          "description": "The time the reading was taken, not in the future. Defaults to now."
+          "description": "The time the reading was taken. freedo refuses a time in the future. Defaults to now."
         },
         "replaced": {
           "name": "Replaced meter",
