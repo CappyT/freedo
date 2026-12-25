@@ -6324,6 +6324,16 @@ const (
 	rsnTimerDropped      = "overlay-timer-dropped"
 )
 
+// routineReasons are events that the emulator handled. The log keeps them for
+// diagnosis, and Unhandled leaves them out.
+var routineReasons = map[string]bool{
+	rsnAuthAccepted:    true,
+	rsnSessionAdopted:  true,
+	rsnUTCOffsetPush:   true,
+	rsnUTCOffsetChange: true,
+	rsnModuleLearned:   true,
+}
+
 // UnhandledLogger is the structured sink for everything the emulator cannot
 // fully handle. It is safe for concurrent use.
 type UnhandledLogger struct {
@@ -6367,6 +6377,21 @@ func (l *UnhandledLogger) Total() int {
 	n := 0
 	for _, v := range l.counts {
 		n += v
+	}
+	return n
+}
+
+// Unhandled returns the number of logged events without the routine ones.
+func (l *UnhandledLogger) Unhandled() int {
+	n := 0
+	for reason, v := range l.Counts() {
+		// The details of an event follow its reason after a space or an equals sign.
+		if i := strings.IndexAny(reason, " ="); i >= 0 {
+			reason = reason[:i]
+		}
+		if !routineReasons[reason] {
+			n += v
+		}
 	}
 	return n
 }

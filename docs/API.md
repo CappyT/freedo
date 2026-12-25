@@ -1773,6 +1773,10 @@ The daemon appends one line to `unhandled_log` for each radio event it does not 
 handle. A line has six tab-separated columns: time, frame class, source, destination, reason
 and frame. `GET /api/unhandled` returns the counts by reason.
 
+The log also keeps some events that the daemon handled, for diagnosis: `auth-accepted`,
+`session-id-adopted`, `utc-offset-pushed`, `utc-offset-changed` and `interface-module-learned`.
+`unhandled` in `GET /api/health` leaves them out.
+
 - The frame column holds the bytes on air in hexadecimal. The network key encrypts them and
   stays in the database. A data frame that opens with the public pairing key shows only the
   16 header bytes, because the `d/pair` command carries the network key.

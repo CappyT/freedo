@@ -4134,3 +4134,29 @@ func TestCalibrateOutcome(t *testing.T) {
 	}
 	t.Fatal("the valve has no node state")
 }
+
+// A restart makes every device adopt its session id again: a healthy plant must not read as one with
+// unhandled events.
+func TestUnhandledLeavesOutRoutineEvents(t *testing.T) {
+	log := NewUnhandledLogger(nil)
+	for _, reason := range []string{
+		rsnSessionAdopted + " uri=d/VA0000000001/sen",
+		rsnAuthAccepted + " auth/key payload=0007",
+		rsnUTCOffsetPush + "=60",
+		rsnUTCOffsetChange + "=120",
+		rsnModuleLearned + "=12 from device",
+	} {
+		log.Log("Data", "a", "b", reason, "")
+	}
+	if got := log.Unhandled(); got != 0 {
+		t.Errorf("unhandled=%d after routine events, want 0", got)
+	}
+	log.Log("Data", "a", "b", rsnUnknownTag+"=028c", "")
+	log.Log("Data", "a", "b", rsnSessionMismatch+"=<8", "")
+	if got := log.Unhandled(); got != 2 {
+		t.Errorf("unhandled=%d, want 2", got)
+	}
+	if got := log.Total(); got != 7 {
+		t.Errorf("total=%d, want 7", got)
+	}
+}

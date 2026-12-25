@@ -2552,7 +2552,7 @@ func (d *daemon) healthBase() (map[string]any, bool) {
 	}
 	unhandled := 0
 	if d.ulog != nil {
-		unhandled = d.ulog.Total()
+		unhandled = d.ulog.Unhandled()
 	}
 	health := map[string]any{
 		"ok": true, "mode": d.mode, "tx": !d.dryRun,
