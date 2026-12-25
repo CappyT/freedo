@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.12.2
+
+- Import from tado: the dialog shows one card for each room, with what the import would change in freedo: the
+  week as a picture, and each setting with its value before and after. Tap the cards of the rooms to import.
+  A room that is already the same in freedo takes no selection. "Change" sends a room to another room of
+  freedo. As before, a room that exists changes only when you select it
+  ([#5](https://github.com/CappyT/freedo/issues/5)).
+- Import from tado: the dialog says when the import moves all schedules to another time zone, and it checks
+  the rooms of freedo again right before it writes.
+
 ## 0.12.1
 
 - **Update the bridge firmware from Settings.** The add-on brings the bridge firmware of this release.
