@@ -47,6 +47,9 @@
 //   Cancel, and on a confirm follows the restart of the daemon without an error, to the installation
 //   of the backup. After the import the check answers for some seconds as a daemon that waits before
 //   its start: the banner and the section count the same seconds, and the section says restored after them.
+// - The import from tado, with the answers of the cloud put in: a card shows what the import changes in its room, a
+//   room that is already the same takes no selection, a click anywhere on a card selects it, a refused import shows its
+//   error next to the button, and the import writes the schedule and the settings of the selected rooms alone.
 // - A daemon that waits after an import: every page shows one banner that counts down, keeps its last
 //   data, sends no command, and returns to normal by itself. A page that opens in the wait shows the banner alone.
 //
@@ -114,6 +117,8 @@ try {
 	let dbgStats = null;
 	// The answer of GET /api/history/advice for a window of days, as if the daemon had a model. Null changes nothing.
 	let adviceAnswer = null;
+	// The answers of the calls that reach the tado cloud, by method and path. The daemon of the check never asks tado.
+	const cloudAnswers = new Map();
 	// The days parameter of each advice request.
 	const adviceCalls = [];
 	// Until waitUntil every answer is the one of a daemon that waits after an import. An import that
@@ -189,6 +194,15 @@ try {
 						responseCode: 200,
 						responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
 						body: Buffer.from(JSON.stringify(adviceAnswer(Number(days)))).toString('base64')
+					});
+					return;
+				}
+				if (cloudAnswers.has(`${method} ${apiPath}`)) {
+					await tab.call('Fetch.fulfillRequest', {
+						requestId: p.requestId,
+						responseCode: 200,
+						responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
+						body: Buffer.from(JSON.stringify(cloudAnswers.get(`${method} ${apiPath}`))).toString('base64')
 					});
 					return;
 				}
@@ -1480,7 +1494,85 @@ try {
 		'the daemon holds the rooms of the backup'
 	);
 
-	// 15. A daemon that waits after an import: every page counts the seconds, sends no command and comes back by itself.
+	// 15. The import from tado. The login and the read are put in, and the daemon does the import itself.
+	const everyDay = (...blocks) => blocks.map(([start, temperature_c]) => ({ day_type: 'MONDAY_TO_SUNDAY', start, temperature_c }));
+	const cloudRoom = (id, name, blocks, more) => ({ id, name, type: 'HEATING', blocks, ...more });
+	const cloudBath = cloudRoom(1, 'Bath', everyDay(['00:00', null], ['06:00', 22], ['21:00', 18]), {
+		open_window: { enabled: true, duration_sec: 1200 },
+		early_start: true,
+		device_overlay_end: { type: 'TIMER', duration_sec: 3600 },
+		away_temperature_c: 15
+	});
+	const cloudOffice = cloudRoom(2, 'Office', everyDay(['00:00', 17], ['08:00', 20.5]), { open_window: { enabled: true, duration_sec: 1800 } });
+	const cloudAttic = cloudRoom(3, 'Attic', everyDay(['00:00', 16], ['09:00', 19]));
+	const taken = await fetch(daemon.base + '/api/install/import', {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ timezone: 'Europe/Rome', zones: [cloudBath] })
+	});
+	check(taken.ok, `the daemon takes the bath of the cloud (${taken.status})`);
+	cloudAnswers.set('POST /api/install/import/login', { state: 'pending', url: 'about:blank', code: 'ABCD', interval_sec: 0 });
+	cloudAnswers.set('GET /api/install/import/login', { state: 'ready', homes: [{ id: 5, name: 'Home' }] });
+	cloudAnswers.set('DELETE /api/install/import/login', { state: 'none' });
+	cloudAnswers.set('POST /api/install/import/read', { timezone: 'Europe/Rome', zones: [cloudBath, cloudOffice, cloudAttic] });
+	await open('#/settings', `document.querySelector('[data-testid=cloud-open]')`);
+	await click('[data-testid=cloud-open]');
+	await click('[data-testid=cloud-start]');
+	await tab.waitFor(`document.querySelectorAll('[data-testid=cloud-room]').length === 3`, 8000);
+	const cards = () =>
+		tab.evaluate(`[...document.querySelectorAll('[data-testid=cloud-room]')].map((c) => [c.querySelector('input')?.checked ?? null, c.innerText.replace(/\\s+/g, ' ')])`);
+	const writeText = () => tab.evaluate(`document.querySelector('[data-testid=cloud-write]').innerText.trim()`);
+	const [bathCard, officeCard, atticCard] = await cards();
+	check(bathCard[0] === null && /Already the same/.test(bathCard[1]), `a room that is already the same takes no selection (${bathCard})`);
+	check(officeCard[0] === false && /Replaces Office/.test(officeCard[1]) && /Open window detection before: 15 min after: 30 min/.test(officeCard[1]), `a room that exists starts unselected and shows what changes (${officeCard})`);
+	check(atticCard[0] === true && /New room/.test(atticCard[1]), `a new room starts selected (${atticCard})`);
+	await click('[data-testid=cloud-all]');
+	check((await writeText()) === 'Import selected (2)', `select all takes the rooms that change (${await writeText()})`);
+	const spot = await tab.evaluate(`(() => {
+		const c = document.querySelectorAll('[data-testid=cloud-room]')[2];
+		c.scrollIntoView({ block: 'center' });
+		const r = c.querySelector('.week').getBoundingClientRect();
+		return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+	})()`);
+	for (const kind of ['mousePressed', 'mouseReleased']) {
+		await tab.call('Input.dispatchMouseEvent', { type: kind, x: spot.x, y: spot.y, button: 'left', clickCount: 1 });
+	}
+	check((await cards())[2][0] === false && (await writeText()) === 'Import selected (1)', 'a click on the schedule of a card takes the room out of the selection');
+	const bathBefore = JSON.stringify((await api(daemon.base, 'install/zones')).zones.find((z) => z.name === 'Bath'));
+	failing.add('POST /api/install/import');
+	await tab.viewport(390, 700, true);
+	await click('[data-testid=cloud-write]');
+	check(
+		await tab
+			.waitFor(
+				`(() => {
+					const e = [...document.querySelectorAll('[data-testid=cloud-import] [role=alert]')].find((x) => /refused for the check/.test(x.innerText));
+					const r = e?.getBoundingClientRect();
+					return Boolean(r) && e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+				})()`,
+				6000
+			)
+			.then(() => true, () => false),
+		'a refused import shows its error in view on a phone'
+	);
+	failing.clear();
+	await tab.viewport(1280, 900);
+	await click('[data-testid=cloud-write]');
+	check(await tab.waitFor(`/Rooms taken over: 1/.test(document.querySelector('[data-testid=cloud-import]').innerText)`, 8000).then(() => true, () => false), 'the import says how many rooms it wrote');
+	const after = (await api(daemon.base, 'install/zones')).zones;
+	check(
+		after.find((z) => z.name === 'Office').open_window_duration_sec === 1800 && !after.some((z) => z.name === 'Attic'),
+		'the daemon holds the settings of the selected room and no room that was not selected'
+	);
+	const officeWeek = await api(daemon.base, 'zones/3/schedule');
+	check(
+		JSON.stringify(officeWeek.programs.map((p) => p.entries.map((e) => [e.minute, e.setpoint_c]))) === '[[[0,17],[480,20.5]]]',
+		`the daemon holds the schedule of the selected room (${JSON.stringify(officeWeek.programs)})`
+	);
+	check(JSON.stringify(after.find((z) => z.name === 'Bath')) === bathBefore, 'the room that is the same stays as it was');
+	cloudAnswers.clear();
+
+	// 16. A daemon that waits after an import: every page counts the seconds, sends no command and comes back by itself.
 	const waitBanner = `document.querySelector('main [data-testid=import-wait]')`;
 	const waitSeconds = () => tab.evaluate(`Number(/in (\\d+) s/.exec(${waitBanner}?.innerText ?? '')?.[1] ?? NaN)`);
 	// A click of the mouse, which an inert element does not take. A click from a script would reach it.

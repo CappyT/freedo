@@ -132,8 +132,9 @@ token once. See [Dashboard](https://github.com/CappyT/freedo/blob/main/docs/OPER
 ### Import from tado
 
 Settings and First setup can take over the rooms, the weekly schedules and the room settings of a tado
-account. You log in on the website of tado, choose a home and select where each room goes. freedo contacts
-the tado cloud only during this import and forgets the login after it. The devices still pair one by one.
+account. You log in on the website of tado and choose a home. Each room then shows what the import would
+change, and you select the rooms to import. freedo contacts the tado cloud only during this import and
+forgets the login after it. The devices still pair one by one.
 
 ## API and token
 
