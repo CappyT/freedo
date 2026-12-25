@@ -38,7 +38,7 @@ See [`dashboard/README.md`](dashboard/README.md) for the build and the prefix ch
 The Home Assistant tests need Python and a test plugin:
 
 ```sh
-uv run --no-project --python 3.14 --with pytest-homeassistant-custom-component pytest homeassistant/tests
+uv run --no-project --python 3.14 --with pytest-homeassistant-custom-component==0.13.375 --with habluetooth==7.1.2 pytest homeassistant/tests
 ```
 
 `homeassistant/tests/test_reports.py` checks the YAML examples in
