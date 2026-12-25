@@ -1,5 +1,62 @@
 # Changelog
 
+## 0.12.1
+
+- **Update the bridge firmware from Settings.** The add-on brings the bridge firmware of this release.
+  After the update of the add-on, open Settings, Radio bridge in the dashboard and start it there. A
+  bridge on the image of 0.12.0 works without it, but it has none of the changes of the firmware
+  below. Its first update needs the bridge on USB. Later updates also run over Wi-Fi, and a bridge
+  that does not answer on the new image goes back to its previous one after 3 minutes.
+- Import from tado: rooms, their active schedule, window detection, early start, the end rule of a
+  change on a device and the away temperature come from the tado cloud. Start it in Settings or First
+  setup of the dashboard, or in Configure of the integration. You log in on the website of tado, and
+  freedo stores no password and no token. A room that exists is not touched unless you select it.
+  Devices are not part of it: each one still pairs. The login and the preview ran on a real tado
+  account. No import was applied from one yet
+  ([#5](https://github.com/CappyT/freedo/issues/5),
+  [#67](https://github.com/CappyT/freedo/pull/67), thanks @charlyschulte).
+- Radio bridge over Wi-Fi: the bridge can join a network, and the daemon reaches it over an encrypted
+  link, with the add-on options `bridge_address` and `bridge_key`
+  ([#61](https://github.com/CappyT/freedo/pull/61), thanks @charlyschulte).
+- Radio bridge setup: Settings installs the bridge firmware on a new board, with no esptool. The board
+  is on USB at Home Assistant, or at the computer with the browser (Chrome, Edge or Firefox, over
+  HTTPS). The setup can also move the bridge and the add-on to Wi-Fi
+  ([#65](https://github.com/CappyT/freedo/pull/65), thanks @charlyschulte).
+- Bridge firmware: boards with an SX1276 radio, next to the CC1101
+  ([#60](https://github.com/CappyT/freedo/pull/60)), and boards with a 26 MHz crystal
+  ([#69](https://github.com/CappyT/freedo/pull/69)), thanks @charlyschulte.
+- Bridge firmware: a job waits for the next sample of a device when the periodic broadcast of a device
+  with no coordinator would cover it. This helps while you move a plant to freedo
+  ([#63](https://github.com/CappyT/freedo/pull/63), thanks @charlyschulte).
+- Radio: the daemon resets a bridge that answers at no baud rate.
+- Heating: the heat percent of each room (`heat_pct` in Home Assistant) and the circuit demand survive a
+  short restart, as the boiler values do. On a plant with a steady demand, `heat_pct` read 0 % for 4 to 8
+  hours after each nightly backup.
+- Heating: after a short restart with a circuit demand above 0, the 70 minute clock of the warning
+  "Boiler data not updated" starts at the start. Before, it waited for the next demand change.
+- Devices: a device that holds the endpoints of another coordinator, or a valve that holds none, gets
+  the endpoints of freedo. Before, its sync icon could stay on
+  ([#55](https://github.com/CappyT/freedo/issues/55),
+  [#68](https://github.com/CappyT/freedo/pull/68), thanks @charlyschulte).
+- Devices: the room of the installation wins over a room learned from old traffic
+  ([#62](https://github.com/CappyT/freedo/pull/62), thanks @charlyschulte).
+- Devices: a valve that reports a low voltage under motor load raises the low battery alert, whatever its
+  battery voltage at rest. On one plant a valve read 84 % at rest and no longer moved
+  ([#57](https://github.com/CappyT/freedo/issues/57)).
+- Wall thermostat: with "No boiler connection" on, a thermostat without an interface module id raises no
+  alert and offers no id to choose ([#34](https://github.com/CappyT/freedo/issues/34)). The device page
+  offers "Clear the id" for an id set by mistake. Clear it while the room calls for no heat: the relay
+  keeps its last state ([#37](https://github.com/CappyT/freedo/issues/37)).
+- Rooms: a room with no device takes a schedule and a temperature. A device that joins receives them.
+- Home Assistant: Configure, Changes from Home Assistant sets the end rule of a room temperature that a
+  thermostat card, a voice assistant or an automation sets: "Until I end it" (the default), "Until the
+  next block", "Until the next automatic change", or "For a set time" from 1 minute to 7 days. The action
+  `freedo.set_overlay` keeps its own rule ([#56](https://github.com/CappyT/freedo/issues/56)).
+- Dashboard: the room report and the page Consumption count their days in the time zone of the programs. A
+  browser in another time zone opened the report on another day for some hours each day, with no chart.
+- API: `POST /api/nodes/{id}/config/resend` has a device read its configuration again. A config write that
+  changes nothing answers `"queued": false` ([#44](https://github.com/CappyT/freedo/issues/44)).
+
 ## 0.12.0
 
 - **Flash the bridge first.** This release needs bridge firmware v2.11 (`CC1101BRIDGE v2.11`).
