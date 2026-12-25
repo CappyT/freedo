@@ -646,8 +646,9 @@ try {
 
 	// 12. Rooms and devices on the seeded installation.
 	const api = async (base, path) => (await fetch(base + '/api/' + path)).json();
+	// A page keeps its buttons disabled until it has read its data again after a save, and a disabled button drops the click.
 	const clickIn = (scope, text) =>
-		tab.evaluate(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(scope + ' button')})].find((x) => x.textContent.trim().startsWith(${JSON.stringify(text)})); if (!b) throw new Error('no button ${text} in ${scope}'); b.click(); })()`);
+		tab.waitFor(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(scope + ' button')})].find((x) => x.textContent.trim().startsWith(${JSON.stringify(text)})); if (!b || b.disabled) return false; b.click(); return true; })()`);
 	const choose = (selector, value) =>
 		tab.evaluate(`(() => { const s = document.querySelector(${JSON.stringify(selector)}); s.value = ${JSON.stringify(value)}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
 	const valueOf = (selector) => tab.evaluate(`document.querySelector(${JSON.stringify(selector)})?.value`);
