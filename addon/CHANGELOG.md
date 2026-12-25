@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.3
+
+- Settings: "Unhandled events" leaves out the routine events that freedo handled, such as the session id that
+  each device sends again after a restart of freedo. The unhandled log keeps them.
+- Texts: shorter sentences in the dashboard, the integration and the add-on options, in all four languages.
+  The German texts use "du" and the French texts use "vous" everywhere.
+
 ## 0.12.2
 
 - Import from tado: the dialog shows one card for each room, with what the import would change in freedo: the
