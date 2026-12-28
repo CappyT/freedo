@@ -2785,7 +2785,17 @@ Enhanced ACK phase.
   board on 2026-12-17 with six such devices of a switched off commercial bridge (-49 to -63 dBm) and one
   valve at -47 dBm. The bridge learns the period of each sender from its frames and takes the next
   sample when a broadcast is due, at most two samples later.
-- Drift. The bridge measures none and follows the nominal period of 1 s. The commercial rule
+- Dead zone. A device misses an anchored train about half of the time when its sample falls in a zone
+  of about 700 us of the wake frame step, although the train covers the sample. Measured on a plant
+  with 9 devices from the `csl tx` lines (13 h on 2026-12-28 and 2 days from 2026-12-05), first
+  attempts on an anchor 25 to 250 s old, with the zone and the drift of each device fitted on half of
+  them: on the other half, 41 % and 38 % lost in the zone, 3 % and 2 % outside. The zone is 1700 to
+  2400 us after a multiple of the step (4005 us on the CC1101), counted from the start instant of the
+  train. An independent bridge firmware found the same zone with an SDR, 1250 to 1950 us after the
+  preamble of a wake frame ([tado-bridge-firmware](https://github.com/aavdiere/tado-bridge-firmware)).
+  The bridge starts the train up to one step earlier to keep the predicted sample out of the zone.
+- Drift. The bridge estimates it for the phase of the train only, and the window follows the nominal
+  period of 1 s. The commercial rule
   (two samples at least 60 periods apart, error above 480 us per period discarded) divides
   the error of samples that are stamped to 32 us. The bridge stamps a sample on the GDO0 edge
   of the Enhanced ACK. A host simulation (refresh intervals of the commercial captures, 90 s
