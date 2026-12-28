@@ -641,3 +641,13 @@ pre-release has its notes here.
   answer goes back to its previous image after 3 minutes.
 - Not run on a real plant yet: an import from a real tado account, and the installation on a board
   with a CC1101. This pre-release is the first run.
+
+## 0.12.4-beta.1
+
+- Bridge firmware: fewer lost messages to the devices. A device missed about 40 % of the messages when the
+  moment it listens fell in a short dead zone of the wake-up signal. The bridge now starts the signal up
+  to 4 ms earlier to avoid that zone. It works on a CC1101 board. An SX1276 board works as before. See
+  issue #73.
+- Bridge firmware: changed since 0.12.3. Update it from Settings, Radio bridge. A bridge that does not
+  answer goes back to its previous image after 3 minutes.
+- Not run on a real plant yet: the new timing. This pre-release is the first run.
