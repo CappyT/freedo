@@ -246,9 +246,10 @@ omits it. A write that moves the target carries it: the five overlays that the a
 set in a row on one zone each carried it (below). The display shows a remote
 change on this tag (`0158` bit 9), so without it only the first manual change
 shows (`keepsOverlayTarget`, `TestZoneSetpointOverOverlayMarksANewTarget`). One
-RU02 without a boiler showed the animation on each of several new targets in a
-row (user test of 2026-12-29). These writes omit it: a timer arm, the hot water timer, the `62e0` write of an open window, and the
-write of a home or away switch to a zone that runs an overlay.
+VA02 and one RU02 without a boiler showed the animation on each of several new
+targets in a row (user test of 2026-12-29). These writes omit it: a timer arm, the
+hot water timer, the `62e0` write of an open window, and the write of a home or
+away switch to a zone that runs an overlay.
 
 One rule fits all 16 distinct `z/s?id=N` writes of the away capture (7 to away,
 1 away temperature change, 1 open window, 7 to home). The rule applies to a
