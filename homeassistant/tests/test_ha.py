@@ -2607,6 +2607,47 @@ async def test_valve_outside_a_zone_gets_no_controls_that_need_a_zone(hass, clie
     assert has_entity(hass, entry, "button", "ffff_calibrate")
 
 
+def add_thermostat_node(client, display):
+    client.nodes_json.append(
+        {"Short": "cccc", "TempC": 0, "SetpointC": 0, "Mode": "", "LastSeenUnix": 0,
+         "Telemetry": {}, "Display": display, "ChildLock": None}
+    )
+
+
+async def test_thermostat_notification_is_disabled_by_default(hass, client):
+    add_thermostat_node(client, {"notification": False})
+    entry = await setup_entry(hass, client)
+    registry = er.async_get(hass)
+    switch = registry.async_get(entity_id(hass, entry, "switch", "cccc_notification"))
+    assert switch.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    valve = registry.async_get(entity_id(hass, entry, "switch", "aaaa_notification"))
+    assert valve.disabled_by is None
+    assert not has_entity(hass, entry, "select", "cccc_orientation")
+
+
+async def test_thermostat_notification_switch(hass, client):
+    add_thermostat_node(client, {"notification": False})
+    writes = []
+
+    async def set_display(node, **fields):
+        writes.append((node, fields))
+        return {"queued": False, "served": True, "display": dict(fields)}
+
+    client.set_display = set_display
+    entry = await setup_entry(hass, client, enabled=[("switch", "cccc_notification")])
+    switch = entity_id(hass, entry, "switch", "cccc_notification")
+    assert hass.states.get(switch).state == "off"
+    for service, on in (("turn_on", True), ("turn_off", False)):
+        await hass.services.async_call("switch", service, {ATTR_ENTITY_ID: switch}, blocking=True)
+        assert writes[-1] == ("cccc", {"notification": on})
+        assert hass.states.get(switch).state == ("on" if on else "off")
+
+    # The daemon serves no Display while the thermostat cannot take the setting.
+    client.nodes_json[-1]["Display"] = None
+    await refresh(hass, entry)
+    assert hass.states.get(switch).state == "unavailable"
+
+
 async def test_button_error_is_a_home_assistant_error(hass, client):
     entry = await setup_entry(hass, client)
     button = entity_id(hass, entry, "button", "aaaa_calibrate")

@@ -1,8 +1,8 @@
 """Away switch: the home state of GET and PATCH /api/home. Offline schedule
 switch: options.offline_schedule of GET and PATCH /api/install. Notification
-switch of each valve: the change notification of d/config tag 0158. Child lock
-switch of each valve: d/lock. Early start and open window detection switch of
-each heating zone: the zone row of GET and PATCH /api/install/zones. Pairing
+switch of each valve and wall thermostat: the change notification of d/config
+tag 0158. Child lock switch of each valve: d/lock. Early start and open window
+detection switch of each heating zone: the zone row of GET and PATCH /api/install/zones. Pairing
 mode switch: the pair window of GET and POST /api/pair/window. Default weather
 curve and flow adaptation switch: options.flow_default_curve and
 options.flow_auto_adapt of GET and PATCH /api/install."""
@@ -28,6 +28,7 @@ from .entity import (
     call_api,
 )
 from .model import (
+    KIND_THERMOSTAT,
     KIND_VALVE,
     PAIR_WINDOW_MAX_SEC,
     Zone,
@@ -62,6 +63,8 @@ async def async_setup_entry(
             # The node view serves ChildLock on a valve alone.
             if node_child_lock(coordinator.data, short) is not None:
                 entities.append(ChildLockSwitch(coordinator, short))
+        elif dev.get("kind") == KIND_THERMOSTAT and in_zone(coordinator.data, short):
+            entities.append(ThermostatNotificationSwitch(coordinator, short))
     for zone in coordinator.data.heating_zones():
         for switch in (EarlyStartSwitch, OpenWindowDetectionSwitch):
             if zone_setting(coordinator.data, zone, switch.field) is not None:
@@ -234,6 +237,15 @@ class NotificationSwitch(FreedoDisplayEntity, SwitchEntity):
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         await self._write(notification=False)
+
+
+class ThermostatNotificationSwitch(NotificationSwitch):
+    """The same switch of a wall thermostat. Disabled by default: it is not tested
+    with a boiler connected, and Home Assistant shows no note next to a switch.
+    The daemon serves no Display while it cannot change the setting safely, and
+    the switch is unavailable then."""
+
+    _attr_entity_registry_enabled_default = False
 
 
 class ChildLockSwitch(FreedoNodeEntity, SwitchEntity):

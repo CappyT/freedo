@@ -458,8 +458,9 @@ def in_zone(data: FreedoData, short: str) -> bool:
 
 
 def node_display(data: FreedoData, short: str) -> Mapping[str, Any] | None:
-    """GET /api/nodes Display: the display settings the daemon serves a valve,
-    None on any other device."""
+    """GET /api/nodes Display: the display settings the daemon serves a valve
+    or a wall thermostat, None on any other device and on a thermostat that cannot
+    take them now."""
     display = (data.nodes.get(short) or {}).get("Display")
     return display if isinstance(display, Mapping) else None
 
