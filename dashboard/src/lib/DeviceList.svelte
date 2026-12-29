@@ -189,24 +189,6 @@
 							<DebugStats short={device.short} />
 						{:else if device.kind === 'thermostat'}
 							<InterfaceModule short={device.short} />
-							{#if device.ru02Notification !== null}
-								<label class="switch">
-									<span>{t('devices.ru02Notification')}</span>
-									<input
-										type="checkbox"
-										role="switch"
-										checked={device.ru02Notification}
-										onchange={async (e) => {
-											const box = e.currentTarget;
-											const done = await act(() => api.ru02Notification(device.short, box.checked), t('devices.ru02Notification.saved'));
-											if (!done) box.checked = device.ru02Notification === true;
-										}}
-									/>
-								</label>
-								<p class="note">{t('devices.ru02Notification.note')}</p>
-							{:else}
-								<p class="note">{t('devices.ru02Notification.unavailable')}</p>
-							{/if}
 						{/if}
 
 						{#if device.childLock !== null}
@@ -224,6 +206,25 @@
 									}}
 								/>
 							</label>
+						{/if}
+
+						{#if device.notification !== null}
+							<label class="switch">
+								<span>{t('devices.notification')}</span>
+								<input
+									type="checkbox"
+									role="switch"
+									checked={device.notification}
+									onchange={async (e) => {
+										const box = e.currentTarget;
+										const done = await act(() => api.notification(device.short, box.checked));
+										if (!done) box.checked = device.notification === true;
+									}}
+								/>
+							</label>
+							<p class="note">{t(device.kind === 'thermostat' ? 'devices.notification.thermostat' : 'devices.notification.valve')}</p>
+						{:else if device.kind === 'thermostat'}
+							<p class="note">{t('devices.notification.unavailable')}</p>
 						{/if}
 
 						<div class="actions">

@@ -2798,7 +2798,10 @@ func ruNotificationEmu(t *testing.T) (*tado.Install, *tado.EmuState) {
 	return &in, emu
 }
 
-func TestDaemonRUNotificationEndpoint(t *testing.T) {
+// TestDaemonNotificationEndpoint: PUT notification changes the notice of a wall
+// thermostat in the served document and queues a d/config write for a valve. It
+// writes no other display field.
+func TestDaemonNotificationEndpoint(t *testing.T) {
 	in, emu := ruNotificationEmu(t)
 	d := newDaemon(in, emu, radio.NewMock(nil), true, "mock")
 	ctx, cancel := context.WithCancel(context.Background())
@@ -2806,7 +2809,7 @@ func TestDaemonRUNotificationEndpoint(t *testing.T) {
 	srv := httptest.NewServer(d.mux())
 	t.Cleanup(func() { srv.Close(); cancel() })
 
-	url := srv.URL + "/api/nodes/RU1000000001/ru02-notification"
+	url := srv.URL + "/api/nodes/RU1000000001/notification"
 	var answer struct {
 		Served  bool            `json:"served"`
 		Reread  bool            `json:"reread"`
@@ -2819,8 +2822,18 @@ func TestDaemonRUNotificationEndpoint(t *testing.T) {
 		t.Fatalf("thermostat display = %s", answer.Display)
 	}
 	var refused map[string]any
-	if code := postJSON(t, http.MethodPut, srv.URL+"/api/nodes/VA1000000005/ru02-notification", map[string]any{"notification": true}, &refused); code != http.StatusBadRequest {
-		t.Fatalf("valve accepted: %d", code)
+	var valve struct {
+		Queued  bool                 `json:"queued"`
+		Pending int                  `json:"pending"`
+		Display tado.DisplaySettings `json:"display"`
+	}
+	valveURL := srv.URL + "/api/nodes/VA1000000005/notification"
+	if code := postJSON(t, http.MethodPut, valveURL, map[string]any{"notification": false}, &valve); code != http.StatusOK ||
+		!valve.Queued || valve.Pending != 1 || valve.Display != (tado.DisplaySettings{Orientation: "horizontal"}) {
+		t.Fatalf("valve: code=%d answer=%+v", code, valve)
+	}
+	if code := postJSON(t, http.MethodPut, valveURL, map[string]any{"orientation": "vertical"}, &refused); code != http.StatusBadRequest {
+		t.Fatalf("orientation accepted: %d", code)
 	}
 	if code := postJSON(t, http.MethodPut, url, map[string]any{}, &refused); code != http.StatusBadRequest {
 		t.Fatalf("missing notification accepted: %d", code)

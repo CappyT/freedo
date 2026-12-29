@@ -2415,7 +2415,7 @@ func (d *daemon) mux() *http.ServeMux {
 	m.HandleFunc("POST /api/nodes/{id}/childlock", d.postChildLock)
 	m.HandleFunc("GET /api/nodes/{id}/display", d.getDisplay)
 	m.HandleFunc("PUT /api/nodes/{id}/display", d.putDisplay)
-	m.HandleFunc("PUT /api/nodes/{id}/ru02-notification", d.putRUNotification)
+	m.HandleFunc("PUT /api/nodes/{id}/notification", d.putNotification)
 	m.HandleFunc("POST /api/nodes/{id}/identify", d.postIdentify)
 	m.HandleFunc("POST /api/nodes/{id}/beep", d.postIdentify) // alias of identify
 	m.HandleFunc("POST /api/nodes/{id}/calibrate", d.postCalibrate)
@@ -4018,13 +4018,39 @@ func (d *daemon) putDisplay(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &b) {
 		return
 	}
+	d.writeDisplay(w, r, n, target, b.ID, tado.DisplaySettingsWrite{Orientation: b.Orientation, Notification: b.Notification, Via: b.Via})
+}
+
+// putNotification writes the change notification alone. The dashboard calls it
+// through ingress, which must not reach the other fields of putDisplay.
+func (d *daemon) putNotification(w http.ResponseWriter, r *http.Request) {
+	n, target, ok := d.pathNode(w, r)
+	if !ok {
+		return
+	}
+	var b struct {
+		Notification *bool `json:"notification"`
+	}
+	if !decodeBody(w, r, &b) {
+		return
+	}
+	if b.Notification == nil {
+		writeErr(w, http.StatusBadRequest, "notification is required")
+		return
+	}
+	d.writeDisplay(w, r, n, target, nil, tado.DisplaySettingsWrite{Notification: b.Notification})
+}
+
+// writeDisplay answers a display write. A valve gets the write itself. A wall
+// thermostat ignores a d/config payload, so its answer tells what the daemon
+// serves and whether a re-read waits.
+func (d *daemon) writeDisplay(w http.ResponseWriter, r *http.Request, n *tado.Device, target string, wantID *int, dw tado.DisplaySettingsWrite) {
 	inst := d.inst.Load()
 	v, err := d.doReq(r, func(e *tado.EmuState) (any, error) {
-		id, err := resolveID(e, inst, n.Short(), b.ID)
+		id, err := resolveID(e, inst, n.Short(), wantID)
 		if err != nil && n.Kind != tado.KindThermostat {
 			return nil, err
 		}
-		dw := tado.DisplaySettingsWrite{Orientation: b.Orientation, Notification: b.Notification, Via: b.Via}
 		if err := e.EnqueueDisplaySettings(target, id, dw); err != nil {
 			return nil, err
 		}
@@ -4038,44 +4064,6 @@ func (d *daemon) putDisplay(w http.ResponseWriter, r *http.Request) {
 			return map[string]any{"queued": false, "served": true, "reread": reread, "pending": e.Pending(target), "display": display}, nil
 		}
 		return map[string]any{"queued": true, "pending": e.Pending(target), "display": display}, nil
-	})
-	if writeHandlerErr(w, d.persist(err)) {
-		return
-	}
-	writeJSON(w, http.StatusOK, v)
-}
-
-// putRUNotification exposes only the experimental thermostat switch to ingress.
-func (d *daemon) putRUNotification(w http.ResponseWriter, r *http.Request) {
-	n, target, ok := d.pathNode(w, r)
-	if !ok {
-		return
-	}
-	if n.Kind != tado.KindThermostat {
-		writeErr(w, http.StatusBadRequest, "experimental RU02 notification requires a wall thermostat")
-		return
-	}
-	var b struct {
-		Notification *bool `json:"notification"`
-	}
-	if !decodeBody(w, r, &b) {
-		return
-	}
-	if b.Notification == nil {
-		writeErr(w, http.StatusBadRequest, "notification is required")
-		return
-	}
-	v, err := d.doReq(r, func(e *tado.EmuState) (any, error) {
-		if err := e.EnqueueDisplaySettings(target, 0, tado.DisplaySettingsWrite{Notification: b.Notification}); err != nil {
-			return nil, err
-		}
-		reread := e.ConfigRereadQueued(target)
-		d.dispatchQueued(e, target)
-		display, err := e.DisplaySettings(target)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"served": true, "reread": reread, "display": display}, nil
 	})
 	if writeHandlerErr(w, d.persist(err)) {
 		return

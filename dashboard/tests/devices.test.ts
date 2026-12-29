@@ -5,7 +5,7 @@ import { buildZones } from '../src/lib/zones.ts';
 import { demand, device, zone } from './fixtures.ts';
 
 describe('device rows', () => {
-	it('exposes the served notification only for a thermostat with a document', () => {
+	it('expose the served notification of a valve in a room and of a thermostat with a document', () => {
 		const nodes = [
 			{ Short: '0301', Display: { notification: false } },
 			{ Short: '0201', Display: { orientation: 'horizontal', notification: true } }
@@ -13,7 +13,9 @@ describe('device rows', () => {
 		const health = {
 			devices: [device({ short: '0301', kind: 'thermostat' }), device({ short: '0302', kind: 'thermostat' }), device()]
 		} as unknown as Health;
-		expect(buildDevices(nodes, health, []).map((r) => r.ru02Notification)).toEqual([false, null, null]);
+		const rows = (models: Parameters<typeof buildDevices>[2]) => buildDevices(nodes, health, models).map((r) => r.notification);
+		expect(rows([])).toEqual([false, null, null]);
+		expect(rows(buildZones([zone()], [demand()], [], null, false))).toEqual([false, null, true]);
 	});
 
 	it('join the health list, the node view and the zones', () => {

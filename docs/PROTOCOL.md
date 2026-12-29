@@ -621,8 +621,9 @@ with an explicitly cleared interface and a room record. That changes only bit 9
 and requests a config re-read; setting an interface ID resets the served value
 to `0000` and requests another read. Disabling `no_boiler` also resets it when
 the document can be refreshed safely; a cleared thermostat with no room keeps
-its existing document instead. The RU02 response and heating effects remain
-unverified. A stored thermostat document in
+its existing document instead. One RU02 without a boiler showed the animation
+with bit 9 set. No log shows its read of the document, and the behavior with a
+boiler is unverified. A stored thermostat document in
 the valve shape changes its ETag once at the next start, and the thermostat reads
 it again. The thermostat has no motor, so the read homes nothing.
 
@@ -818,7 +819,7 @@ stored with the desired state. `config_report_response_handle`@0x1e4b4 parses th
 body through the per-tag callback at 0x1e2e8. The callback hands `0140` to
 `cfg_set_and_report` (0x1e346), then stores the ETag of the option in `015a`
 (`TestThermostatCalibOffsetServed`). An explicit thermostat `0158` write is also
-accepted experimentally; its behavior on the device is unverified. A write that
+accepted under the conditions of "d/config write". A write that
 moves any other tag stays refused. The callback takes `02b2`, `02b3` and the rest too, but the installation
 owns them. The thermostat registers `d/dbg2/tlvs` too, and its image holds the store and the
 `0140` handler of the valve (see "Debug resources"). No capture shows it apply a record there, so
