@@ -416,7 +416,8 @@ type SetpointCoAP struct {
 	// its fallback.
 	ProgramOff bool
 	// NewOverlay writes 6440=0001, which marks the start or the end of an
-	// overlay. A write that updates a running overlay leaves it false.
+	// overlay or a new target of a running one. A write that keeps the target
+	// leaves it false.
 	NewOverlay bool
 	// Off writes the room off overlay: 6260=0 and no 6280. It needs an
 	// overlay (6240 != 0) and ignores Setpoint.

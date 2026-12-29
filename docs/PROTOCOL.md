@@ -241,10 +241,14 @@ room overlay set in away: `6160=2 6180=0 6020=1 61e0=0 6240=2 6260=1 6280=<targe
 `6160=1 61e0=1 6200=<program> 6240=2 6260=1 6280=<target>` with no `6440`.
 
 Tag `6440=0001` marks the start or the end of an overlay: a manual set, a
-cancel, a return to schedule. A write that updates a running overlay omits it.
-These writes omit it: a timer arm, the hot water timer, the `62e0` write of an
-open window, and the write of a home or away switch to a zone that runs an
-overlay.
+cancel, a return to schedule. A write that keeps the target of a running overlay
+omits it. A write that moves the target carries it: the five overlays that the app
+set in a row on one zone each carried it (below). The display shows a remote
+change on this tag (`0158` bit 9), so without it only the first manual change
+shows (`keepsOverlayTarget`, `TestZoneSetpointOverOverlayMarksANewTarget`). It is
+not verified that a device shows the second `6440` in a row. These writes omit it:
+a timer arm, the hot water timer, the `62e0` write of an open window, and the
+write of a home or away switch to a zone that runs an overlay.
 
 One rule fits all 16 distinct `z/s?id=N` writes of the away capture (7 to away,
 1 away temperature change, 1 open window, 7 to home). The rule applies to a
