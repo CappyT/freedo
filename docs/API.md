@@ -1115,7 +1115,7 @@ field stays as it is. The defaults are the captured values: horizontal, notice o
   document instead, because a new one would start the relay. The device ignores the PUT payload:
   the daemon changes the served document and queues an empty `d/config` PUT that requests a
   re-read. `served` and `reread` describe the daemon, not a confirmation from the device. `dbg2`
-  and orientation are refused. One RU02 without a boiler showed the animation with the bit on.
+  and orientation are refused. One RU02 without a boiler took the document and showed the animation.
   It is not tested with a boiler connected.
 
 `PUT /api/nodes/{id}/notification` with `{"notification": true}` or `false` writes this one field

@@ -618,10 +618,11 @@ The document of the wall thermostat is shorter:
 the thermostat (`thermostatConfigDocDefaults`), unless an operator turns on its
 change notification, which sets bit 9 and requests a re-read. That needs a room
 record and the held interface module id in the document, or no id after a clear.
-One RU02 without a boiler showed the animation with bit 9 set. No log shows its
-read of the document, and the behavior with a boiler is untested. A stored
-thermostat document in the valve shape changes its ETag once at the next start,
-and the thermostat reads it again. The thermostat has no motor, so the read homes nothing.
+One RU02 without a boiler read the document with bit 9 set (`2.05`), held it at
+its next GET (`2.03`) and showed the animation on a remote change (log of
+2026-12-29). The behavior with a boiler is untested. A stored thermostat document
+in the valve shape changes its ETag once at the next start, and the thermostat
+reads it again. The thermostat has no motor, so the read homes nothing.
 
 Tag `015d` is the id of the interface module of the device. It has no default.
 Every valve document carries 112 (0 reads as 112). Any other value leaves the
