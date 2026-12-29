@@ -173,25 +173,36 @@ func (e *EmuState) displayThermostat(target string) (string, bool) {
 	return hexEUI(dev.WireEUI()), true
 }
 
-func (e *EmuState) thermostatNotificationEligible(key string) bool {
-	if e.inst == nil || !e.inst.Options.NoBoilerSet() || !e.moduleCleared[key] {
+// thermostatInZone reports a declared wall thermostat with a room record.
+func (e *EmuState) thermostatInZone(key string) bool {
+	if e.inst == nil {
 		return false
 	}
 	dev, err := e.inst.Resolve(key)
 	return err == nil && dev.Kind == KindThermostat && inZone(e.inst, dev)
 }
 
+// thermostatNotificationConfig returns the served document that may take the
+// notification. The change makes the thermostat read the whole document, and
+// that read wipes its store first. So the document must carry the held
+// interface module id, or none after a clear, and a home and a room record:
+// otherwise the thermostat loses its boiler interface or starts the relay.
 func (e *EmuState) thermostatNotificationConfig(key string) (cfgSnapshot, error) {
 	doc, exists := e.cfgDoc[key]
-	if !exists || !e.thermostatNotificationEligible(key) {
-		return cfgSnapshot{}, errors.New("tado: thermostat notification requires no_boiler, a cleared interface module, and a thermostat in a room")
+	if !exists || !e.thermostatInZone(key) {
+		return cfgSnapshot{}, errors.New("tado: thermostat notification requires a known or cleared interface module id and a thermostat in a room")
 	}
 	tlvs := parseTLVList(doc.body)
-	home, zone := false, false
-	for _, tlv := range tlvs {
-		if tlv.Tag == interfaceModuleTag {
+	served, hasModule := tlvU16(tlvs, interfaceModuleTag)
+	if e.moduleCleared[key] {
+		if hasModule {
 			return cfgSnapshot{}, errors.New("tado: cleared thermostat configuration still contains an interface module id")
 		}
+	} else if held, ok := e.moduleID[key]; !ok || !hasModule || served != held {
+		return cfgSnapshot{}, errors.New("tado: thermostat configuration does not carry the held interface module id")
+	}
+	home, zone := false, false
+	for _, tlv := range tlvs {
 		if tlv.Tag == "015e" && len(tlv.Val) == 2 && tlv.Val[1] != 0 && tlv.Val[1] != 0x7f {
 			zone = true
 		}
@@ -200,7 +211,7 @@ func (e *EmuState) thermostatNotificationConfig(key string) (cfgSnapshot, error)
 		}
 	}
 	if !home || !zone {
-		return cfgSnapshot{}, errors.New("tado: cleared thermostat configuration needs a home id and a room record")
+		return cfgSnapshot{}, errors.New("tado: thermostat configuration needs a home id and a room record")
 	}
 	return doc, nil
 }

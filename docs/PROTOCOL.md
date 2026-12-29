@@ -615,17 +615,13 @@ of the tado app: the cloud writes `0200` with the mode on and `0000` with it off
 The document of the wall thermostat is shorter:
 `0143 0140 015d 015c 02b3 015e.. 0158`, with no `021a`, no `0149` and
 `0158`=`0000` (app capture and long watch capture). freedo serves that shape to
-the thermostat (`thermostatConfigDocDefaults`), unless an operator explicitly
-enables the experimental per-thermostat notification on a no-boiler installation
-with an explicitly cleared interface and a room record. That changes only bit 9
-and requests a config re-read; setting an interface ID resets the served value
-to `0000` and requests another read. Disabling `no_boiler` also resets it when
-the document can be refreshed safely; a cleared thermostat with no room keeps
-its existing document instead. One RU02 without a boiler showed the animation
-with bit 9 set. No log shows its read of the document, and the behavior with a
-boiler is unverified. A stored thermostat document in
-the valve shape changes its ETag once at the next start, and the thermostat reads
-it again. The thermostat has no motor, so the read homes nothing.
+the thermostat (`thermostatConfigDocDefaults`), unless an operator turns on its
+change notification, which sets bit 9 and requests a re-read. That needs a room
+record and the held interface module id in the document, or no id after a clear.
+One RU02 without a boiler showed the animation with bit 9 set. No log shows its
+read of the document, and the behavior with a boiler is untested. A stored
+thermostat document in the valve shape changes its ETag once at the next start,
+and the thermostat reads it again. The thermostat has no motor, so the read homes nothing.
 
 Tag `015d` is the id of the interface module of the device. It has no default.
 Every valve document carries 112 (0 reads as 112). Any other value leaves the

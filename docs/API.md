@@ -1108,17 +1108,15 @@ field stays as it is. The defaults are the captured values: horizontal, notice o
 - `notification` changes only bits 9 and 10 of `0158`. A change that leaves the document
   unchanged writes nothing.
 - A wall thermostat has no orientation. Its experimental `notification` controls only bit 9
-  of `0158`, preserving the other bits. Its initial value is off. It is available only when
-  `no_boiler` is set, the interface module ID was explicitly cleared, the thermostat belongs
-  to a room, and the served document contains a home and room record but no interface ID.
-  Setting an interface ID resets its served `0158` to `0000` and requests a re-read.
-  Disabling `no_boiler` also does so while a safe refresh is possible. If the cleared
-  thermostat has no room, its existing document is held instead of requesting an unsafe
-  re-read. The device ignores the PUT payload:
-  the daemon changes its served document and queues an empty `d/config` PUT to request a
-  re-read. `served` and `reread` describe the daemon, not device confirmation. `dbg2`
+  of `0158` and keeps the other bits. It starts off. It needs a thermostat in a room and a served
+  document that carries the held interface module id, or none after a clear: the thermostat wipes
+  its store when it reads the document, so an incomplete one would cost it the boiler interface.
+  A thermostat that leaves its last room gets `0000` back. If its id is cleared, it keeps its
+  document instead, because a new one would start the relay. The device ignores the PUT payload:
+  the daemon changes the served document and queues an empty `d/config` PUT that requests a
+  re-read. `served` and `reread` describe the daemon, not a confirmation from the device. `dbg2`
   and orientation are refused. One RU02 without a boiler showed the animation with the bit on.
-  The behavior with a boiler is unverified.
+  It is not tested with a boiler connected.
 
 `PUT /api/nodes/{id}/notification` with `{"notification": true}` or `false` writes this one field
 through the full write and gives the answer of `PUT /api/nodes/{id}/display`. The dashboard uses it,

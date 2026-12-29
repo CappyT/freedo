@@ -1,7 +1,6 @@
 package daemon
 
 import (
-	"bytes"
 	"context"
 	"encoding/hex"
 	"io"
@@ -175,22 +174,6 @@ func TestRUNotificationSQLitePersistence(t *testing.T) {
 	}
 	if got, err := restarted.DisplaySettings("RU1000000001"); err != nil || !got.Notification {
 		t.Fatalf("enabled setting after database restart: %+v, %v", got, err)
-	}
-	withBoiler := *in
-	withBoiler.Options = in.Options
-	noBoiler := false
-	withBoiler.Options.NoBoiler = &noBoiler
-	restricted := tado.NewEmu(withBoiler.EmuConfig(), tado.NewUnhandledLogger(io.Discard))
-	if err := restricted.RestoreDesiredState(state); err != nil {
-		t.Fatal(err)
-	}
-	dev, err := in.Resolve("RU1000000001")
-	if err != nil {
-		t.Fatal(err)
-	}
-	key := hex.EncodeToString(dev.WireEUI())
-	if doc := restricted.ExportDesiredState().Config[key]; !bytes.Contains(doc.Body, []byte{0x01, 0x58, 0x02, 0x00, 0x00}) || !restricted.ConfigRereadQueued(key) {
-		t.Fatal("restoring with a boiler did not reset the stored notification and request a reread")
 	}
 	off := false
 	if err := restarted.EnqueueDisplaySettings("RU1000000001", 0, tado.DisplaySettingsWrite{Notification: &off}); err != nil {
