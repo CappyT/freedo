@@ -157,7 +157,8 @@ type Action struct {
 	// the anchor the bridge holds, and ends with no air time when there is none.
 	// A repeated answer to a retransmitted CON uses it once an earlier answer for
 	// that CON counts: the device that sent the CON is awake, and the
-	// repeat was not worth a train.
+	// repeat was not worth a train. A zone relay that does not wait for the next
+	// exchange with its target uses it too.
 	NoBootstrap bool
 	// AnswerCounts marks the frame of an answer to a CON that counts against the
 	// budget of re-acks: the daemon calls NoteAnswerSent with AnswerMID when the
@@ -468,6 +469,7 @@ type queuedDownlink struct {
 	fragTag       uint16 // RFC 4944 tag of the current fragmented attempt
 	requireCoAP   bool   // Enhanced ACK proves reception, not completion
 	responseRetry bool   // captured NON 2.xx relay or auth answer: retry as one MAC transmission
+	early         bool   // zone hop: goes out at once on the anchor, see releaseEarly
 	origin        Origin
 	tries         int
 	seq           byte // MAC seq of the last attempt
@@ -829,6 +831,8 @@ type EmuState struct {
 	routerAdvertPending bool
 	fragTag             uint16
 	stats               EmuStats
+	// dueRelays holds the targets of the relays that TakeDueRelays hands out.
+	dueRelays           [][]byte
 	acceptedInboundIPv6 []byte
 
 	bridgeFrames int    // Data frames seen carrying our own source prefix
@@ -2384,9 +2388,8 @@ func wireFromIID(iid []byte) []byte {
 // The datagram goes out verbatim - same MID, token, options and payload, source
 // address preserved, hop limit decremented - which is what the real bridge does:
 // the second hop of every relayed pair in the capture is byte-identical to what
-// BuildZoneRelay emits, checksum included. The target is a sleepy node, so the
-// frame is queued and rides out at its next rendezvous instead of being
-// transmitted into the void.
+// BuildZoneRelay emits, checksum included. The hop is due at once, in the next
+// CSL window of the target (TakeDueRelays).
 func (e *EmuState) relayZone(f *Frame, m *CoAPMessage, class FrameClass, srcLbl, dstLbl string) {
 	if e.cfg.NoAutoQueue {
 		return
@@ -2407,6 +2410,58 @@ func (e *EmuState) relayZone(f *Frame, m *CoAPMessage, class FrameClass, srcLbl,
 	e.stats.ZoneRelays++
 	e.queueZoneHop(dst, m, pkt, fmt.Sprintf("zone-relay %s %s mid=%04x %s->%s",
 		m.Type, m.Code, m.MID, srcLbl, e.name(dst)), f.SrcEUI())
+	e.markRelayDue(dst, zoneHopID(hexEUI(f.SrcEUI()), m))
+}
+
+// markRelayDue marks the waiting relay id of dst to go out at once. A copy that
+// the sender retransmits marks a relay that still waits again.
+func (e *EmuState) markRelayDue(dst []byte, id string) {
+	for _, d := range e.queue[hexEUI(dst)] {
+		if d.kind == "zone" && d.relayID == id && !d.inFlight {
+			d.early = true
+			e.dueRelays = append(e.dueRelays, slices.Clone(dst))
+			return
+		}
+	}
+}
+
+// TakeDueRelays returns the wire EUI of each device that has a relay to send at
+// once at the head of its queue, and clears the list. A relay behind another
+// downlink goes out when that one ends.
+func (e *EmuState) TakeDueRelays() [][]byte {
+	var out [][]byte
+	for _, dst := range e.dueRelays {
+		key := hexEUI(dst)
+		if q := e.queue[key]; len(q) > 0 && q[0].early && !q[0].inFlight && !e.fwLock[key] {
+			out = append(out, dst)
+		}
+	}
+	e.dueRelays = nil
+	return out
+}
+
+// ReleaseEarlyRelay ends the immediate attempts of a relay: the bridge has no
+// anchor for the target, or the last try got no Enhanced ACK. The relay stays
+// queued with its tries back and goes out at the next exchange with the target.
+// It reports false when the attempt is not such a relay or has tries left.
+func (e *EmuState) ReleaseEarlyRelay(dstEUI []byte, seq byte, noAnchor bool) bool {
+	q := e.queue[hexEUI(dstEUI)]
+	if len(q) == 0 || !q[0].early || !q[0].inFlight || q[0].seq != seq {
+		return false
+	}
+	if !noAnchor && q[0].tries < maxDownlinkTries {
+		return false
+	}
+	if noAnchor {
+		e.stats.DownlinksSent--
+	}
+	q[0].releaseEarly()
+	return true
+}
+
+func (d *queuedDownlink) releaseEarly() {
+	d.early, d.inFlight, d.awaitingCSL, d.deferred = false, false, false, false
+	d.tries, d.retryAt = 0, time.Time{}
 }
 
 // fanOutZone re-emits a zone PUT addressed to us to the zone's other members.
@@ -2441,6 +2496,7 @@ func (e *EmuState) fanOutZone(f *Frame, m *CoAPMessage, class FrameClass, srcLbl
 		e.stats.ZoneFanouts++
 		e.queueZoneHop(dst, m, pkt, fmt.Sprintf("zone-fanout %s mid=%04x %s->%s",
 			m.URI(), m.MID, srcLbl, e.name(dst)), src)
+		e.markRelayDue(dst, zoneHopID(hexEUI(src), m))
 	}
 }
 
@@ -2480,7 +2536,7 @@ func (e *EmuState) buildZoneHop(f *Frame, m *CoAPMessage, srcIID, dst []byte, cl
 // its CON and every retransmission costs a relay round trip.
 func (e *EmuState) queueZoneHop(dst []byte, m *CoAPMessage, pkt []byte, desc string, origin []byte) {
 	src := hexEUI(origin)
-	id := fmt.Sprintf("%s|%s|%s|%04x", src, m.Type, m.Code, m.MID)
+	id := zoneHopID(src, m)
 	key := hexEUI(dst)
 	q := e.queue[key]
 	for _, d := range q {
@@ -2516,6 +2572,11 @@ func (e *EmuState) queueZoneHop(dst []byte, m *CoAPMessage, pkt []byte, desc str
 		}
 	}
 	e.queue[key] = e.trimZoneHops(key, slices.Insert(kept, at, hop))
+}
+
+// zoneHopID identifies the message that a zone hop re-emits for origin.
+func zoneHopID(origin string, m *CoAPMessage) string {
+	return fmt.Sprintf("%s|%s|%s|%04x", origin, m.Type, m.Code, m.MID)
 }
 
 // hopZone names the zone whose z/s block a relayed datagram carries: the query
@@ -5444,6 +5505,7 @@ func (e *EmuState) DropQueue(target string) int {
 
 // NextQueuedDownlink builds the next attempt for an explicit coordinator
 // dispatch. It uses the same FIFO and accounting path as an uplink rendezvous.
+// A relay that goes out before the next exchange with its target gets no train.
 func (e *EmuState) NextQueuedDownlink(target string) ([]Action, bool, error) {
 	wire, label, err := e.resolve(target)
 	if err != nil {
@@ -5452,6 +5514,7 @@ func (e *EmuState) NextQueuedDownlink(target string) ([]Action, bool, error) {
 	actions, ok := e.nextDownlink(wire, label)
 	for i := range actions {
 		actions[i].QueueTarget = target
+		actions[i].NoBootstrap = actions[i].NoBootstrap || e.queue[hexEUI(wire)][0].early
 	}
 	return actions, ok, nil
 }
@@ -5539,6 +5602,9 @@ func (e *EmuState) nextDownlink(dstEUI []byte, label string) ([]Action, bool) {
 		}
 		if d.inFlight && !d.retryAt.IsZero() && e.cfg.Now().Before(d.retryAt) {
 			return nil, false
+		}
+		if d.early && d.inFlight && d.tries >= maxDownlinkTries {
+			d.releaseEarly()
 		}
 		if d.inFlight && d.tries >= maxDownlinkTries {
 			e.queue[key] = e.queue[key][1:]

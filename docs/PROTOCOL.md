@@ -2455,6 +2455,17 @@ The bridge relay adds exactly 1 byte to the frame: the in-line hop limit, becaus
 datagram can no longer compress 63 into the IPHC HLIM field. The relay latency is 0.15 to
 2.7 s, which the 1 s CSL period bounds.
 
+freedo also sends a relay at once, on the sample anchor that the bridge holds for the target, and
+never with a train of one period. When the bridge has no anchor, or 4 tries get no Enhanced ACK,
+the relay stays queued and goes out at the next exchange with the target, where a train is
+allowed. A copy that the sender retransmits starts the immediate attempts of a waiting relay
+again. A relay behind another downlink of the target goes out when that one ends. A copy that
+freedo fans out to the other members of a zone follows the same rules (the daemon has the fan-out
+off). On a plant with an RU02 and two valves, both valves took a new setpoint 12 to 36 s after the
+write to the RU02 (two writes of 2026-12-30), and 1:42 to 7:04 min after it when the relays waited
+(two writes of 2026-12-29). The fan-out is tested with synthetic frames only
+(`TestZoneFanOutDispatchedAtOnce`).
+
 Heat demand chain, detail:
 
 - A valve publishes `40a0` on two paths. One is `PUT h/<home>/z/N/act` with `40a0` alone.

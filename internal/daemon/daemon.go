@@ -711,6 +711,9 @@ func (d *daemon) handleCSLCompletion(completion radio.CSLCompletion) {
 		return
 	}
 	d.emu.CompleteQueuedDownlinkAttempt(action.Bytes[3:11], action.Bytes[2])
+	if d.releaseEarlyRelay(action, target, completion) {
+		return
+	}
 	if completion.Result == nil || completion.Result.Sent == 0 {
 		delay := proactiveDownlinkRetryBackoff
 		switch {
@@ -850,14 +853,49 @@ func (d *daemon) queueTarget(action tado.Action) string {
 	if action.QueueTarget != "" {
 		return action.QueueTarget
 	}
-	if inst := d.inst.Load(); inst != nil && len(action.Bytes) >= 11 {
+	if len(action.Bytes) >= 11 {
+		if serial := d.serialOf(action.Bytes[3:11]); serial != "" {
+			return serial
+		}
+	}
+	return action.Node
+}
+
+// serialOf names the installed device with a wire EUI, or returns "".
+func (d *daemon) serialOf(wire []byte) string {
+	if inst := d.inst.Load(); inst != nil {
 		for _, device := range inst.Devices {
-			if bytes.Equal(action.Bytes[3:11], device.WireEUI()) {
+			if bytes.Equal(wire, device.WireEUI()) {
 				return device.Serial
 			}
 		}
 	}
-	return action.Node
+	return ""
+}
+
+// dispatchDueRelays sends the zone relays that the last frame queued, after the
+// answer to that frame.
+func (d *daemon) dispatchDueRelays() {
+	for _, wire := range d.emu.TakeDueRelays() {
+		if target := d.serialOf(wire); target != "" && !d.dryRun {
+			d.requestQueuedDispatch(target)
+		}
+	}
+}
+
+// releaseEarlyRelay puts a relay whose immediate attempts failed back in the
+// queue, where it waits for the next exchange with its target. A command queued
+// behind it does not wait with it.
+func (d *daemon) releaseEarlyRelay(action tado.Action, target string, completion radio.CSLCompletion) bool {
+	noAnchor := errors.Is(completion.Err, cc1101.ErrCSLTxNoAnchor)
+	missed := completion.Result != nil && completion.Result.Sent > 0 && completion.Result.Ack == nil
+	if !action.ZoneRelay || !(noAnchor || missed) || !d.emu.ReleaseEarlyRelay(action.Bytes[3:11], action.Bytes[2], noAnchor) {
+		return false
+	}
+	if slices.ContainsFunc(d.emu.Queue(target), func(q tado.QueueEntry) bool { return q.Kind != "zone" }) {
+		d.requestQueuedDispatch(target)
+	}
+	return true
 }
 
 func (d *daemon) waitCSLAdmission(target string, err error) bool {
@@ -1174,6 +1212,7 @@ func (d *daemon) frame(fr []byte) {
 func (d *daemon) handleFrame(fr []byte, paired bool) {
 	d.publishRx(fr)
 	actions := d.emu.OnFrame(fr)
+	defer d.dispatchDueRelays()
 	// After the answer: the report takes its 2.05 before the zone writes.
 	defer d.takeWindowReports(d.emu)
 	defer d.takeOverlayReports(d.emu)
