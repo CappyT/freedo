@@ -1021,7 +1021,13 @@ at least one alarm. `/api/nodes` shows the same data as `LowBattery`, `Fault`, `
   The total of the firmware is `airtime.usedMs`. A kind appears after its first job.
 - `lbt` in `GET /api/health` exists in live mode. `enabled` and `thresholdDbm` are the setting that
   the bridge got at the start (`--lbt`, `--lbt-threshold`), and `busy` is the number of CSL jobs and
-  Router Advertisement bursts that found the channel busy since the daemon started. See
+  Router Advertisement bursts that found the channel busy since the daemon started. With the listen
+  on and a bridge that counts the causes, `counts` holds the values since the last reset of the bridge.
+  `clear`, `level` and `sync` count listens: clear, over the threshold, and with a sync word. `fifo`,
+  `refused` and `window` count first frames that did not go out: bytes in the receive buffer, refused by
+  the carrier sense of the chip, and a wake window that ended first. `carrier` is the part of `refused`
+  with the carrier sense bit set. `listenLevels` and `refusedLevels` are histograms of the RSSI, and
+  `levelEdgesDbm` holds the upper edges of their buckets. See
   [Listen before talk](OPERATION.md#listen-before-talk).
 - `bootstrap` in `GET /api/health` exists in live mode. `waiting` is the number of devices whose
   queued job waits for a slot to start a CSL bootstrap train, and `perMinute` is the limit of

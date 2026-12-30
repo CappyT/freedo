@@ -2,6 +2,7 @@ package cc1101
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"testing"
 	"time"
@@ -94,4 +95,43 @@ func (p *noLBTPort) Write(data []byte) (int, error) {
 	p.cmds = append(p.cmds, data[1])
 	p.read = append(p.read, autoAckResponse(statusBadCmd, nil)...)
 	return len(data), nil
+}
+
+// An empty CMD_LBT reads the counts, in the order of firmware/cc1101_bridge/lbt_count.h.
+func TestLBTCountsReadsTheReply(t *testing.T) {
+	reply := make([]byte, 0, lbtCountsLen)
+	for i := range uint32(lbtCountsLen / 4) {
+		reply = binary.BigEndian.AppendUint32(reply, i+1)
+	}
+	p := &fakePort{read: autoAckResponse(0, reply)}
+	b := &Bridge{port: p, timeout: time.Second}
+	got, err := b.LBTCounts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := LBTCounts{
+		Clear: 1, Level: 2, Sync: 3, FIFO: 4, Refused: 5, Carrier: 6, Window: 7,
+		ListenLevels:  [LBTLevelBuckets]uint32{8, 9, 10, 11, 12, 13, 14, 15},
+		RefusedLevels: [LBTLevelBuckets]uint32{16, 17, 18, 19, 20, 21, 22, 23},
+	}
+	if got != want {
+		t.Fatalf("counts = %+v, want %+v", got, want)
+	}
+	if req := withCRC([]byte{reqMagic, cmdLBT, 0, 0}); !bytes.Equal(p.writes[0], req) {
+		t.Fatalf("request %x, want %x", p.writes[0], req)
+	}
+}
+
+// A firmware before the counts refuses the empty payload twice. One refusal can be
+// a request that lost a bit on the way.
+func TestLBTCountsOnAnOlderFirmware(t *testing.T) {
+	refusal := autoAckResponse(statusBadLen, nil)
+	b := &Bridge{port: &fakePort{read: append(bytes.Clone(refusal), refusal...)}, timeout: time.Second}
+	if _, err := b.LBTCounts(); !errors.Is(err, ErrLBTCountsUnsupported) {
+		t.Fatalf("err = %v, want ErrLBTCountsUnsupported", err)
+	}
+	b = &Bridge{port: &fakePort{read: append(bytes.Clone(refusal), autoAckResponse(0, make([]byte, lbtCountsLen))...)}, timeout: time.Second}
+	if _, err := b.LBTCounts(); err != nil {
+		t.Fatalf("after one refusal: %v", err)
+	}
 }

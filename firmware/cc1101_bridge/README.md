@@ -43,8 +43,8 @@ The contract with the host driver:
   sends it at every start. The command is allowed while the flag is false: the host loads the
   buckets and the budget before CONFIGURED.
 - `11` LBT takes 2 bytes, enable (0 or 1) and the threshold as int8 dBm. It answers `00`
-  with the same 2 bytes. Another length answers `E1`, an enable byte above 1 answers
-  `E3`. It is off with -80 dBm after boot and after RESET. The command is allowed while
+  with the same 2 bytes. An empty payload answers `00` with the 92 bytes of the counts. Another
+  length answers `E1`, an enable byte above 1 answers `E3`. It is off with -80 dBm after boot and after RESET. The command is allowed while
   the flag is false: the host sends it before CONFIGURED. See Listen before talk in Design.
 - `12` BADFRAMES takes 1 byte, the level: 0 off, 1 the record of type `02`, 2 the record of type
   `03`. It answers `00` with the same byte. Another length answers `E1`, a byte above 2 answers
@@ -288,6 +288,15 @@ gate. When the chip does not leave RX, or a frame sits in the RX FIFO, the bridg
 sends nothing and the job ends with `1B` at once. The carrier sense point of the chip
 comes from the AGC registers (AGCCTRL2 0x47, AGCCTRL1 0x49): about -88 dBm by estimate,
 not measured at 50 kBaud. So this gate can be stricter than the threshold of the host.
+
+Every cause ends in the same `1B`, so the bridge counts them apart (`lbt_count.h`). The reply
+holds uint32 big endian values since boot or RESET. The first 7 are: listens that found the
+channel clear, listens with a sample at or above the threshold, listens with a sync word, first
+frames held back by bytes in the RX FIFO, first frames whose STX the chip refused, the refusals
+with the carrier sense bit set, and jobs whose wake window ended before a clear listen. A job
+has up to 3 listens. Then come two histograms of 8 values: the highest RSSI of each listen, and
+the RSSI at each refusal. The upper edges are -100, -96, -92, -88, -84, -80 and -70 dBm. The
+SX1276 backend has no carrier sense bit and always counts 0 there.
 
 An anchored train starts at the same instant as without the listen. The listen
 starts 500 us before the start instant (`LBT_LEAD_US`: 250 us for the RSSI, 160 us

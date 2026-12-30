@@ -654,3 +654,42 @@ func TestBridgeBudgetWithTheLimitOffStartsNoDeferral(t *testing.T) {
 		t.Fatalf("router advertisement held with the limit off: %v", err)
 	}
 }
+
+type countingBridge struct {
+	*budgetBridge
+	reads  int
+	counts cc1101.LBTCounts
+	err    error
+}
+
+func (b *countingBridge) LBTCounts() (cc1101.LBTCounts, error) {
+	b.reads++
+	return b.counts, b.err
+}
+
+// The radio reads the listen counts at the poll interval, only with the listen on,
+// and asks a bridge without them once.
+func TestLBTCountsPoll(t *testing.T) {
+	captureLog(t)
+	r, budget, clock := newBudgetRadio(t)
+	bridge := &countingBridge{budgetBridge: budget, counts: cc1101.LBTCounts{Refused: 3}}
+	r.br = bridge
+	r.pollLBTCounts()
+	if bridge.reads != 0 || r.LBTCounts() != nil {
+		t.Fatalf("reads = %d with the listen off", bridge.reads)
+	}
+	r.lbtCounting = true
+	r.pollLBTCounts()
+	r.pollLBTCounts()
+	if got := r.LBTCounts(); bridge.reads != 1 || got == nil || got.Refused != 3 {
+		t.Fatalf("reads = %d, counts = %+v, want one reading", bridge.reads, got)
+	}
+	bridge.err = cc1101.ErrLBTCountsUnsupported
+	for range 3 {
+		clock.advance(liveAirtimePoll)
+		r.pollLBTCounts()
+	}
+	if bridge.reads != 2 {
+		t.Fatalf("reads = %d, want no poll after the bridge said it has no counts", bridge.reads)
+	}
+}

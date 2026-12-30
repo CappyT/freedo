@@ -55,6 +55,11 @@ type airtimeBridge interface {
 	Airtime() (cc1101.AirtimeReading, error)
 }
 
+// lbtCountsBridge reads why the listen before talk held transmissions back.
+type lbtCountsBridge interface {
+	LBTCounts() (cc1101.LBTCounts, error)
+}
+
 // synthBridge runs the synthesizer calibration and checks that it locks.
 type synthBridge interface {
 	CalibrateSynth() error
@@ -133,6 +138,11 @@ type Live struct {
 	airtimeMu sync.Mutex
 	airtime   Airtime
 	airtimeAt time.Time // the loop goroutine only
+	// lbtCounting says that the listen before talk is on and the bridge counts its
+	// causes. The loop goroutine only, after the start.
+	lbtCounting bool
+	lbtAt       time.Time // the last reading; the loop goroutine only
+	lbtCounts   atomic.Pointer[cc1101.LBTCounts]
 	// budgetWarned: the log said that the bridge has a budget with the limit off.
 	budgetWarned bool      // the loop goroutine only
 	synthAt      time.Time // the last synthesizer calibration; the loop goroutine only
@@ -154,6 +164,10 @@ type Option func(*Live)
 // transmissions near the budget that the bridge was given, and paces the CSL
 // bootstrap trains. The caller gives the budget to the bridge in Configure.
 func WithAirtimeLimit() Option { return func(r *Live) { r.airtimeLimit = true } }
+
+// WithLBTCounts reads the counts of the listen before talk from the bridge. The
+// caller turns the listen on in Configure.
+func WithLBTCounts() Option { return func(r *Live) { r.lbtCounting = true } }
 
 // WithTXBlocked starts the radio with its transmitter latched off, as in a
 // dry-run: no caller can arm it later.

@@ -101,7 +101,7 @@ func startSeededTestRadio(store *stateStore, br radio.SeededBridge, coordinator 
 	if err != nil {
 		return nil, err
 	}
-	return startRadio(br, coordinator, phase, autoAck, tuneDebug, stored, false)
+	return startRadio(br, coordinator, phase, autoAck, tuneDebug, stored, false, false)
 }
 
 func TestLiveRadioHoldsTheStoredFSCTRL0(t *testing.T) {

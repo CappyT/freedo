@@ -44,6 +44,7 @@
 
 #include "crystal.h"
 #include "csl_steer.h"
+#include "lbt_count.h"
 
 // ---------------------------------------------------------------- board wiring
 
@@ -194,6 +195,7 @@ static const uint8_t FIFO_BYTES_MASK = 0x7F;
 static const uint8_t FIFO_ERROR_BIT = 0x80;
 static const uint8_t CRC_OK_BIT = 0x80;
 static const uint8_t PKT_SFD_BIT = 0x08;  // PKTSTATUS: sync word detected
+static const uint8_t PKT_CS_BIT = 0x40;   // PKTSTATUS: carrier sense
 
 static const uint8_t FIFO_SIZE = 64;
 static const uint8_t MAX_TX_FRAME = 140;  // longest sub-frame payload of a train
@@ -561,6 +563,7 @@ static uint32_t airBudgetMs = 0;
 // Listen before talk, set by CMD_LBT. Off after boot and after CMD_RESET.
 static bool lbtOn = false;
 static int8_t lbtThresholdDbm = LBT_THRESHOLD_DEFAULT_DBM;
+static lbtcount::Counts lbtCounts;  // since boot or CMD_RESET
 // Bad-CRC frame records for the CSLQUEUE poll, set by CMD_BADFRAMES: 0 off, else the level.
 // Off after boot and after CMD_RESET, so a host that never asks gets the poll replies of v2.11 only.
 static uint8_t badFrameLevel = 0;
@@ -932,12 +935,20 @@ static bool lbtListenOnce() {
   while (nowUs() < rxValidUs) {
   }
   uint64_t end = nowUs() + LBT_LISTEN_US;
+  int8_t top = INT8_MIN;
+  lbtcount::Cause cause = lbtcount::CLEAR;
   do {
     uint8_t rssi = ccStatus(CC_RSSI);
     uint8_t pkt = ccStatus(CC_PKTSTATUS);
-    if (lbtSampleBusy(rssi, pkt)) return false;
+    if ((int8_t)rssi > top) top = (int8_t)rssi;
+    if (lbtSampleBusy(rssi, pkt)) {
+      cause = (pkt & PKT_SFD_BIT) ? lbtcount::SYNC : lbtcount::LEVEL;
+      break;
+    }
   } while (nowUs() < end);
-  return true;
+  lbtCounts.cause[cause]++;
+  lbtCounts.level[lbtcount::LISTEN][lbtcount::bucket(top, RSSI_OFFSET_DBM)]++;
+  return cause == lbtcount::CLEAR;
 }
 
 // Listen from `notBeforeUs` on, with a blocking backoff between the tries. True when a
@@ -1018,7 +1029,10 @@ static uint8_t ccSendFrameEx(const uint8_t *payload, uint8_t n, bool fromRx) {
     uint8_t m = ccStatus(CC_MARCSTATE) & MARC_STATE_MASK;
     bool inRx = m >= MARC_RX && m <= MARC_RX_RST;
     // Bytes in the RX FIFO of a chip in RX: a frame is arriving or arrived.
-    if (inRx && (rb & FIFO_ERROR_BIT) == 0 && (rb & FIFO_BYTES_MASK) != 0) return SEND_BUSY;
+    if (inRx && (rb & FIFO_ERROR_BIT) == 0 && (rb & FIFO_BYTES_MASK) != 0) {
+      lbtCounts.cause[lbtcount::FIFO]++;
+      return SEND_BUSY;
+    }
     // SFTX and SFRX work in IDLE only, so a chip that needs a flush takes the normal path.
     if (!inRx || (rb & FIFO_ERROR_BIT) != 0 || (ccStatus(CC_TXBYTES) & (FIFO_BYTES_MASK | FIFO_ERROR_BIT)) != 0) {
       fromRx = false;
@@ -1045,6 +1059,9 @@ static uint8_t ccSendFrameEx(const uint8_t *payload, uint8_t n, bool fromRx) {
       if (m == MARC_TX || m == MARC_TX_END || m == MARC_TXFIFO_UNDER || nowUs() >= until) break;
     }
     if (m != MARC_TX && m != MARC_TX_END && m != MARC_TXFIFO_UNDER) {
+      lbtCounts.cause[lbtcount::REFUSED]++;
+      if (ccStatus(CC_PKTSTATUS) & PKT_CS_BIT) lbtCounts.cause[lbtcount::CARRIER]++;
+      lbtCounts.level[lbtcount::REFUSAL][lbtcount::bucket((int8_t)ccStatus(CC_RSSI), RSSI_OFFSET_DBM)]++;
       uint8_t drop[4] = {CC_SIDLE, CC_SFTX, CC_SFRX, CC_SRX};
       spiXfer(drop, sizeof(drop));
       rxValidUs = nowUs() + LBT_SETTLE_US;
@@ -1990,6 +2007,7 @@ static void cslStepRx(uint64_t now) {
 // window left, ends with ST_BUSY.
 static void cslStepListen(uint64_t now) {
   if (now >= txn.wakeEndUs) {
+    lbtCounts.cause[lbtcount::WINDOW]++;
     cslCompleteNow(OUT_BUSY);
     return;
   }
@@ -2668,6 +2686,7 @@ static void execCommand(CmdMsg *msg) {
       rxReset();
       lbtOn = false;
       lbtThresholdDbm = LBT_THRESHOLD_DEFAULT_DBM;
+      memset(&lbtCounts, 0, sizeof(lbtCounts));
       airBudgetMs = 0;
       badFrameLevel = 0;
       sendResp(ST_OK, nullptr, 0);
@@ -2792,6 +2811,12 @@ static void execCommand(CmdMsg *msg) {
       break;
     }
     case CMD_LBT: {
+      if (len == 0) {
+        uint8_t out[lbtcount::WIRE_LEN];
+        lbtcount::wire(lbtCounts, out);
+        sendResp(ST_OK, out, sizeof(out));
+        break;
+      }
       if (len != 2) {
         sendResp(ST_BAD_LEN, nullptr, 0);
         break;

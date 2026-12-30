@@ -25,6 +25,7 @@ type healthRadio struct {
 	waiting  int
 	limit    int
 	busy     uint64
+	counts   *cc1101.LBTCounts
 }
 
 func (r *healthRadio) Airtime() (radio.Airtime, bool) { return r.airtime, r.known }
@@ -32,6 +33,7 @@ func (r *healthRadio) Warnings() []string             { return r.warnings }
 func (r *healthRadio) BootstrapWaiting() int          { return r.waiting }
 func (r *healthRadio) BootstrapLimit() int            { return r.limit }
 func (r *healthRadio) CSLBusy() uint64                { return r.busy }
+func (r *healthRadio) LBTCounts() *cc1101.LBTCounts   { return r.counts }
 
 type radioHealthResp struct {
 	Calibrated *bool `json:"calibrated"`
@@ -170,5 +172,21 @@ func TestDryRunRadioStartsLatched(t *testing.T) {
 			t.Errorf("autoAck=%t: SendImmediate err=%v, blocked=%t want %t", tc.autoAck, err, blocked, tc.blocked)
 		}
 		r.Close()
+	}
+}
+
+// Health carries the causes of a busy channel once the bridge reported them, and
+// leaves them out before.
+func TestHealthReportsTheListenCounts(t *testing.T) {
+	r := &healthRadio{calRadio: newCalRadio(radio.Calibration{})}
+	d := newDaemon(defaultInstall, tado.NewEmu(defaultInstall.EmuConfig(), tado.NewUnhandledLogger(io.Discard)), r, true, "live")
+	health, _ := d.healthBase()
+	if lbt := health["lbt"].(map[string]any); lbt["counts"] != nil || lbt["levelEdgesDbm"] != nil {
+		t.Fatalf("lbt = %v before a reading", lbt)
+	}
+	r.counts = &cc1101.LBTCounts{Refused: 12, Carrier: 11}
+	health, _ = d.healthBase()
+	if lbt := health["lbt"].(map[string]any); lbt["counts"] != r.counts || lbt["levelEdgesDbm"] != cc1101.LBTLevelEdgesDBm {
+		t.Fatalf("lbt = %v, want the counts and the edges of the levels", lbt)
 	}
 }

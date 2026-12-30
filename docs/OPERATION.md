@@ -823,7 +823,8 @@ value. A CoAP retransmission of the same message gives no second line.
 
 `--lbt` is experimental and the add-ons do not offer it. On a 9-device plant with no other 868 MHz
 traffic, a 30 minute run at -80 dBm found the channel busy about 40 times a minute, on every device.
-The cause is not measured yet: the threshold, the RSSI offset or the moment of the reading.
+The cause is not measured yet: the threshold, the RSSI offset, the moment of the reading or the
+carrier sense of the chip. `lbt.counts` in `GET /api/health` tells the causes apart.
 
 `--lbt` makes the firmware listen before the first frame of a CSL job. The daemon sends the
 setting in `Configure`, after the register load and the airtime load and before `CMD_CONFIGURED`,

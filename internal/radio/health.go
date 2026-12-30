@@ -71,7 +71,38 @@ func (r *Live) idleStep() error {
 		r.tuneStep()
 	}
 	r.pollAirtime()
+	r.pollLBTCounts()
 	return r.calibrateSynth()
+}
+
+// LBTCounts returns the last reading of the causes of a busy channel, or nil: the
+// listen before talk is off, the bridge does not count them, or no poll ran yet.
+func (r *Live) LBTCounts() *cc1101.LBTCounts { return r.lbtCounts.Load() }
+
+// pollLBTCounts reads the counts about every liveAirtimePoll, and stops for good
+// on a bridge that has none.
+func (r *Live) pollLBTCounts() {
+	br, ok := r.br.(lbtCountsBridge)
+	if !ok || !r.lbtCounting {
+		return
+	}
+	now := r.now()
+	if !r.lbtAt.IsZero() && now.Sub(r.lbtAt) < liveAirtimePoll {
+		return
+	}
+	r.lbtAt = now
+	counts, err := br.LBTCounts()
+	if errors.Is(err, cc1101.ErrLBTCountsUnsupported) {
+		r.lbtCounting = false
+		log.Printf("listen before talk: %v, flash the firmware of this release to see them", err)
+		return
+	}
+	if err != nil {
+		r.noteBridgeErr(err)
+		log.Printf("listen before talk: %v", err)
+		return
+	}
+	r.lbtCounts.Store(&counts)
 }
 
 // pollAirtime reads the count about every liveAirtimePoll. With the airtime limit

@@ -85,6 +85,12 @@ type busyRadio interface {
 	CSLBusy() uint64
 }
 
+// lbtCountsRadio reports why the listen before talk held transmissions back, or
+// nil when the bridge does not say.
+type lbtCountsRadio interface {
+	LBTCounts() *cc1101.LBTCounts
+}
+
 // bootstrapRadio reports the CSL bootstrap trains that wait for a slot of the pace,
 // and the limit of trains in a minute (0: no limit).
 type bootstrapRadio interface {
@@ -2026,7 +2032,7 @@ func newLiveRadio(store *stateStore, port string, coordinator []byte, phase uint
 	if err != nil {
 		return nil, err
 	}
-	r, err := startRadio(br, coordinator, phase, autoAck, tuneDebug, stored, set.airtimeLimit)
+	r, err := startRadio(br, coordinator, phase, autoAck, tuneDebug, stored, set.airtimeLimit, set.lbt.Enabled)
 	if err != nil {
 		br.Close()
 		return nil, fmt.Errorf("%w: %w", errRadioConfigure, err)
@@ -2034,7 +2040,7 @@ func newLiveRadio(store *stateStore, port string, coordinator []byte, phase uint
 	return r, nil
 }
 
-func startRadio(br radio.SeededBridge, coordinator []byte, phase uint16, autoAck, tuneDebug, stored, airtimeLimit bool) (*radio.Live, error) {
+func startRadio(br radio.SeededBridge, coordinator []byte, phase uint16, autoAck, tuneDebug, stored, airtimeLimit, lbt bool) (*radio.Live, error) {
 	// A radio started without --tx latches its transmitter off for good: a call
 	// site that forgets the dry-run check cannot arm it.
 	var opts []radio.Option
@@ -2043,6 +2049,9 @@ func startRadio(br radio.SeededBridge, coordinator []byte, phase uint16, autoAck
 	}
 	if airtimeLimit {
 		opts = append(opts, radio.WithAirtimeLimit())
+	}
+	if lbt {
+		opts = append(opts, radio.WithLBTCounts())
 	}
 	return radio.StartSeeded(br, coordinator, phase, autoAck, tuneDebug, stored, opts...)
 }
@@ -2586,7 +2595,13 @@ func (d *daemon) healthBase() (map[string]any, bool) {
 		}
 	}
 	if br, ok := d.radio.(busyRadio); ok {
-		health["lbt"] = map[string]any{"enabled": d.lbt.Enabled, "thresholdDbm": d.lbt.ThresholdDBm, "busy": br.CSLBusy()}
+		lbt := map[string]any{"enabled": d.lbt.Enabled, "thresholdDbm": d.lbt.ThresholdDBm, "busy": br.CSLBusy()}
+		if lr, ok := d.radio.(lbtCountsRadio); ok {
+			if counts := lr.LBTCounts(); counts != nil {
+				lbt["counts"], lbt["levelEdgesDbm"] = counts, cc1101.LBTLevelEdgesDBm
+			}
+		}
+		health["lbt"] = lbt
 	}
 	if br, ok := d.radio.(bootstrapRadio); ok {
 		health["bootstrap"] = map[string]any{"waiting": br.BootstrapWaiting(), "perMinute": br.BootstrapLimit()}
