@@ -2936,7 +2936,9 @@ access, with a listen of 160 us at least). A lower threshold is allowed and defe
 
 The switch is off because a listen that ended where the train starts lowered the share of CSL
 jobs that a device answered from 81.7 % to 43.9 % in the bisection of firmware v2.8. The cause
-is open. Only one job found the channel busy in that run.
+is open. Only one job found the channel busy in that run. A run of 15 minutes on 2026-12-30, with the
+steered train, does not show the loss: the devices answered 194 of 196 jobs
+([Listen before talk](OPERATION.md#listen-before-talk)).
 
 An Enhanced ACK goes out without a listen. The commercial coordinator sends it 0 to 1 ms after the
 end of the Data frame, and the device waits for it in that window. A listen needs the receiver to
