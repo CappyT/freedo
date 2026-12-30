@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.4
+
+- Bridge firmware: fewer lost messages to the devices. A device missed about 40 % of the messages when the
+  moment it listens fell in a short dead zone of the wake-up signal. The bridge now starts the signal up
+  to 4 ms earlier to avoid that zone. On a plant with 9 devices the lost first attempts went from 12.6 % to
+  1.5 %. It works on a CC1101 board. An SX1276 board works as before. See issue #73.
+- Bridge firmware: changed since 0.12.3. Update it from Settings, Radio bridge. A bridge that does not
+  answer goes back to its previous image after 3 minutes.
+
 ## 0.12.3
 
 - Settings: "Unhandled events" leaves out the routine events that freedo handled, such as the session id that
