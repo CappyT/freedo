@@ -107,6 +107,33 @@ func TestZoneSetpointTimer(t *testing.T) {
 	}
 }
 
+// TestZoneSetpointOverOverlayMarksANewTarget: the display shows a remote change
+// on 6440, so each new target of a running overlay carries it, off included. A
+// write with the same target does not.
+func TestZoneSetpointOverOverlayMarksANewTarget(t *testing.T) {
+	in := windowInstall(t, nil)
+	d, url := newWindowDaemon(t, in, newTestClock(windowStart), nil)
+	writer := wireOf(t, in, "VA1000000002")
+	for _, step := range []struct {
+		name, route string
+		body        map[string]any
+		want        map[string]string
+		absent      []string
+	}{
+		{"the first setpoint", "setpoint", map[string]any{"setpointC": 21}, map[string]string{"6280": "0834", "6440": "0001"}, nil},
+		{"a second setpoint", "setpoint", map[string]any{"setpointC": 22}, map[string]string{"6280": "0898", "6440": "0001"}, nil},
+		{"the same setpoint", "setpoint", map[string]any{"setpointC": 22}, map[string]string{"6280": "0898"}, []string{"6440"}},
+		{"off", "off", nil, map[string]string{"6260": "00", "6440": "0001"}, []string{"6280"}},
+		{"off again", "off", nil, map[string]string{"6260": "00"}, []string{"6280", "6440"}},
+		{"a setpoint after off", "setpoint", map[string]any{"setpointC": 22}, map[string]string{"6260": "01", "6280": "0898", "6440": "0001"}, nil},
+	} {
+		if _, code := postZone(t, url, 3, step.route, step.body); code != http.StatusOK {
+			t.Fatalf("%s: code=%d", step.name, code)
+		}
+		wantTags(t, step.name, deliver(t, d, in, writer), step.want, step.absent...)
+	}
+}
+
 // TestZoneUntilNextToTimerKeepsOverlay: turning a running until_next overlay
 // into a timer rewrites the same block without 6440, as captured, and the
 // return to schedule the user asks for carries 6440.
@@ -427,7 +454,7 @@ func TestZoneRoomOff(t *testing.T) {
 }
 
 // TestZoneRoomOffModes: manual is 6240=2; a timer is 6240=3 whose deadline the
-// coordinator keeps, and a write over a running overlay carries no 6440.
+// coordinator keeps, and a write that keeps the room off carries no 6440.
 func TestZoneRoomOffModes(t *testing.T) {
 	in := windowInstall(t, nil)
 	d, url := newWindowDaemon(t, in, newTestClock(windowStart), nil)

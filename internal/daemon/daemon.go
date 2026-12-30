@@ -3122,19 +3122,29 @@ func (d *daemon) nextZoneBlock(e *tado.EmuState, inst *tado.Install, zone int, n
 	return nextScheduleChange(programs, now, d.programClock(inst))
 }
 
-// runningOverlay reports whether the node runs an overlay on zone when a new
-// write reaches it: the one a write queued ahead sets, else the one it took
-// last. A write that keeps one running updates it, so it carries no 6440.
-func runningOverlay(e *tado.EmuState, short string, zone int) bool {
-	if block, ok := e.PendingZoneBlock(short, zone); ok {
-		return block.Overlay != overlayAutoMode
-	}
-	for _, n := range e.Nodes() {
-		if n.Short == short {
-			return n.LastOverlay != 0
+// keepsOverlayTarget reports whether a new overlay write leaves the target of
+// zone as the node holds it: the overlay a write queued ahead sets, else the one
+// it took last. Such a write only changes the end of the overlay, so it carries
+// no 6440. want is the new setpoint, nil for off. A held target that is not
+// known counts as a change.
+func keepsOverlayTarget(e *tado.EmuState, short string, zone int, want *float64) bool {
+	block, ok := e.PendingZoneBlock(short, zone)
+	if !ok {
+		if !slices.ContainsFunc(e.Nodes(), func(n tado.NodeState) bool { return n.Short == short && n.LastOverlay != 0 }) {
+			return false
+		}
+		if block, ok = e.ZoneBlock(zone); !ok {
+			return false
 		}
 	}
-	return false
+	if block.Overlay == overlayAutoMode {
+		return false
+	}
+	off := block.Enabled != nil && !*block.Enabled
+	if want == nil || off {
+		return want == nil && off
+	}
+	return block.SetpointC != nil && roundCenti(*block.SetpointC) == roundCenti(*want)
 }
 
 // applyHomeState pushes the home flag, the per-zone scheduled blocks and the
@@ -3661,7 +3671,7 @@ func (d *daemon) postSetpoint(w http.ResponseWriter, r *http.Request) {
 				sp.Duration, sp.EndRule = next.Sub(now), tado.OverlayEndUntilNext
 			}
 		}
-		sp.RunningOverlay = overlay != overlayAutoMode && runningOverlay(e, n.Short(), id)
+		sp.RunningOverlay = overlay != overlayAutoMode && keepsOverlayTarget(e, n.Short(), id, &sp.Setpoint)
 		if err := e.EnqueueSetpoint(target, sp); err != nil {
 			return nil, err
 		}

@@ -259,16 +259,17 @@ func (d *daemon) overlayDuration(e *tado.EmuState, z *tado.Zone, mode string, du
 	return duration, nil
 }
 
-// roomOverlay is the zone write of a room overlay: the program setpoint the
-// block restates, else fallback, and whether the zone already runs an overlay.
-func (d *daemon) roomOverlay(e *tado.EmuState, z *tado.Zone, dev *tado.Device, overlay byte, duration time.Duration, fallback float64) tado.SetpointParams {
+// roomOverlay is the zone write of a room overlay to the setpoint want, nil for
+// off: the program setpoint the block restates, else fallback, and whether the
+// zone already runs an overlay with this target.
+func (d *daemon) roomOverlay(e *tado.EmuState, z *tado.Zone, dev *tado.Device, overlay byte, duration time.Duration, want *float64, fallback float64) tado.SetpointParams {
 	sched := fallback
 	if block, ok := d.zoneSched[z.Number]; ok {
 		sched = block.c
 	}
 	return tado.SetpointParams{
 		ID: z.Number, Sched: sched, Overlay: overlay, Duration: duration,
-		RunningOverlay: runningOverlay(e, dev.Short(), z.Number),
+		RunningOverlay: keepsOverlayTarget(e, dev.Short(), z.Number, want),
 	}
 }
 
@@ -318,7 +319,7 @@ func (d *daemon) postZoneSetpoint(w http.ResponseWriter, r *http.Request) {
 			if z.Kind == tado.ZoneHotWater {
 				return e.EnqueueDHWOverlay(target, z.Number, c, true, duration, b.endRule())
 			}
-			sp := d.roomOverlay(e, z, dev, overlay, duration, c)
+			sp := d.roomOverlay(e, z, dev, overlay, duration, &c, c)
 			sp.Setpoint = c
 			sp.EndRule = b.endRule()
 			return e.EnqueueSetpoint(target, sp)
@@ -372,7 +373,7 @@ func (d *daemon) postZoneOff(w http.ResponseWriter, r *http.Request) {
 			if z.Kind == tado.ZoneHotWater {
 				return e.EnqueueDHWOverlay(target, z.Number, 0, false, duration, b.endRule())
 			}
-			sp := d.roomOverlay(e, z, dev, overlay, duration, 0)
+			sp := d.roomOverlay(e, z, dev, overlay, duration, nil, 0)
 			sp.Off = true
 			sp.EndRule = b.endRule()
 			return e.EnqueueSetpoint(target, sp)

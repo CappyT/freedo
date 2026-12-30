@@ -297,8 +297,8 @@ type SetpointParams struct {
 	// OpenWindow 1 opens the window (62e0) of a zone the daemon does not
 	// drive. 0 keeps the 62e0 the zone holds: see zoneOpenWindow.
 	OpenWindow byte
-	// RunningOverlay marks a write that updates an overlay the zone already
-	// runs, so the block carries no 6440.
+	// RunningOverlay marks a write that keeps the target of an overlay the zone
+	// already runs, so the block carries no 6440.
 	RunningOverlay bool
 	// Off writes the room off overlay (6260=0, no 6280) instead of Setpoint.
 	Off bool
