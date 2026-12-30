@@ -253,7 +253,7 @@ class FreedoZoneSettingEntity(FreedoEntity):
 
 
 class FreedoDisplayEntity(FreedoEntity):
-    """A display setting of one valve: GET /api/nodes Display, written with
+    """A display setting of one device: GET /api/nodes Display, written with
     PUT /api/nodes/{id}/display."""
 
     def __init__(self, coordinator: FreedoCoordinator, short: str, key: str) -> None:

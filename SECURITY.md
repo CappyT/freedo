@@ -48,7 +48,8 @@ and `{ref}` stand for a zone number, a device and a device reference:
   gas meter reading).
 - Statistics: `GET` and `PUT /api/history` (the switch, a delete of the stored statistics, the fuel
   price), `GET /api/history/zones/{n}` and `GET /api/history/energy`.
-- Device: `POST /api/nodes/{id}/childlock`, `/identify` and `/reboot`, and
+- Device: `POST /api/nodes/{id}/childlock`, `/identify` and `/reboot`,
+  `PUT /api/nodes/{id}/notification` (the change notification alone, no other display field), and
   `PUT /api/install/devices/{ref}/label` (the label alone, no other field).
 - Installation, read: `GET /api/install`, `/api/install/devices`,
   `/api/install/devices/{ref}/removal`, `/api/install/devices/{ref}/interface_module`, `/api/install/zones` and `/api/install/circuits`.

@@ -22,6 +22,8 @@ export interface DeviceRow {
 	warnings: string[];
 	/** Null on a device with no child lock. */
 	childLock: boolean | null;
+	/** The served notice of a remote change. Null on a device that has none or cannot take it now. */
+	notification: boolean | null;
 	canIdentify: boolean;
 }
 
@@ -82,6 +84,7 @@ export function buildDevices(nodes: NodeView[], health: Health | null, models: Z
 			faults,
 			warnings: [...(h.deviceWarnings ?? []), ...(h.commsWarnings ?? [])],
 			childLock: node?.ChildLock ?? null,
+			notification: (h.kind === 'valve' && zones.length > 0) || h.kind === 'thermostat' ? (node?.Display?.notification ?? null) : null,
 			canIdentify: (h.kind === 'valve' || h.kind === 'thermostat' || h.kind === 'sensor') && zones.length > 0
 		};
 	});

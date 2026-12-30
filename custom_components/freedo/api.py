@@ -171,7 +171,8 @@ class FreedoClient:
         orientation: str | None = None,
         notification: bool | None = None,
     ) -> dict[str, Any]:
-        """Write a valve's display settings. An omitted field keeps its value."""
+        """Write the display settings of a device. An omitted field keeps its value.
+        A wall thermostat takes notification alone."""
         payload: dict[str, Any] = {}
         if orientation is not None:
             payload["orientation"] = orientation

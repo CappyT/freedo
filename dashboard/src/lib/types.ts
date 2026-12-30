@@ -200,7 +200,7 @@ export interface Zones {
 }
 
 export interface DisplaySettings {
-	orientation: string;
+	orientation?: string;
 	notification: boolean;
 }
 
@@ -227,6 +227,7 @@ export interface NodeView {
 	CommsWarnings: string[] | null;
 	Offline: boolean;
 	ChildLock: boolean | null;
+	Display?: DisplaySettings | null;
 }
 
 export interface Home {

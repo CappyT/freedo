@@ -2415,6 +2415,7 @@ func (d *daemon) mux() *http.ServeMux {
 	m.HandleFunc("POST /api/nodes/{id}/childlock", d.postChildLock)
 	m.HandleFunc("GET /api/nodes/{id}/display", d.getDisplay)
 	m.HandleFunc("PUT /api/nodes/{id}/display", d.putDisplay)
+	m.HandleFunc("PUT /api/nodes/{id}/notification", d.putNotification)
 	m.HandleFunc("POST /api/nodes/{id}/identify", d.postIdentify)
 	m.HandleFunc("POST /api/nodes/{id}/beep", d.postIdentify) // alias of identify
 	m.HandleFunc("POST /api/nodes/{id}/calibrate", d.postCalibrate)
@@ -2889,10 +2890,12 @@ func (d *daemon) nodeViews(e *tado.EmuState) []tado.ValveView {
 			}
 		}
 		vv.Serial, vv.Room = dev.Serial, dev.Label
-		if dev.Kind == tado.KindValve {
+		if dev.Kind == tado.KindValve || dev.Kind == tado.KindThermostat {
 			if ds, err := e.DisplaySettings(dev.Short()); err == nil {
 				vv.Display = &ds
 			}
+		}
+		if dev.Kind == tado.KindValve {
 			locked := e.ChildLocked(hex.EncodeToString(dev.WireEUI()))
 			vv.ChildLock = &locked
 		}
@@ -4015,20 +4018,50 @@ func (d *daemon) putDisplay(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &b) {
 		return
 	}
+	d.writeDisplay(w, r, n, target, b.ID, tado.DisplaySettingsWrite{Orientation: b.Orientation, Notification: b.Notification, Via: b.Via})
+}
+
+// putNotification writes the change notification alone. The dashboard calls it
+// through ingress, which must not reach the other fields of putDisplay.
+func (d *daemon) putNotification(w http.ResponseWriter, r *http.Request) {
+	n, target, ok := d.pathNode(w, r)
+	if !ok {
+		return
+	}
+	var b struct {
+		Notification *bool `json:"notification"`
+	}
+	if !decodeBody(w, r, &b) {
+		return
+	}
+	if b.Notification == nil {
+		writeErr(w, http.StatusBadRequest, "notification is required")
+		return
+	}
+	d.writeDisplay(w, r, n, target, nil, tado.DisplaySettingsWrite{Notification: b.Notification})
+}
+
+// writeDisplay answers a display write. A valve gets the write itself. A wall
+// thermostat ignores a d/config payload, so its answer tells what the daemon
+// serves and whether a re-read waits.
+func (d *daemon) writeDisplay(w http.ResponseWriter, r *http.Request, n *tado.Device, target string, wantID *int, dw tado.DisplaySettingsWrite) {
 	inst := d.inst.Load()
 	v, err := d.doReq(r, func(e *tado.EmuState) (any, error) {
-		id, err := resolveID(e, inst, n.Short(), b.ID)
-		if err != nil {
+		id, err := resolveID(e, inst, n.Short(), wantID)
+		if err != nil && n.Kind != tado.KindThermostat {
 			return nil, err
 		}
-		dw := tado.DisplaySettingsWrite{Orientation: b.Orientation, Notification: b.Notification, Via: b.Via}
 		if err := e.EnqueueDisplaySettings(target, id, dw); err != nil {
 			return nil, err
 		}
+		reread := e.ConfigRereadQueued(target)
 		d.dispatchQueued(e, target)
 		display, err := e.DisplaySettings(target)
 		if err != nil {
 			return nil, err
+		}
+		if n.Kind == tado.KindThermostat {
+			return map[string]any{"queued": false, "served": true, "reread": reread, "pending": e.Pending(target), "display": display}, nil
 		}
 		return map[string]any{"queued": true, "pending": e.Pending(target), "display": display}, nil
 	})

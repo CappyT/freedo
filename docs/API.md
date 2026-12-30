@@ -21,7 +21,7 @@ the routes. For the radio facts behind a rule, see [PROTOCOL.md](PROTOCOL.md).
 - `--health-public` makes `GET /api/health` readable without a token, for a container
   health check. The default is off.
 - `--ingress` makes the daemon accept the calls of the dashboard from the connection address
-  `172.30.32.2`, the Home Assistant ingress gateway, without a token. It covers 66 method and path
+  `172.30.32.2`, the Home Assistant ingress gateway, without a token. It covers 67 method and path
   pairs only. Only the add-on start script sets it, and it has no effect unless `SUPERVISOR_TOKEN` is
   set. With the flag, the gateway also reaches the two routes of the
   [state export and import](#state-export-and-import), the routes that change the radio bridge and the
@@ -190,7 +190,8 @@ does not change the installation or device state.
 | `POST /api/nodes/{id}/openwindow`, `.../ow` | Low-level window write (`ow` is an alias). |
 | `POST /api/nodes/{id}/boost` | Low-level boost. |
 | `POST /api/nodes/{id}/childlock` | Lock or unlock the controls of a valve. |
-| `GET`, `PUT /api/nodes/{id}/display` | Read or write the display settings of a valve. |
+| `GET`, `PUT /api/nodes/{id}/display` | Read or write the display settings of a valve, or the experimental notification setting of a wall thermostat. |
+| `PUT /api/nodes/{id}/notification` | Turn the change notification of a valve or a wall thermostat on or off, and no other field. |
 | `POST /api/nodes/{id}/identify`, `.../beep` | Make a valve, wall thermostat or wireless temperature sensor signal itself (`beep` is an alias). |
 | `POST /api/nodes/{id}/calibrate` | Start the motor calibration of a valve. |
 | `POST /api/nodes/{id}/reboot` | Restart a device. The body is `{}` or `{"id": N}`. The device keeps its key and joins again. |
@@ -1106,7 +1107,20 @@ field stays as it is. The defaults are the captured values: horizontal, notice o
   `via` selects the full write.
 - `notification` changes only bits 9 and 10 of `0158`. A change that leaves the document
   unchanged writes nothing.
-- The wall thermostat has no display settings and gets `400`.
+- A wall thermostat has no orientation. Its experimental `notification` controls only bit 9
+  of `0158` and keeps the other bits. It starts off. It needs a thermostat in a room and a served
+  document that carries the held interface module id, or none after a clear: the thermostat wipes
+  its store when it reads the document, so an incomplete one would cost it the boiler interface.
+  A thermostat that leaves its last room gets `0000` back. If its id is cleared, it keeps its
+  document instead, because a new one would start the relay. The device ignores the PUT payload:
+  the daemon changes the served document and queues an empty `d/config` PUT that requests a
+  re-read. `served` and `reread` describe the daemon, not a confirmation from the device. `dbg2`
+  and orientation are refused. One RU02 without a boiler took the document and showed the animation.
+  It is not tested with a boiler connected.
+
+`PUT /api/nodes/{id}/notification` with `{"notification": true}` or `false` writes this one field
+through the full write and gives the answer of `PUT /api/nodes/{id}/display`. The dashboard uses it,
+because ingress reaches no other display field.
 
 ### Node configuration
 

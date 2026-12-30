@@ -63,7 +63,8 @@ type DesiredState struct {
 	UTCSettled map[string]int                     `json:"utcSettled"`
 	Boost      map[string]DesiredBoostTimer       `json:"boost,omitempty"`
 	// OfflineSchedule holds the per-device tag 02b3 an operator wrote.
-	OfflineSchedule map[string]bool `json:"offlineSchedule,omitempty"`
+	OfflineSchedule       map[string]bool `json:"offlineSchedule,omitempty"`
+	RUNotificationWritten map[string]bool `json:"ruNotificationWritten,omitempty"`
 	// InterfaceModule holds the tag 015d each wall thermostat reported.
 	InterfaceModule map[string]uint16 `json:"interfaceModule,omitempty"`
 	// Session holds the last session id served to each device on auth/token.
@@ -77,19 +78,20 @@ type DesiredState struct {
 // ExportDesiredState returns a detached snapshot safe for persistence.
 func (e *EmuState) ExportDesiredState() DesiredState {
 	out := DesiredState{
-		Version:         DesiredStateVersion,
-		ChildLock:       make(map[string]bool, len(e.childLock)),
-		TempUnitF:       make(map[string]bool, len(e.tempUnitF)),
-		FlowC:           make(map[string]float64, len(e.flowC)),
-		Config:          make(map[string]DesiredConfigDocument, len(e.cfgDoc)),
-		Schedule:        make(map[string]DesiredScheduleDocument, len(e.schedDoc)),
-		ZoneState:       make(map[string][]byte, len(e.zoneState)),
-		UTCSettled:      make(map[string]int, len(e.utcSettled)),
-		Boost:           make(map[string]DesiredBoostTimer, len(e.boostTimers)),
-		OfflineSchedule: cloneBoolMap(e.offlineSched),
-		InterfaceModule: make(map[string]uint16, len(e.moduleID)),
-		Session:         make(map[string]DesiredSession, len(e.sessions)),
-		FwState:         e.exportFwState(),
+		Version:               DesiredStateVersion,
+		ChildLock:             make(map[string]bool, len(e.childLock)),
+		TempUnitF:             make(map[string]bool, len(e.tempUnitF)),
+		FlowC:                 make(map[string]float64, len(e.flowC)),
+		Config:                make(map[string]DesiredConfigDocument, len(e.cfgDoc)),
+		Schedule:              make(map[string]DesiredScheduleDocument, len(e.schedDoc)),
+		ZoneState:             make(map[string][]byte, len(e.zoneState)),
+		UTCSettled:            make(map[string]int, len(e.utcSettled)),
+		Boost:                 make(map[string]DesiredBoostTimer, len(e.boostTimers)),
+		OfflineSchedule:       cloneBoolMap(e.offlineSched),
+		RUNotificationWritten: cloneBoolMap(e.ruNotify),
+		InterfaceModule:       make(map[string]uint16, len(e.moduleID)),
+		Session:               make(map[string]DesiredSession, len(e.sessions)),
+		FwState:               e.exportFwState(),
 	}
 	for k, v := range e.sessions {
 		out.Session[k] = DesiredSession{ID: append([]byte(nil), v.id...), IssuedAt: v.at}
@@ -183,6 +185,7 @@ func (e *EmuState) RestoreDesiredState(in DesiredState) error {
 	e.childLock = childLock
 	e.tempUnitF = tempUnitF
 	e.offlineSched = offlineSched
+	e.ruNotify = cloneBoolMap(in.RUNotificationWritten)
 	e.flowC = flowC
 	e.flowFresh = flowFresh
 	e.cfgDoc = cfgDoc
@@ -258,7 +261,7 @@ func validateDesiredState(in DesiredState) error {
 	if in.Version != DesiredStateVersion {
 		return fmt.Errorf("tado: desired state version %d is unsupported", in.Version)
 	}
-	for _, entries := range []map[string]bool{in.ChildLock, in.TempUnitF, in.OfflineSchedule} {
+	for _, entries := range []map[string]bool{in.ChildLock, in.TempUnitF, in.OfflineSchedule, in.RUNotificationWritten} {
 		for key := range entries {
 			if err := validateStateEUI(key); err != nil {
 				return err

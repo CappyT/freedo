@@ -343,6 +343,7 @@ func (e *EmuState) dropZoneState(zone int) {
 // the hardware, and a re-declared thermostat must not wait to report it again.
 func (e *EmuState) dropDevice(key string) {
 	delete(e.cfgDoc, key)
+	delete(e.ruNotify, key)
 	delete(e.schedDoc, key)
 	delete(e.childLock, key)
 	delete(e.tempUnitF, key)

@@ -5,6 +5,19 @@ import { buildZones } from '../src/lib/zones.ts';
 import { demand, device, zone } from './fixtures.ts';
 
 describe('device rows', () => {
+	it('expose the served notification of a valve in a room and of a thermostat with a document', () => {
+		const nodes = [
+			{ Short: '0301', Display: { notification: false } },
+			{ Short: '0201', Display: { orientation: 'horizontal', notification: true } }
+		] as unknown as NodeView[];
+		const health = {
+			devices: [device({ short: '0301', kind: 'thermostat' }), device({ short: '0302', kind: 'thermostat' }), device()]
+		} as unknown as Health;
+		const rows = (models: Parameters<typeof buildDevices>[2]) => buildDevices(nodes, health, models).map((r) => r.notification);
+		expect(rows([])).toEqual([false, null, null]);
+		expect(rows(buildZones([zone()], [demand()], [], null, false))).toEqual([false, null, true]);
+	});
+
 	it('join the health list, the node view and the zones', () => {
 		const nodes = [
 			{ Short: '0201', BatteryPct: 61, LastSeenUnix: 5, ChildLock: true, Telemetry: { fw_run_version: '2.9' } }

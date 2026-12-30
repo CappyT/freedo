@@ -6,7 +6,7 @@
 //
 // - Typing "21.5" into a temperature field of the schedule editor keeps every digit, and the
 //   daemon stores the schedule.
-// - A failed command leaves the presence tile and the child lock at what the daemon says.
+// - A failed command leaves the presence tile, the child lock and the change notification at what the daemon says.
 // - The open row of a valve, and of no other device, folds a radio diagnostics section. Opening it reads
 //   what the daemon holds and sends nothing. A read sends one POST for each function and waits for the
 //   valve; the answers that the check puts in then show as a summary and as a full table. The summary
@@ -333,6 +333,19 @@ try {
 	await sleep(300);
 	check(!(await tab.evaluate(`document.querySelector('.switch input').checked`)), 'the child lock returns to off after a refused command');
 	failing.clear();
+
+	// 3a. The change notification of the bedroom valve (a602): a refusal, then a write.
+	const notice = `[...document.querySelectorAll('#device-a602 .switch')].find((l) => /Change notification/.test(l.textContent)).querySelector('input')`;
+	const servedNotice = async () => (await (await fetch(daemon.base + '/api/nodes')).json()).find((n) => n.Short === 'a602').Display.notification;
+	failing.add('PUT /api/nodes/*/notification');
+	await tab.evaluate(`${notice}.click()`);
+	check(await toast('refused for the check'), 'the refusal of the change notification is shown');
+	await sleep(300);
+	check(await tab.evaluate(`${notice}.checked`), 'the change notification stays on after a refused command');
+	failing.clear();
+	await tab.evaluate(`${notice}.click()`);
+	await sleep(1200);
+	check(!(await tab.evaluate(`${notice}.checked`)) && (await servedNotice()) === false, 'the change notification of a valve goes off');
 
 	// 3b. The radio diagnostics of the bedroom valve (a602). The hall thermostat (a205) has none.
 	const section = `document.querySelector('#device-a602 details.stats')`;

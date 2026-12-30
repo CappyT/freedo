@@ -84,6 +84,7 @@ The integration and the options of the add-on have English, Italian, German and 
 | switch Offline schedule | hub | `GET /api/install` `offline_schedule`; writes `PATCH /api/install` |
 | switch Pairing mode | hub | `GET /api/pair/window` `open`, `until`, `responder`, `joiners`; writes `POST /api/pair/window` |
 | select Display orientation, switch Change notification | valve in a zone | `/api/nodes` `Display`; writes `PUT /api/nodes/{id}/display` |
+| switch Change notification, disabled by default | wall thermostat in a zone | `/api/nodes` `Display`; writes `PUT /api/nodes/{id}/display` |
 | switch Child lock | valve in a zone | `/api/nodes` `ChildLock`; writes `POST /api/nodes/{id}/childlock` |
 | button Identify | valve or wall thermostat in a zone | `POST /api/nodes/{id}/identify` |
 | button Calibrate motor | valve | `POST /api/nodes/{id}/calibrate` |
@@ -115,7 +116,7 @@ season or the weather: see Season profile blueprint. A daemon without the route
 (a 0.4.0 daemon answers 404) gets no select: reload the integration after a
 daemon upgrade.
 
-### Valve display
+### Device display
 
 - Display orientation is `horizontal` or `vertical` (d/config tag `0149`).
 - Change notification makes the valve show a notification when the zone
@@ -126,6 +127,10 @@ daemon upgrade.
 - Only a valve that a zone declares as a member gets these entities, Child lock
   and Identify: the daemon needs the zone to address the write and answers 400
   `id required` for a valve outside any zone.
+- A wall thermostat in a zone has the switch Change notification too. It is
+  disabled by default, because it is not tested with a boiler connected: enable
+  the entity to use it. It starts off and moves no motor. It is unavailable while
+  the daemon does not know the interface module id of the thermostat.
 
 ### Flow limit
 

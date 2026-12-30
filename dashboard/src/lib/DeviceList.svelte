@@ -208,6 +208,25 @@
 							</label>
 						{/if}
 
+						{#if device.notification !== null}
+							<label class="switch">
+								<span>{t('devices.notification')}</span>
+								<input
+									type="checkbox"
+									role="switch"
+									checked={device.notification}
+									onchange={async (e) => {
+										const box = e.currentTarget;
+										const done = await act(() => api.notification(device.short, box.checked));
+										if (!done) box.checked = device.notification === true;
+									}}
+								/>
+							</label>
+							<p class="note">{t(device.kind === 'thermostat' ? 'devices.notification.thermostat' : 'devices.notification.valve')}</p>
+						{:else if device.kind === 'thermostat'}
+							<p class="note">{t('devices.notification.unavailable')}</p>
+						{/if}
+
 						<div class="actions">
 							{#if device.canIdentify}
 								<button class="btn" onclick={() => act(() => api.identify(device.short))}>

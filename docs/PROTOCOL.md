@@ -615,9 +615,14 @@ of the tado app: the cloud writes `0200` with the mode on and `0000` with it off
 The document of the wall thermostat is shorter:
 `0143 0140 015d 015c 02b3 015e.. 0158`, with no `021a`, no `0149` and
 `0158`=`0000` (app capture and long watch capture). freedo serves that shape to
-the thermostat (`thermostatConfigDocDefaults`). A stored thermostat document in
-the valve shape changes its ETag once at the next start, and the thermostat reads
-it again. The thermostat has no motor, so the read homes nothing.
+the thermostat (`thermostatConfigDocDefaults`), unless an operator turns on its
+change notification, which sets bit 9 and requests a re-read. That needs a room
+record and the held interface module id in the document, or no id after a clear.
+One RU02 without a boiler read the document with bit 9 set (`2.05`), held it at
+its next GET (`2.03`) and showed the animation on a remote change (log of
+2026-12-29). The behavior with a boiler is untested. A stored thermostat document
+in the valve shape changes its ETag once at the next start, and the thermostat
+reads it again. The thermostat has no motor, so the read homes nothing.
 
 Tag `015d` is the id of the interface module of the device. It has no default.
 Every valve document carries 112 (0 reads as 112). Any other value leaves the
@@ -810,8 +815,9 @@ write that moves only `0140` goes into the served document under a new ETag and 
 stored with the desired state. `config_report_response_handle`@0x1e4b4 parses the
 body through the per-tag callback at 0x1e2e8. The callback hands `0140` to
 `cfg_set_and_report` (0x1e346), then stores the ETag of the option in `015a`
-(`TestThermostatCalibOffsetServed`). A write that moves any other tag stays
-refused. The callback takes `02b2`, `02b3` and the rest too, but the installation
+(`TestThermostatCalibOffsetServed`). An explicit thermostat `0158` write is also
+accepted under the conditions of "d/config write". A write that
+moves any other tag stays refused. The callback takes `02b2`, `02b3` and the rest too, but the installation
 owns them. The thermostat registers `d/dbg2/tlvs` too, and its image holds the store and the
 `0140` handler of the valve (see "Debug resources"). No capture shows it apply a record there, so
 mode `dbg2` stays refused on the thermostat.

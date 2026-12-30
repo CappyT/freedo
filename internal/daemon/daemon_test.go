@@ -2779,6 +2779,67 @@ func TestDaemonDisplayEndpoint(t *testing.T) {
 	t.Fatal("the valve is missing from /api/nodes")
 }
 
+func ruNotificationEmu(t *testing.T) (*tado.Install, *tado.EmuState) {
+	t.Helper()
+	in := *defaultInstall
+	noBoiler := true
+	in.Options.NoBoiler = &noBoiler
+	emu := tado.NewEmu(in.EmuConfig(), tado.NewUnhandledLogger(io.Discard))
+	setThermostatModule(t, emu, "RU1000000001", 71)
+	dev, err := in.Resolve("RU1000000001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	module := uint16(71)
+	if err := emu.ClearInterfaceModule(dev, &module); err != nil {
+		t.Fatal(err)
+	}
+	emu.DropQueue("RU1000000001")
+	return &in, emu
+}
+
+// TestDaemonNotificationEndpoint: PUT notification changes the notice of a wall
+// thermostat in the served document and queues a d/config write for a valve. It
+// writes no other display field.
+func TestDaemonNotificationEndpoint(t *testing.T) {
+	in, emu := ruNotificationEmu(t)
+	d := newDaemon(in, emu, radio.NewMock(nil), true, "mock")
+	ctx, cancel := context.WithCancel(context.Background())
+	go d.run(ctx)
+	srv := httptest.NewServer(d.mux())
+	t.Cleanup(func() { srv.Close(); cancel() })
+
+	url := srv.URL + "/api/nodes/RU1000000001/notification"
+	var answer struct {
+		Served  bool            `json:"served"`
+		Reread  bool            `json:"reread"`
+		Display json.RawMessage `json:"display"`
+	}
+	if code := postJSON(t, http.MethodPut, url, map[string]any{"notification": true}, &answer); code != http.StatusOK || !answer.Served || !answer.Reread {
+		t.Fatalf("enable: code=%d answer=%+v", code, answer)
+	}
+	if string(answer.Display) != `{"notification":true}` {
+		t.Fatalf("thermostat display = %s", answer.Display)
+	}
+	var refused map[string]any
+	var valve struct {
+		Queued  bool                 `json:"queued"`
+		Pending int                  `json:"pending"`
+		Display tado.DisplaySettings `json:"display"`
+	}
+	valveURL := srv.URL + "/api/nodes/VA1000000005/notification"
+	if code := postJSON(t, http.MethodPut, valveURL, map[string]any{"notification": false}, &valve); code != http.StatusOK ||
+		!valve.Queued || valve.Pending != 1 || valve.Display != (tado.DisplaySettings{Orientation: "horizontal"}) {
+		t.Fatalf("valve: code=%d answer=%+v", code, valve)
+	}
+	if code := postJSON(t, http.MethodPut, valveURL, map[string]any{"orientation": "vertical"}, &refused); code != http.StatusBadRequest {
+		t.Fatalf("orientation accepted: %d", code)
+	}
+	if code := postJSON(t, http.MethodPut, url, map[string]any{}, &refused); code != http.StatusBadRequest {
+		t.Fatalf("missing notification accepted: %d", code)
+	}
+}
+
 func TestDaemonAPI(t *testing.T) {
 	frames := loadFrames(t, "../../tado/testdata/frames_69ec.txt", 10)
 	if len(frames) == 0 {

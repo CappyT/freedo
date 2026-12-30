@@ -115,8 +115,8 @@ calibration, firmware, and the debug routes that read raw memory or raw answers.
 line widens what a Home Assistant user can do without the token. The list holds the installation and
 pairing calls, so the pages Rooms and devices and First setup work under the add-on. Where the wider route also
 writes a field that ingress must not reach, the client calls a route that carries one field:
-`PUT /api/install/timezone`, `PUT /api/install/boiler`, `PUT /api/install/devices/{ref}/zone` and
-`POST /api/pair/devices/{ref}`.
+`PUT /api/install/timezone`, `PUT /api/install/boiler`, `PUT /api/install/devices/{ref}/zone`,
+`PUT /api/nodes/{id}/notification` and `POST /api/pair/devices/{ref}`.
 
 The backup is a class of its own. `src/lib/backup.ts` calls `GET /api/state/export` and
 `POST /api/state/import`, which are not in that list and are not methods of the client in `api.ts`. They
