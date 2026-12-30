@@ -30,6 +30,13 @@ configuration:
       it and the radio defers some traffic near it, so a busy plant is slower.
       Needs the current bridge firmware. Status and help wanted:
       https://github.com/CappyT/freedo/issues/42. Off by default.
+  listen_before_talk:
+    name: Listen before talk (alpha)
+    description: >-
+      Alpha: it still needs a test of a full day on a plant. The bridge listens before it
+      starts to send, and waits while another device uses the channel. A command can arrive
+      a few seconds later. Needs the current bridge firmware. Status and help wanted:
+      https://github.com/CappyT/freedo/issues/42. Off by default.
   radio_diagnostics:
     name: Radio diagnostics
     description: >-

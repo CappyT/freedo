@@ -31,6 +31,14 @@ configuration:
       Verkehrs, eine ausgelastete Anlage ist also langsamer. Benötigt die
       aktuelle Bridge-Firmware. Stand und Hilfe gesucht:
       https://github.com/CappyT/freedo/issues/42. Standardmäßig aus.
+  listen_before_talk:
+    name: Hören vor dem Senden (Alpha)
+    description: >-
+      Alpha: Ein Test über einen ganzen Tag an einer Anlage steht noch aus. Die Bridge hört
+      den Kanal ab, bevor sie zu senden beginnt, und wartet, solange ein anderes Gerät ihn
+      nutzt. Ein Befehl kann einige Sekunden später ankommen. Benötigt die aktuelle
+      Bridge-Firmware. Stand und Hilfe gesucht:
+      https://github.com/CappyT/freedo/issues/42. Standardmäßig aus.
   radio_diagnostics:
     name: Funkdiagnose
     description: >-

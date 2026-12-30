@@ -821,7 +821,7 @@ value. A CoAP retransmission of the same message gives no second line.
 
 ## Listen before talk
 
-`--lbt` is experimental and the add-ons do not offer it. On a 9-device plant with no other 868 MHz
+`--lbt` (option `listen_before_talk` of the beta add-on) is alpha and off by default. On a 9-device plant with no other 868 MHz
 traffic, a run of 15 minutes at -80 dBm on 2026-12-30 found 208 of 211 listens clear. The other 3 met a
 sync word, and one job was deferred. The devices answered 194 of 196 CSL jobs. A run of 30 minutes on
 2026-11-23 found the channel busy about 40 times a minute, with AGCCTRL2 0x43 and AGCCTRL1 0x40 in

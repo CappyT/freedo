@@ -30,6 +30,7 @@ ports_description:
 options:
   transmit: false
   airtime_limit: false
+  listen_before_talk: false
   radio_diagnostics: false
 schema:
   serial_port: device(subsystem=tty)?
@@ -38,4 +39,5 @@ schema:
   api_token: password?
   transmit: bool
   airtime_limit: bool?
+  listen_before_talk: bool?
   radio_diagnostics: bool?

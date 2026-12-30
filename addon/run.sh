@@ -56,6 +56,11 @@ if [ "$airtime_limit" = true ]; then
   set -- "$@" --airtime-limit
 fi
 
+listen_before_talk=$(jq -r '.listen_before_talk // false' "$options")
+if [ "$listen_before_talk" = true ]; then
+  set -- "$@" --lbt
+fi
+
 radio_diagnostics=$(jq -r '.radio_diagnostics // false' "$options")
 if [ "$radio_diagnostics" = true ]; then
   set -- "$@" --radio-diagnostics

@@ -118,6 +118,16 @@ out=$(run_case "$sd" "$share" "$work/stable-bin" "$stable") || true
 if contains "RAN 0.6.0" "$out" && ! contains "--airtime-limit" "$out"; then ok "stable passes no airtime limit flag while the option is off"
 else no "stable passes no airtime limit flag while the option is off: $out"; fi
 
+# --- the listen before talk option becomes a daemon flag ----------------------
+printf '{"api_token":"tok","transmit":false,"listen_before_talk":true}\n' > "$sd/options.json"
+out=$(run_case "$sd" "$share" "$work/stable-bin" "$stable") || true
+if contains "--lbt" "$out"; then ok "the start script passes the listen before talk to the daemon"
+else no "the start script passes the listen before talk to the daemon: $out"; fi
+printf '{"api_token":"tok","transmit":false,"listen_before_talk":false}\n' > "$sd/options.json"
+out=$(run_case "$sd" "$share" "$work/stable-bin" "$stable") || true
+if contains "RAN 0.6.0" "$out" && ! contains "--lbt" "$out"; then ok "the start script passes no listen before talk flag while the option is off"
+else no "the start script passes no listen before talk flag while the option is off: $out"; fi
+
 # --- stable: the radio diagnostics option becomes a daemon flag ----------------
 printf '{"api_token":"tok","transmit":false,"radio_diagnostics":true}\n' > "$sd/options.json"
 out=$(run_case "$sd" "$share" "$work/stable-bin" "$stable") || true
