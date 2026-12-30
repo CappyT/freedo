@@ -651,3 +651,17 @@ pre-release has its notes here.
 - Bridge firmware: changed since 0.12.3. Update it from Settings, Radio bridge. A bridge that does not
   answer goes back to its previous image after 3 minutes.
 - Not run on a real plant yet: the new timing. This pre-release is the first run.
+
+## 0.12.5-beta.1
+
+- Radio: option `listen_before_talk`, alpha and off by default. The bridge listens before it starts a
+  message to a device, and waits while the channel is busy. In a run of 15 minutes on a plant with 9
+  devices, 208 of 211 listens found the channel clear and the devices answered 194 of 196 messages. A
+  test of a full day is still missing. `lbt.counts` in `GET /api/health` shows why the bridge waited.
+  See issue #42.
+- Change notification: a switch for the wall thermostat RU02, in the dashboard and in the integration, and
+  the switch of the valve VA02 in the dashboard too. The device shows an animation on a manual change. The
+  switch of the RU02 is experimental and not tested with a boiler. In Home Assistant it is disabled by
+  default. Thanks to @XrobproX. See issue #71.
+- Bridge firmware: changed since 0.12.4, for the counts of the listen before talk. Update it from
+  Settings, Radio bridge. A bridge that does not answer goes back to its previous image after 3 minutes.
